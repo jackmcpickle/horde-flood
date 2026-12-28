@@ -1,0 +1,69 @@
+/// What heroes and towers do, in words.
+namespace game
+
+pub const HEROES_WAIT: str = "Heroes join you at level 10. They lead every battle from then on, and stay through every prestige."
+pub const TOWERS_WAIT: str = "Towers open after level 20 of zone 1. They stand beside the road, where no orc can hurt them."
+pub const NEXT_BATTLE: str = "Changes join the next battle."
+pub const EVERY_SOLDIER: str = "Owned heroes and towers strengthen every soldier, in a slot or not."
+
+pub fn role(r: rules.Role) -> str { match r { .Front => "front line", .Ranged => "ranged", .Area => "area" } }
+
+/// `1 star, 1 of 2 copies to the next`.
+pub fn star_line(copies: u32) -> str {
+    let at = rules.stars_from(copies)
+    if at.count >= rules.MAX_STARS { return "${stars(at.count)}, the most there are" }
+    "${if at.count == 0 { "No stars" } else { stars(at.count) }}, ${at.spare} of ${counted(rules.star_copies(at.count).to_u64(), "copy", "copies")} to the next"
+}
+
+/// What the owned bonus does to damage and health.
+pub fn bonus(x: f64) -> str { "every soldier x${rules.fmt_number(x)}" }
+
+/// The three forms of a hero's ability. Each adds to those before it.
+priv fn forms(h: rules.Hero) -> [str; 3] {
+    match h {
+        .Tamsin => ["Bashes the orcs in front and throws them back", "Bashed orcs are stunned", "Charges through the horde, stunning all in the way"]
+        .Wick => ["A heavy bolt that goes through orcs and throws them back", "Goes through every orc in its line", "Three bolts at the thickest lines"]
+        .Dunmore => ["Rolls a keg that explodes in the horde", "The blast sets orcs on fire", "3 kegs, each further than the last"]
+        .Isolde => ["Spins, hitting all around", "Walks forward while spinning", "Spins longer, and the last turn stuns"]
+        .Merrin => ["A hawk circles and strengthens the soldiers below it", "A wider circle, and it drops darts", "It stays while the hero lives"]
+        .Pell => ["A net that holds orcs in place", "Holds more orcs", "3 nets in a fan"]
+        .Anselm => ["Slams down and leaves a ring that strengthens soldiers in it", "A stronger, wider ring", "The ring follows the hero for good"]
+        .Fuse => ["An arrow that explodes in a pack", "Goes through 3 orcs and explodes at each", "A whole line of explosions"]
+        .Cinder => ["Whips the front rows with fire", "Whips there and back", "Grabs a group and slams it down"]
+        .Ragna => ["Throws an axe that spins on the spot in the horde", "The axe comes back, cutting on the way", "Throws two, one to each side"]
+        .Linnet => ["3 piercing arrows in a fan", "5 arrows", "A second fan right after"]
+        .Umbo => ["Plants a drum that strengthens soldiers near it", "Stronger beats, further", "It stays while the hero lives"]
+        .Cairn => ["Leaps into the horde and shakes the ground", "The landing stuns", "Leaps again onto the next pack"]
+        .Asha => ["A snake of light bites every orc on its path", "At the end it strikes those nearby", "Three snakes"]
+        .Nerys => ["A wave-arm slams down from a wall", "Two, from different sides", "Three, slamming twice each"]
+    }
+}
+
+/// All that the ability does in a form.
+pub fn ability(h: rules.Hero, form: rules.Form) -> str {
+    let all = forms(h)
+    match form { .First => all[0].clone(), .Second => "${all[0]}. ${all[1]}", .Third => "${all[0]}. ${all[1]}. ${all[2]}" }
+}
+
+/// What the next form adds, and when.
+pub fn next_form(h: rules.Hero, form: rules.Form) -> str {
+    let all = forms(h)
+    match form {
+        .First => "At ${rules.FORM_STARS[0]} stars: ${all[1]}"
+        .Second => "At ${rules.FORM_STARS[1]} stars: ${all[2]}"
+        .Third => "Every form reached"
+    }
+}
+
+pub fn tower_effect(t: rules.Tower) -> str {
+    match t {
+        .Archers => "3 archers shoot the nearest orcs", .Ballista => "A bolt at the biggest orc hits all along its line"
+        .RockSling => "A boulder on the thickest pack", .Cannon => "A ball down the line with the most orcs"
+        .Mortar => "A shell high onto the thickest pack", .RocketRack => "16 rockets at the thickest pack"
+        .Gatling => "Bursts sweep the thickest pack nearby", .SwingingBall => "An iron ball sweeps the road beside it"
+        .Trebuchet => "14 stones on the thickest pack", .StormCoil => "Lightning jumps from orc to orc and stuns"
+        .StormOrb => "A slow ball of lightning that bursts at the end", .BurningGlass => "A beam burns the thickest pack nearby"
+        .DragonPerch => "Fire down the fullest line", .Rift => "A hole drags orcs in and swallows them"
+        .StoneFist => "A slam on the thickest pack nearby"
+    }
+}

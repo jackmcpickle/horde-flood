@@ -48,7 +48,7 @@ test "the Boost doubles the soldiers of the battle under way, and stops doing so
 test "a refused button says why, and nothing changes" {
     let b = Bench.new(400.0, 3000.0)
     let cases: [(Tab, str, str); 6] = [
-        (.Army, "Buy 1 level", "Not enough cash"), (.Army, "Take the", "Not enough cash"), (.Skills, "Summon ten", "Not enough gems")
+        (.Army, "Buy 1 level", "Not enough cash"), (.Army, "Take the", "Not enough cash"), (.Arsenal, "Summon ten", "Not enough gems")
         (.Prestige, "Prestige for", "Reach level 10 first"), (.Map, "Travel to zone 2", "Clear level 20"), (.Prestige, "Raise Cash", "Not enough crowns")
     ]
     let before = b.app.player.profile.encode()
@@ -68,7 +68,7 @@ test "a first summons is free, can be equipped, and then cast once until it has 
     let b = Bench.new(400.0, 3000.0)
     // An empty slot leads to the skills.
     b.click_on("Skill slot 1")
-    assert b.app.tab is .Skills
+    assert b.app.tab is .Arsenal
     b.click_on("Summon a skill, free")
     assert b.app.drawn.len() == 1 && b.shows("You got")
     let skill = b.app.drawn[0]
@@ -90,7 +90,7 @@ test "AUTO casts by itself once there are orcs" {
 }
 
 test "equipping fills the chosen slot" {
-    let b = Bench.tall(.Skills)
+    let b = Bench.tall(.Arsenal)
     let second = b.app.player.profile.skill_slots()[1]
     b.click_on("Fill slot 2")
     b.click_on("Put ")

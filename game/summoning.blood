@@ -1,0 +1,103 @@
+/// What skills, heroes and towers have in common on screen: a summoner, three slots, and buttons for both.
+namespace game
+
+/// One of the three collections.
+@derive(Copy, Eq, Show)
+pub enum Kit { Skills, Heroes, Towers }
+
+/// Slots there can ever be, of each kit.
+pub const SLOTS: u64 = 3
+
+/// `a skill`, and `skills`.
+priv fn Kit.one(k: Kit) -> str { match k { .Skills => "skill", .Heroes => "hero", .Towers => "tower" } }
+priv fn Kit.many(k: Kit) -> str { match k { .Skills => "skills", .Heroes => "heroes", .Towers => "towers" } }
+
+pub fn App.slot_of(a: App, k: Kit) -> u64 { match k { .Skills => a.slot, .Heroes => a.hero_slot, .Towers => a.tower_slot } }
+
+/// What fills each open slot; "Empty" for nothing.
+priv fn in_slots(p: rules.Profile, k: Kit) -> Vec<str> {
+    match k {
+        .Skills => [if x is .Some(s) { s.name() } else { "Empty" } for x in p.skill_slots()]
+        .Heroes => [if x is .Some(h) { h.name() } else { "Empty" } for x in p.hero_slots()]
+        .Towers => [if x is .Some(t) { t.name() } else { "Empty" } for x in p.tower_slots()]
+    }
+}
+
+priv fn pull_deed(k: Kit, pull: rules.Pull) -> Deed { match k { .Skills => .Summon(pull), .Heroes => .SummonHeroes(pull), .Towers => .SummonTowers(pull) } }
+
+priv fn pull_cost(p: rules.Profile, k: Kit, pull: rules.Pull) -> str {
+    let n = match k { .Skills => p.summon_price(pull), .Heroes => p.hero_price(pull), .Towers => p.tower_price(pull) }
+    if n == 0 { "free" } else if k is .Towers { tokens(n) } else { gems(n) }
+}
+
+/// The odds, and buttons that summon one or ten.
+pub fn summoner(a: App, mut v: ui.View<Msg>, k: Kit) {
+    let p = a.player.profile
+    let at = match k { .Skills => p.summoner(), .Heroes => p.hero_summoner(), .Towers => p.tower_summoner() }
+    let odds = rules.SUMMONER[(at.level - 1).to_u64()]
+    v.col("summon", ui.Box { align: .Start, ..slab(mut v) }) { mut v =>
+        let more = if odds.summons == 0 { "Best odds reached" } else { "${odds.summons - at.done} more for better odds" }
+        lines(mut v, "title", "Summoner level ${at.level}", [more])
+        v.row("odds", ui.Box { justify: .SpaceBetween }) { mut v =>
+            for i in 0..rules.RARITIES.len {
+                let r = rules.RARITIES[i]
+                v.col_ix(i, ui.Box { w: .Hug }) { mut v =>
+                    v.text("chance", "${odds.chance[i]}%", v.style(name_style()))
+                    v.text("name", rarity(r), v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, rarity_ink(r))))
+                }
+            }
+        }
+        v.row("buttons", ui.Box { gap: GAP }) { mut v =>
+            let cost = pull_cost(p, k, .One)
+            deed_button(a, mut v, "one", .Fill, Press { name: "Summon a ${k.one()}, $cost", main: "Summon 1", sub: cost.clone() }, pull_deed(k, .One))
+            let ten = pull_cost(p, k, .Ten)
+            deed_button(a, mut v, "ten", .Fill, Press { name: "Summon ten ${k.many()}, $ten", main: "Summon 10", sub: ten.clone() }, pull_deed(k, .Ten))
+        }
+        let got = match k { .Skills => drawn(a.drawn), .Heroes => met(a.met), .Towers => built(a.built) }
+        if !got.is_empty() { note(mut v, "drawn", "You got $got") }
+    }
+}
+
+/// Which slot the equip buttons fill, and buying the next.
+pub fn slot_picker(a: App, mut v: ui.View<Msg>, k: Kit) {
+    let p = a.player.profile
+    let slots = in_slots(p, k)
+    subheading(mut v, "slots title", "Your ${k.many()}")
+    v.row("slots", ui.Box { gap: GAP }) { mut v =>
+        for i in 0..SLOTS {
+            v.col_ix(i, ui.Box {}) { mut v =>
+                if i < slots.len() {
+                    let what = slots[i].clone()
+                    press(mut v, "slot", .Fill, Press { name: "Fill slot ${i + 1}, now $what", main: "Slot ${i + 1}", sub: short_name(what), chosen: i == a.slot_of(k), quiet: true }, .ChoseSlot { kit: k, slot: i })
+                } else if i == slots.len() {
+                    let (next, deed) = match k {
+                        .Skills => (p.skill_slot_price(), Deed.BuySkillSlot), .Heroes => (p.hero_slot_price(), Deed.BuyHeroSlot), .Towers => (p.tower_slot_price(), Deed.BuyTowerSlot)
+                    }
+                    let cost = gems(next ?? 0)
+                    deed_button(a, mut v, "slot", .Fill, Press { name: "Open ${k.one()} slot ${i + 1} for $cost", main: "Open slot", sub: cost.clone() }, deed)
+                } else {
+                    press(mut v, "slot", .Fill, Press { name: "Locked ${k.one()} slot ${i + 1}", main: "Locked", refused: .Some(.SlotClosed) }, .ChoseSlot { kit: k, slot: i })
+                }
+            }
+        }
+    }
+}
+
+/// Puts one of the kit in the chosen slot, or shows the slot it is in.
+pub fn equip_button(a: App, mut v: ui.View<Msg>, k: Kit, name: str, at: Option<u64>, deed: Deed) {
+    let slot = a.slot_of(k) + 1
+    let face = match at {
+        .Some(i) => Press { name: "$name is in slot ${i + 1}", main: "Slot ${i + 1}", chosen: true }
+        .None => Press { name: "Put $name in slot $slot", main: "Equip", sub: "slot $slot", quiet: true }
+    }
+    deed_button(a, mut v, "equip", .Fixed { pt: 60.0 }, face, deed)
+}
+
+/// The top of a card: whose it is, how rare, and one more line.
+pub fn nameplate(mut v: ui.View<Msg>, name: str, r: rules.Rarity, more: str) {
+    v.col("text", ui.Box { gap: 1.0 }) { mut v =>
+        v.text_box("name", name, .Fill, .Hug, v.style(name_style()))
+        v.text("rarity", rarity(r), v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, rarity_ink(r))))
+        v.text("level", more, v.style(dim_style()))
+    }
+}

@@ -1,0 +1,164 @@
+/// Heroes and towers on screen: their tabs, cards, buttons and the battle they join. See bench_tests.blood.
+namespace game
+
+test "with the flag off no word, tab or button tells of heroes or towers" {
+    let b = Bench.tall(.Army)
+    for tab in TABS {
+        b.app.tab = tab
+        b.look()
+        for word in ["Hero", "hero", "Tower", "tower", "medal", "token", "Arsenal"] { std.test.assert_eq("$word on ${tab.name()}", b.shows(word), false) }
+        assert b.shows("Skills")
+    }
+    b.press(.Char { ch: '2' })
+    assert b.app.tab is .Arsenal && b.shows("Summon a skill")
+    // Turning it off on a hero's panel leads back to the army.
+    let c = Bench.leader(.Heroes, .Towers)
+    c.app.allow(rules.Flags {})
+    assert c.app.tab is .Army && c.app.side is .Skills
+}
+
+test "six tabs fit the narrowest window, and every button on them is a fingertip" {
+    let a = App.new(sample_leader(), 1)
+    a.side = .Towers
+    let b = Bench.over(move a, 320.0, 600.0)
+    for size in [(320.0f32, 600.0f32), (400.0, 860.0), (900.0, 700.0)] {
+        b.scene = ui.Scene.new<Msg>(size.0, size.1)
+        for tab in ALL_TABS {
+            b.app.tab = tab
+            b.look()
+            for f in b.buttons() {
+                assert !f.name.is_empty()
+                if !(f.rect.w >= TOUCH && f.rect.h >= TOUCH && f.rect.x >= 0.0 && f.rect.right() <= size.0) {
+                    std.test.fail_msg("${f.name} is ${f.rect.w} by ${f.rect.h} at ${f.rect.x} in ${size.0}")
+                }
+            }
+            for t in ALL_TABS { assert b.shows(t.name()) }
+        }
+    }
+    b.press(.Char { ch: '6' })
+    assert b.app.tab is .Quests
+}
+
+test "before level 10 the tab says when heroes come, and towers say so too" {
+    let b = Bench.plain(400.0, 3000.0)
+    b.app.allow(rules.Flags { champions: true })
+    b.look()
+    b.click_on("Heroes")
+    assert b.shows(HEROES_WAIT) && !b.shows("Summon a hero")
+    b.click_on("Arsenal")
+    b.click_on("Show towers")
+    assert b.shows(TOWERS_WAIT) && !b.shows("Summon a tower")
+    b.click_on("Show skills")
+    assert b.shows("Summon a skill, free")
+}
+
+test "a first hero is free, joins a slot, and fights from the next battle on" {
+    let b = Bench.plain(400.0, 6000.0)
+    for _ in 0..9u64 { b.app.player.profile.level_cleared() }
+    b.app.allow(rules.Flags { champions: true })
+    b.app.tab = .Heroes
+    b.look()
+    let plain = b.app.field.battle.plan().troops[0].stats.damage
+    b.click_on("Summon a hero, free")
+    assert b.app.met.len() == 1 && b.shows("You got")
+    let h = b.app.met[0]
+    // The soldiers of this battle have the bonus of owning it at once.
+    assert b.app.field.battle.plan().troops[0].stats.damage > plain * 1.1
+    b.click_on("Put ${h.name()} in slot 1")
+    assert b.app.player.profile.hero_slots()[0] == .Some(h) && b.app.field.battle.plan().heroes.len() == 0
+    finish(mut b.app, .Cleared)
+    assert b.app.field.battle.plan().heroes.len() == 1 && b.app.field.battle.plan().heroes[0].kind == h
+}
+
+test "a tower stands on the spot of its slot from the next battle on" {
+    let b = Bench.leader(.Arsenal, .Towers)
+    let before = b.app.field.battle.plan().towers.len()
+    let there = b.app.player.profile.tower_slots()[1]
+    b.click_on("Fill slot 2")
+    b.click_on("Put ")
+    let now = b.app.player.profile.tower_slots()[1]
+    assert b.app.tower_slot == 1 && now is .Some(_) && now != there && b.app.field.battle.plan().towers.len() == before
+    finish(mut b.app, .Lost)
+    let stands = false
+    for t in b.app.field.battle.plan().towers { if t.spot == 1 && now == .Some(t.kind) { stands = true } }
+    assert stands
+}
+
+test "medals raise a hero, and its card follows" {
+    let b = Bench.leader(.Heroes, .Skills)
+    let p = b.app.player.profile.clone()
+    let raised = false
+    for h in rules.HEROES {
+        if p.hero(h) is .Some(card) && Deed.LevelHero(h).refusal(p) is .None {
+            b.click_on("Level up ${h.name()} for ${medals(rules.medal_price(card.level))}")
+            assert b.app.player.profile.hero(h) == .Some(rules.HeroCard { level: card.level + 1, ..card })
+            assert p.medals() - b.app.player.profile.medals() == rules.medal_price(card.level) && b.shows("Level ${card.level + 1} / ")
+            raised = true
+            break
+        }
+    }
+    assert raised
+}
+
+test "a refused hero or tower button says why, and nothing changes" {
+    let b = Bench.plain(400.0, 6000.0)
+    for _ in 0..20u64 { b.app.player.profile.level_cleared() }
+    b.app.allow(rules.Flags { champions: true })
+    let _ = Deed.SummonHeroes(.One).attempt(mut b.app.player.profile)
+    let _ = Deed.SummonTowers(.One).attempt(mut b.app.player.profile)
+    // Nothing left but the free summons.
+    while Deed.SummonHeroes(.One).attempt(mut b.app.player.profile) is .None {}
+    let cases: [(Tab, Side, str, str); 6] = [
+        (.Heroes, .Skills, "Summon ten heroes", "Not enough gems"), (.Heroes, .Skills, "Open hero slot 2", "Not enough gems"), (.Heroes, .Skills, "Locked hero slot 3", "Buy this slot first")
+        (.Arsenal, .Towers, "Summon a tower, 100 tokens", "Not enough tower tokens"), (.Arsenal, .Towers, "Open tower slot 2", "Not enough gems"), (.Arsenal, .Towers, "Summon ten towers", "Not enough tower tokens")
+    ]
+    let before = b.app.player.profile.encode()
+    for c in cases {
+        b.app.tab = c.0
+        b.app.side = c.1
+        b.look()
+        std.test.assert_eq(c.2, b.button(c.2).contains(c.3), true)
+        b.click_on(c.2)
+    }
+    assert b.app.player.profile.encode() == before && b.app.notice.text.contains("Not enough tower tokens")
+}
+
+test "a card tells rarity, stars, level, what it does and what it gives the army" {
+    let b = Bench.leader(.Heroes, .Skills)
+    let p = b.app.player.profile
+    let cards: u64 = 0
+    for h in rules.HEROES {
+        let .Some(card) = p.hero(h) else { continue }
+        cards += 1
+        assert b.shows(h.name()) && b.shows(ability(h, rules.form_at(card.stars()))) && b.shows(next_form(h, rules.form_at(card.stars())))
+        assert b.shows(star_line(card.copies)) && b.shows("Owned: ${bonus(h.owned_power(card))}")
+    }
+    let c = Bench.leader(.Arsenal, .Towers)
+    for t in rules.TOWERS {
+        let .Some(card) = c.app.player.profile.tower(t) else { continue }
+        cards += 1
+        assert c.shows(t.name()) && c.shows(tower_effect(t)) && c.shows("Owned: ${bonus(t.owned_power(card))}")
+    }
+    assert cards > 8
+}
+
+test "chests and quests say what else they pay" {
+    let b = Bench.leader(.Quests, .Skills)
+    b.app.player.profile.pass(60.0, SAMPLE_NOW + 80)
+    b.look()
+    assert b.shows("Gems or cash, +5 medals, +5 tokens") && b.shows("Claim all 5 for +25 gems, +25 medals, +50 tokens")
+    b.click_on("Open the chest")
+    assert b.app.notice.text.contains("+5 medals, +5 tokens")
+}
+
+test "a prestige promises to keep heroes and towers, and does" {
+    let b = Bench.leader(.Prestige, .Skills)
+    let p = b.app.player.profile.clone()
+    b.click_on("Prestige for")
+    assert b.shows(KEPT_ALL)
+    b.click_on("Prestige for ${crowns(p.crowns_due())}?")
+    let q = b.app.player.profile
+    for h in rules.HEROES { assert q.hero(h) == p.hero(h) }
+    for t in rules.TOWERS { assert q.tower(t) == p.tower(t) }
+    assert q.level() == 1 && q.medals() == p.medals() && q.tokens() == p.tokens() && b.app.field.battle.plan().heroes.len() > 0
+}

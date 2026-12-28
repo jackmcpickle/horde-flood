@@ -47,3 +47,32 @@ pub fn sample_player() -> Player {
     let _ = Deed.ClaimQuest(0).attempt(mut p)
     Player { profile: move p, auto: true }
 }
+
+/// Gives a sample player heroes and towers, by summoning them with what weeks of chests bring.
+pub fn enlist(mut p: rules.Profile) {
+    p.set_flags(rules.Flags { champions: true, ..p.flags() })
+    for day in 0..30u64 {
+        for n in 0..rules.CHESTS_A_DAY.to_u64() {
+            p.pass(rules.CHEST_SECONDS, SAMPLE_NOW - (40 - day) * rules.DAY_SECONDS + (n + 1) * 60)
+            let _ = Deed.OpenChest.attempt(mut p)
+        }
+    }
+    for pull in [rules.Pull.One, .Ten, .Ten] { let _ = Deed.SummonHeroes(pull).attempt(mut p) }
+    for pull in [rules.Pull.One, .Ten] { let _ = Deed.SummonTowers(pull).attempt(mut p) }
+    let _ = Deed.BuyHeroSlot.attempt(mut p)
+    let _ = Deed.BuyTowerSlot.attempt(mut p)
+    let (hero_slot, tower_slot): (u64, u64) = (0, 0)
+    for h in rules.HEROES {
+        for _ in 0..9u64 { let _ = Deed.LevelHero(h).attempt(mut p) }
+        let taken = Deed.EquipHero { slot: hero_slot, hero: h }.attempt(mut p)
+        if taken is .None { hero_slot += 1 }
+    }
+    for t in rules.TOWERS {
+        let taken = Deed.EquipTower { slot: tower_slot, tower: t }.attempt(mut p)
+        if taken is .None { tower_slot += 1 }
+    }
+    p.pass(0.0, SAMPLE_NOW + 20)
+    let _ = Deed.ClaimAway.attempt(mut p)
+    let _ = Deed.StartBoost.attempt(mut p)
+    let _ = Deed.ClaimQuest(0).attempt(mut p)
+}

@@ -113,7 +113,7 @@ test "tabs answer to clicks and number keys, and the keyboard reaches every butt
     b.click_on("Map")
     assert b.app.tab is .Map
     b.press(.Char { ch: '2' })
-    assert b.app.tab is .Skills
+    assert b.app.tab is .Arsenal
     b.press(.Char { ch: '1' })
     let visited: Set<u64> = Set.new<u64>()
     for _ in 0..40u64 {

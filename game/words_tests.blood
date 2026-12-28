@@ -12,3 +12,19 @@ test "a finished quest reads as full, claimed or not" {
     assert progress(rules.Quest { goal: .OrcsKilled, progress: .Claimed }) == "1K / 1K"
     assert progress(rules.Quest { goal: .Playtime, progress: .Running(65.0) }) == "1m 05s / 15m 00s"
 }
+
+test "a prize names only what it holds" {
+    assert prize(rules.Prize {}) == "" && prize(rules.Prize { gems: 1, tokens: 5 }) == "+1 gem, +5 tokens"
+    assert (Fruit.Won { cash: 12.0, prize: rules.Prize { medals: 5 } }).text() == "+$$12, +5 medals" && (Fruit.Won { cash: 12.0, prize: rules.Prize {} }).text() == "+$$12"
+    assert (Banner.Cleared { level: 10, clear: rules.Clear { gems: 0, medals: 125, opened: .None } }).detail() == "+125 medals"
+}
+
+test "a hero's card tells what the ability does, and what the next form adds" {
+    assert ability(.Linnet, .First) == "3 piercing arrows in a fan" && next_form(.Linnet, .First) == "At 3 stars: 5 arrows"
+    assert ability(.Linnet, .Third) == "3 piercing arrows in a fan. 5 arrows. A second fan right after"
+    assert next_form(.Linnet, .Second) == "At 5 stars: A second fan right after" && next_form(.Linnet, .Third) == "Every form reached"
+}
+
+test "stars read with the copies to the next" {
+    assert star_line(0) == "No stars, 0 of 1 copy to the next" && star_line(2) == "1 star, 1 of 2 copies to the next" && star_line(15) == "5 stars, the most there are"
+}

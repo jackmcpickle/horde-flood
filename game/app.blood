@@ -2,9 +2,15 @@
 namespace game
 
 @derive(Copy, Eq, Show)
-pub enum Tab { Army, Skills, Prestige, Map, Quests }
+pub enum Tab { Army, Heroes, Arsenal, Prestige, Map, Quests }
 
-pub const TABS: [Tab; 5] = [.Army, .Skills, .Prestige, .Map, .Quests]
+/// The tabs, and those with `Flags.champions` on.
+pub const TABS: [Tab; 5] = [.Army, .Arsenal, .Prestige, .Map, .Quests]
+pub const ALL_TABS: [Tab; 6] = [.Army, .Heroes, .Arsenal, .Prestige, .Map, .Quests]
+
+/// The two sides of the Arsenal. Towers only show with `Flags.champions`.
+@derive(Copy, Eq, Show)
+pub enum Side { Skills, Towers }
 
 @derive(Copy, Eq, Show)
 pub enum Msg {
@@ -20,8 +26,10 @@ pub enum Msg {
     Chose(Tab)
     /// How many levels the buy buttons buy.
     ChoseLot(rules.Lot)
-    /// The skill slot that the equip buttons fill.
-    ChoseSlot(u64)
+    /// The slot that the equip buttons fill.
+    ChoseSlot { kit: Kit, slot: u64 }
+    /// Skills or towers, in the Arsenal.
+    ChoseSide(Side)
     /// The skill in this slot.
     Cast(u64)
     ToggledAuto
@@ -60,12 +68,18 @@ pub struct App {
     seed: u64
     tab: Tab = .Army
     lot: rules.Lot = .One
+    /// The skill slot that the equip buttons fill, and the same for heroes and towers.
     slot: u64 = 0
+    hero_slot: u64 = 0
+    tower_slot: u64 = 0
+    side: Side = .Skills
     asked: Option<Deed> = .None
     notice: Notice = Notice {}
     banner: Option<(Banner, f64)> = .None
     /// The skills of the last summons.
     drawn: Vec<rules.Skill> = []
+    met: Vec<rules.Hero> = []
+    built: Vec<rules.Tower> = []
     /// Seconds until each of `rules.SKILLS` can be cast again.
     cooldowns: [f64; 15] = [0.0; 15]
     /// Seconds until the next battle, once this one is over.
@@ -91,6 +105,10 @@ pub fn App.new(move player: Player, seed: u64) -> App {
     App { player: move player, field: move field, seed }
 }
 
+pub fn App.champions(a: App) -> bool { a.player.profile.flags().champions }
+
+pub fn App.tabs(a: App) -> Vec<Tab> { if a.champions() { ALL_TABS.to_vec() } else { TABS.to_vec() } }
+
 /// Shows the hints of the first minute.
 pub fn App.teach(mut a: App) {
     a.lesson = if a.player.profile.flags().taps { .Tap } else { .Zoom }
@@ -100,6 +118,10 @@ pub fn App.teach(mut a: App) {
 /// Turns unfinished features on or off. The battle under way hears of it too.
 pub fn App.allow(mut a: App, flags: rules.Flags) {
     a.player.profile.set_flags(flags)
+    if !flags.champions {
+        if a.tab is .Heroes { a.tab = .Army }
+        a.side = .Skills
+    }
     a.reinforce()
     if !(a.lesson is .Done) { a.teach() }
 }
@@ -118,7 +140,8 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .ZoomReset => a.field.reset()
         .Chose(tab) => a.tab = tab
         .ChoseLot(lot) => a.lot = lot
-        .ChoseSlot(slot) => a.slot = slot
+        .ChoseSlot { kit, slot } => match kit { .Skills => a.slot = slot, .Heroes => a.hero_slot = slot, .Towers => a.tower_slot = slot }
+        .ChoseSide(side) => a.side = side
         .Cast(slot) => a.cast(slot)
         .ToggledAuto => a.player.auto = !a.player.auto
         .Asked(deed) => {
@@ -176,7 +199,16 @@ priv fn App.act(mut a: App, deed: Deed) {
             a.save_now = true
         }
         .Skills(got) => a.drawn = move got
-        .Nothing | .Gems(_) | .Cash(_) => a.reinforce()
+        // The bonus of owning them counts at once. They themselves join the next battle.
+        .Heroes(got) => {
+            a.met = move got
+            a.reinforce()
+        }
+        .Towers(got) => {
+            a.built = move got
+            a.reinforce()
+        }
+        .Nothing | .Won { .. } => a.reinforce()
     }
 }
 
@@ -195,7 +227,8 @@ priv fn App.cast(mut a: App, slot: u64) {
     if slot >= a.player.profile.skill_slots().len() { a.refuse(rules.Refusal.SlotClosed.text()); return }
     let .Some(skill) = a.player.profile.skill_slots()[slot] else {
         a.slot = slot
-        a.tab = .Skills
+        a.tab = .Arsenal
+        a.side = .Skills
         a.tell(EMPTY_SLOT.clone())
         return
     }
