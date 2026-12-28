@@ -100,7 +100,6 @@ pub struct Plan {
 /// come in. `#` is wall, `.` ground, `S` a gate cell and `B` the base.
 pub const MAP_W: u64 = 30
 pub const MAP_H: u64 = 40
-pub const CELL: f32 = 0.5
 
 /// The fifteen skills, common to mythic.
 @derive(Copy, Eq, Show)

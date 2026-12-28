@@ -113,7 +113,7 @@ pub fn Fruit.text(f: Fruit) -> str {
 @derive(Copy, Eq, Show)
 pub enum Banner {
     Cleared { level: u32, clear: rules.Clear }
-    Breakthrough { level: u32, orcs: u32, gold: f64 }
+    Breakthrough { level: u32, orcs: u32, gold: f64, clear: rules.Clear }
     BaseLost { back_to: u32 }
 }
 
@@ -127,13 +127,16 @@ pub fn Banner.title(b: Banner) -> str {
 
 pub fn Banner.detail(b: Banner) -> str {
     match b {
-        .Cleared { clear, .. } => {
-            if clear.opened is .Some(zone) { return "Zone $zone is open. +${gems(clear.gems)}" }
-            if clear.gems > 0 { "+${gems(clear.gems)}" } else { "On to the next" }
-        }
-        .Breakthrough { level, orcs, gold } => "Level $level won. +${cash(gold)} for the last ${rules.fmt_count(orcs.to_u64())} orcs"
+        .Cleared { clear, .. } => won(clear) ?? "On to the next"
+        .Breakthrough { level, orcs, gold, clear } => won(clear) ?? "Level $level won. +${cash(gold)} for the last ${rules.fmt_count(orcs.to_u64())} orcs"
         .BaseLost { back_to } => "Back to level $back_to with your cash"
     }
+}
+
+/// What a won level brought for good, if anything.
+priv fn won(c: rules.Clear) -> Option<str> {
+    if c.opened is .Some(zone) { return .Some("Zone $zone is open. +${gems(c.gems)}") }
+    if c.gems > 0 { .Some("+${gems(c.gems)}") } else { .None }
 }
 
 pub fn ready_in(seconds: f64) -> str { "Ready in ${rules.fmt_time(std.f64.ceil(seconds))}" }

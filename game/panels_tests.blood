@@ -190,8 +190,10 @@ test "how a battle ended is over the field for a moment" {
 }
 
 test "every banner has a title and a line, the breakthrough too" {
-    let win = Banner.Breakthrough { level: 3, orcs: 1200, gold: 500.0 }
+    let win = Banner.Breakthrough { level: 3, orcs: 1200, gold: 500.0, clear: rules.Clear { gems: 0, opened: .None } }
     assert win.title() == "Breakthrough!" && win.detail() == "Level 3 won. +$$500 for the last 1.2K orcs"
     let opened = Banner.Cleared { level: 20, clear: rules.Clear { gems: 100, opened: .Some(2) } }
+    let both = Banner.Breakthrough { level: 20, orcs: 9, gold: 1.0, clear: rules.Clear { gems: 100, opened: .Some(2) } }
+    assert both.title() == "Breakthrough!" && both.detail() == opened.detail()
     assert opened.detail() == "Zone 2 is open. +100 gems" && (Banner.BaseLost { back_to: 4 }).detail().contains("level 4")
 }

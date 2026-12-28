@@ -162,6 +162,8 @@ fn Painter.on(mut p: Painter, e: sim.Event) {
         }
         .Fallen { x, y, .. } => p.effects.fallen(x, y)
         .Tap { x, y, hits } => p.effects.tap(x, y, hits)
+        // The soldiers walking out show it, and the game puts up a banner.
+        .Breakthrough { .. } => ()
         // What a skill does shows by itself; this only says that the player's cast was heard.
         .Cast { kind } => p.effects.heard(plate_of(kind).1)
     }

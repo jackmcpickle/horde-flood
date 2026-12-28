@@ -114,6 +114,21 @@ test "winning moves on a level, losing goes back one, and both are saved" {
     assert a.player.profile.level() == 1
 }
 
+test "a strong army breaks through, is paid for the orcs left, and moves on" {
+    let a = App.new(Player.new(1, 0), 1)
+    a.player.profile.killed(.Orc, 1.0e5)
+    let _ = a.player.profile.buy_levels(0, .Max)?
+    a.field.reinforce(a.player.profile.troops(), a.player.profile.tap())
+    let before: f64 = a.player.profile.cash()
+    for _ in 0..3000u64 {
+        if !a.fighting() { break }
+        before = a.player.profile.cash()
+        a.pass(0.034, 1)
+    }
+    assert a.banner is .Some((.Breakthrough { orcs, gold, .. }, _)) && orcs > 0 && gold > 0.0 && a.player.profile.cash() >= before + gold
+    assert a.player.profile.level() == 2 && a.save_now
+}
+
 test "each kill pays once" {
     let p = Player.new(1, 0)
     p.note([.Kill { kind: .Orc, gold: 2.5, x: 0.0, y: 0.0 }, .BaseHit { damage: 1.0 }, .Kill { kind: .Brute, gold: 10.0, x: 0.0, y: 0.0 }])

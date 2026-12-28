@@ -244,7 +244,7 @@ priv fn App.step(mut a: App) {
             if a.player.auto { a.cast_ready() }
             return
         }
-        .Cleared => .Cleared { level: a.field.level(), clear: a.player.profile.level_cleared() }
+        .Cleared => won_by(a.field.events(), a.field.level(), a.player.profile.level_cleared())
         .Lost => {
             a.player.profile.base_lost()
             .BaseLost { back_to: a.player.profile.level() }
@@ -253,6 +253,12 @@ priv fn App.step(mut a: App) {
     a.banner = .Some((banner, BANNER_SECONDS))
     a.rest = rules.CLEAR_PAUSE
     a.save_now = true
+}
+
+/// The banner of a won battle: the event of a breakthrough comes in the step that wins it.
+priv fn won_by(events: [sim.Event], level: u32, clear: rules.Clear) -> Banner {
+    for e in events { if e is .Breakthrough { orcs, gold } { return .Breakthrough { level, orcs, gold, clear } } }
+    .Cleared { level, clear }
 }
 
 /// AUTO casts whatever is ready, as soon as there is an orc to cast it at.
