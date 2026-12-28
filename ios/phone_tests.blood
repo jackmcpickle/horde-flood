@@ -58,11 +58,13 @@ test "two fingers zoom where they are, and only on the field" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
         let p = begin()
         p.pinch(187.5, 600.0, 2.0)
+        // The line above the field isn't the field.
+        p.pinch(187.5, 5.0, 2.0)
         assert p.play.app.field.camera.zoom == 1.0
         for wild in [0.0f32, -1.0, std.f32.NAN] { p.pinch(187.5, 100.0, wild) }
         assert p.play.app.field.camera.zoom == 1.0
         let width = game.field_width(375.0, 667.0)
-        let (px, py) = game.pixel_at(150.0 - (375.0 - width) / 2.0, 100.0, width)
+        let (px, py) = game.pixel_at(150.0 - (375.0 - width) / 2.0, 100.0 - game.TITLE_H, width)
         let before = p.play.app.field.camera.to_world(px, py)
         p.pinch(150.0, 100.0, 1.6)
         let after = p.play.app.field.camera.to_world(px, py)

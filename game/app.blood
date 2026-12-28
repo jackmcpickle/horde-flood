@@ -61,6 +61,8 @@ pub enum Msg {
     Asked(Deed)
     Dismissed
     Did(Deed)
+    /// Pressed a gift that showed over the battle.
+    Took(Quick)
     OpenedSound
     ClosedSound
     SetVolumes(Volumes)
@@ -113,6 +115,8 @@ pub struct App {
     drawn: Vec<rules.Skill> = []
     met: Vec<rules.Hero> = []
     built: Vec<rules.Tower> = []
+    /// The gifts that wait over the battle.
+    gifts: Gifts = Gifts {}
     /// Done unless `teach` says otherwise, so only a new game has it.
     lesson: Lesson = .Done
     lesson_left: f64 = 0.0
@@ -216,6 +220,7 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Dismissed => { a.asked = .None; a.director.news(.Tick) }
         .Did(deed) => a.act(deed)
+        .Took(q) => a.take(q)
         .OpenedSound => { a.tuning = true; a.director.news(.Tick) }
         .ClosedSound => { a.tuning = false; a.director.news(.Tick) }
         .SetVolumes(v) => a.set_volumes(v)
@@ -257,7 +262,7 @@ fn App.refuse(mut a: App, move text: str) {
     a.director.news(.Refused)
 }
 
-priv fn App.act(mut a: App, deed: Deed) {
+fn App.act(mut a: App, deed: Deed) {
     a.asked = .None
     let slot = if deed is .BuyLevels { slot, .. } { slot } else { 0 }
     let stars = stars_of(a.player.profile, slot)

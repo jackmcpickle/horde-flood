@@ -26,7 +26,7 @@ priv fn field(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             color: .Some(ui.Color.clear())
         })
         v.button_box("strike", if a.player.profile.flags().taps { STRIKE } else { FIELD }, .Fill, .Fill, bare, .Struck)
-        // The two bars have no words, so they are said here.
+        // The bar at the foot has no words, so they are said here.
         v.describe(0, "${orcs_left(a)}, base ${health(a)}")
         // Presses come through on_drag, not on_input: on iOS only on_drag stops a moving finger
         // from turning into a scroll.
@@ -60,7 +60,31 @@ priv fn health(a: App) -> str {
     "${rules.fmt_count(std.f32.ceil(std.f32.clamp(a.field.base_hp(), 0.0, full)).to_u64())} / ${rules.fmt_count(full.to_u64())}"
 }
 
-/// Cash at the left; the level, how much of its horde is left, the gear and the Boost at the right.
+/// A thin line above the battle: where this run is, and what the player owns for good. A purse shows once it can
+/// have something in it.
+pub fn title_bar(a: App, mut v: ui.View<Msg>, w: f32) {
+    let p = a.player.profile
+    v.row("title", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: TITLE_H }, gap: EDGE, align: .Center, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
+        // No phone is so narrow; a window may be, and the purses come first.
+        if w >= OVER_W { v.text("zone", "Zone ${p.zone()}", v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, INK_DIM))) }
+        v.space()
+        holding(a, mut v, "gems", .Gem, p.gems(), gems(p.gems()))
+        if p.crowns() > 0 || Tab.Prestige.open(p) { holding(a, mut v, "crowns", .Crown, p.crowns(), crowns(p.crowns())) }
+        if p.heroes_closed() is .None { holding(a, mut v, "medals", .Medal, p.medals(), medals(p.medals())) }
+        if a.champions() && p.towers_closed() is .None { holding(a, mut v, "tokens", .Token, p.tokens(), tokens(p.tokens())) }
+    }
+}
+
+/// A picture and a number. `name` says both for a screen reader.
+priv fn holding(a: App, mut v: ui.View<Msg>, key: str, badge: art.Badge, n: u64, name: str) {
+    v.row(key, ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+        icon(a, mut v, "badge", .Badge(badge), 13.0)
+        v.text("count", rules.fmt_count(n), v.style(count_style(TEXT_TINY, INK)))
+        v.describe(0, name)
+    }
+}
+
+/// Cash, income and the horde in numbers at the left; the level, the gear, the Boost and the gifts at the right.
 priv fn hud(a: App, mut v: ui.View<Msg>) {
     v.row("hud", ui.Box { justify: .SpaceBetween, pad: ui.Insets.xy(GAP, GAP_SMALL) }) { mut v =>
         let glass = v.style(ui.Style { pad: ui.Insets.xy(GAP, 2.0), ..glass_style() })
@@ -68,39 +92,56 @@ priv fn hud(a: App, mut v: ui.View<Msg>) {
             v.text("amount", cash(a.player.profile.cash()), v.style(count_style(TEXT_BIG, TORCH)))
             let rate = a.player.profile.gold_rate()
             if rate > 0.0 { v.text("rate", income(rate), v.style(count_style(TEXT_SMALL, INK_DIM))) }
+            v.text("left", orcs_left(a), v.style(count_style(TEXT_TINY, INK)))
+            v.text("killed", "${rules.fmt_count(a.field.orcs_killed().to_u64())} killed", v.style(count_style(TEXT_TINY, INK_DIM)))
         }
         v.col("right", ui.Box { w: .Hug, align: .End }) { mut v =>
             v.row("top", ui.Box { w: .Hug, align: .Center }) { mut v =>
-                v.col("level", ui.Box { w: .Hug, align: .End, gap: 3.0, pad: ui.Insets.xy(GAP, 5.0), style: glass }) { mut v =>
-                    v.text("number", level(a.field.level()), v.style(name_style()))
-                    bar(mut v, "orcs", LEVEL_BAR_W, 4.0, a.field.orcs_left().to_f64() / std.f64.max(a.field.orcs_all().to_f64(), 1.0), DANGER)
-                }
+                v.col("level", ui.Box { w: .Hug, style: glass }) { mut v => v.text("number", level(a.field.level()), v.style(name_style())) }
                 gear(mut v)
             }
             boost(a, mut v)
+            quick_buttons(a, mut v)
         }
     }
 }
 
-/// It stands out while there is none, and then only tells the time left. More can always be had.
+/// Without a Boost, a blue button that says what it does. With one, what it does and how long still, which nobody
+/// need press, and a button of its own for more, as long as all of the five minutes fit.
 priv fn boost(a: App, mut v: ui.View<Msg>) {
     let left = a.player.profile.boost_left()
-    let on = left > 0.0
     let name = "Boost: twice the soldiers for 5 more minutes. ${rules.fmt_time(left)} left"
-    v.stack("boost", ui.Box.fixed(BOOST_W, TOUCH)) { mut v =>
-        let refused = Deed.StartBoost.refusal(a.player.profile)
-        action(mut v, if refused is .Some(r) { "$name. ${r.text()}" } else { name.clone() }, flat_style(), false, .Did(.StartBoost))
-        v.col("face", ui.Box { h: .Fill, justify: .Center }) { mut v =>
-            v.decorative()
-            let pill = ui.Style { corners: .Capsule, pad: ui.Insets.zero(), ..glass_style() }
-            if !on { pill.bg = .Some(colour(BLUE)) }
-            v.col("pill", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: v.style(pill) }) { mut v =>
-                if on { v.text("left", rules.fmt_time(std.f64.ceil(left)), v.style(count_style(TEXT_SMALL, INK))) }
-                else { v.text("word", "Boost", v.style(name_style())) }
+    if left <= 0.0 {
+        v.stack("start", ui.Box.fixed(QUICK_W, TOUCH)) { mut v =>
+            action(mut v, name, flat_style(), false, .Did(.StartBoost))
+            v.col("face", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+                v.decorative()
+                let blue = v.style(ui.Style { corners: .Capsule, pad: ui.Insets.zero(), bg: .Some(colour(BLUE)), ..glass_style() })
+                v.col("pill", ui.Box { h: .Fixed { pt: PILL_H }, align: .Center, justify: .Center, style: blue }) { mut v =>
+                    v.text("word", "Boost", v.style(name_style()))
+                    v.text("what", "2x soldiers, 5 min", v.style(text_style(TEXT_TINY, ui.FACE_MEDIUM, INK)))
+                }
+            }
+        }
+        return
+    }
+    v.row("boost", ui.Box { w: .Hug, h: .Fixed { pt: TOUCH }, align: .Center }) { mut v =>
+        let glass = v.style(ui.Style { corners: .Capsule, pad: ui.Insets.zero(), ..glass_style() })
+        v.col("pill", ui.Box { w: .Fixed { pt: BOOST_W }, h: .Fixed { pt: PILL_H }, align: .Center, justify: .Center, style: glass }) { mut v =>
+            v.text("what", "2x soldiers", v.style(text_style(TEXT_TINY, ui.FACE_MEDIUM, INK_DIM)))
+            v.text("left", rules.fmt_time(std.f64.ceil(left)), v.style(count_style(TEXT_SMALL, INK)))
+        }
+        if boost_fits(left) {
+            v.stack("more", ui.Box.fixed(MORE_W, TOUCH)) { mut v =>
+                action(mut v, name, flat_style(), false, .Did(.StartBoost))
+                pill(mut v, BLUE_LIT) { mut v => v.text("word", "+5 min", v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, INK))) }
             }
         }
     }
 }
+
+/// Whether another five minutes would all count.
+pub fn boost_fits(left: f64) -> bool { left + rules.BOOST_SECONDS <= rules.BOOST_FULL }
 
 /// What the thumb needs, along the foot of the field: the skills, AUTO, the way out of a zoom, and how much a
 /// press buys, above the buttons that buy.

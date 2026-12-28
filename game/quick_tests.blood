@@ -1,0 +1,152 @@
+/// The gifts that show over the battle, the Boost beside them, and the numbers above and at its corner.
+namespace game
+
+/// A player who waits on nothing yet: the chest is opened, and no quest is done.
+priv fn idle() -> Bench {
+    let b = Bench.over(App.new(Player.new(1, SAMPLE_NOW), 1), 375.0, 667.0)
+    b.app.allow(rules.SHIPPED)
+    b.app.field.fight(rules.Plan { pour: 0.0, breakthrough: 0, ..b.app.player.profile.plan(1) })
+    b
+}
+
+priv fn seconds(mut b: Bench, n: u64) {
+    for _ in 0..n * 10 { b.app.pass(0.1, SAMPLE_NOW + 20) }
+    b.look()
+}
+
+test "a chest that is ready can be opened from the battle, and pays what the rules say" {
+    let b = idle()
+    seconds(mut b, 1)
+    let p = b.app.player.profile.clone()
+    let _ = p.open_chest()?
+    b.click_on("Open the chest")
+    assert b.app.tab is .Battle && b.app.player.profile == p && b.app.notice.text.starts_with("+")
+    // Gone at once, and back when the next is ready.
+    assert !b.shows("Open the chest")
+    seconds(mut b, 59)
+    assert !b.shows("Open the chest")
+    seconds(mut b, 2)
+    assert b.shows("Open the chest")
+}
+
+test "a gift that nobody wants goes away, and its tab still tells of it" {
+    let b = idle()
+    seconds(mut b, 19)
+    assert b.shows("Open the chest")
+    seconds(mut b, 2)
+    assert !b.shows("Open the chest") && b.app.player.waiting(.Quests) is .Some(_)
+    // It doesn't come back by itself.
+    seconds(mut b, 60)
+    assert !b.shows("Open the chest")
+}
+
+test "a gift doesn't run out behind a page" {
+    let b = idle()
+    seconds(mut b, 10)
+    b.app.go(.Quests)
+    seconds(mut b, 60)
+    b.app.go(.Battle)
+    seconds(mut b, 5)
+    assert b.shows("Open the chest")
+}
+
+test "a finished quest is claimed from the battle, one after another" {
+    let b = Bench.over(App.new(sample_player(), 1), 375.0, 667.0)
+    b.app.player.auto = false
+    let _ = Deed.ClaimAway.attempt(mut b.app.player.profile)
+    let claims: u64 = 0
+    for _ in 0..6u64 {
+        seconds(mut b, 1)
+        let ready: u64 = 0
+        for q in b.app.player.profile.quests() { if q.ready() { ready += 1 } }
+        if b.shows("Claim a finished quest") != (ready > 0) { assert false }
+        if ready == 0 { break }
+        let gems = b.app.player.profile.gems()
+        b.click_on("Claim a finished quest")
+        claims += 1
+        assert b.app.player.profile.gems() > gems
+    }
+    assert claims > 0
+}
+
+test "a free summon leads to where it is made" {
+    let b = idle()
+    let _ = b.app.player.profile.open_chest()?
+    seconds(mut b, 1)
+    assert !b.shows("Get a free skill")
+    for _ in 0..20u64 { let _ = b.app.player.profile.level_cleared() }
+    for c in [("Get a free skill", Tab.Arsenal, "Summon a skill, free"), ("Get a free hero", .Heroes, "Summon a hero"), ("Get a free tower", .Arsenal, "Summon a tower")] {
+        b.app.gifts = Gifts {}
+        seconds(mut b, 1)
+        // Only so many show at once.
+        assert b.app.quicks().len() <= QUICK_MOST
+        for q in QUICKS { if q.waits(b.app.player.profile) && !b.shows(c.0) { b.app.gifts.left[q.ix()] = .Some(0.0); b.look() } }
+        b.click_on(c.0)
+        assert b.app.tab == c.1 && b.shows(c.2)
+        b.app.go(.Battle)
+        b.look()
+    }
+}
+
+/// Plays on and says whether the buttons are just those gifts that can be taken. `stale` plants a gift that stays
+/// after it was taken elsewhere.
+priv fn gifts_true(mut t: std.Tape, rich: Player, stale: bool) -> bool {
+    let a = App.new(if t.bool() { rich.clone() } else { Player.new(t.pick(1000), SAMPLE_NOW) }, 1)
+    a.allow(rules.SHIPPED)
+    for _ in 0..1 + t.pick(12) {
+        match t.pick(5) {
+            0 => { let _ = Deed.OpenChest.attempt(mut a.player.profile) }
+            1 => { let _ = a.player.profile.level_cleared() }
+            2 => { let _ = Deed.ClaimQuest(t.pick(5)).attempt(mut a.player.profile) }
+            3 => { let _ = Deed.Summon(.One).attempt(mut a.player.profile) }
+            _ => {}
+        }
+        a.go(if t.pick(4) == 0 { .Quests } else { .Battle })
+        a.pass([0.1f64, 0.9][t.pick(2)], SAMPLE_NOW + 20)
+        for q in QUICKS {
+            let shown = a.gifts.left[q.ix()] is .Some(_)
+            if stale && q is .Skill { shown = true }
+            if shown != q.waits(a.player.profile) { return false }
+        }
+        for q in a.quicks() {
+            // Pressing any of them is never refused.
+            let trial = App.new(a.player.clone(), 1)
+            trial.take(q)
+            if trial.notice.refused { return false }
+        }
+    }
+    true
+}
+
+test "a gift shows when it can be taken, and only then" {
+    let rich = sample_leader()
+    verify.property(seed: 19, trials: 60) { mut t => gifts_true(mut t, rich, false) }
+    verify.breaks("a gift already taken", verify.check(.{ seed: 19, trials: 60, shrink_replays: 10 }) { mut t => gifts_true(mut t, rich, true) }, .{}).assert_caught()
+}
+
+test "the Boost says what it does, and offers more only while all of it would count" {
+    let b = idle()
+    assert b.button("Boost").contains("twice the soldiers for 5 more minutes")
+    b.click_on("Boost")
+    assert b.shows("5m 00s") && b.button("Boost").contains("5m 00s left")
+    for _ in 0..3u64 { b.click_on("Boost") }
+    assert near(b.app.player.profile.boost_left().to_f32(), 1200.0)
+    b.click_on("Boost")
+    b.look()
+    // 25 minutes is the most there is.
+    assert b.shows("25m 00s") && !b.shows("Boost")
+}
+
+test "the corner counts the orcs left and killed, and the line above what the player owns" {
+    let b = Bench.over(App.new(sample_leader(), 1), 375.0, 667.0)
+    b.app.allow(rules.SHIPPED)
+    b.app.field.run.battle.killed = 1234
+    b.app.field.run.battle.left = 56
+    b.look()
+    let p = b.app.player.profile
+    assert b.shows("56 orcs left") && b.shows("1.23K killed") && b.shows("Zone ${p.zone()}")
+    for words in [gems(p.gems()), crowns(p.crowns()), medals(p.medals()), tokens(p.tokens())] { assert b.shows(words) }
+    // A new player hasn't heard of the rest.
+    let new = idle()
+    assert new.shows("0 gems") && !new.shows("medals") && !new.shows("tokens") && !new.shows("crowns")
+}

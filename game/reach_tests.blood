@@ -35,7 +35,8 @@ priv fn button_of(p: rules.Profile, d: Deed) -> Option<(Tab, Side, str, str)> {
             _ => .None
         }
         .Reroll => if p.offer() is .Two { .. } { .Some((.Battle, .Skills, "Swap both", "")) } else { .None }
-        .StartBoost => .Some((.Battle, .Skills, "Boost", ""))
+        // Its button is there as long as all of its five minutes would count.
+        .StartBoost => if boost_fits(p.boost_left()) { .Some((.Battle, .Skills, "Boost", "")) } else { .None }
         .Summon(pull) => .Some((.Arsenal, .Skills, if pull is .One { "Summon a skill" } else { "Summon ten skills" }, ""))
         .LevelSkill(s) => if p.mastery(s) is .Unknown { .None } else { .Some((.Arsenal, .Skills, "Level up ${s.name()}, ", "")) }
         .Equip { slot, skill } => if p.mastery(skill) is .Unknown || slot >= p.skill_slots().len || p.skill_slots().to_vec().contains(.Some(skill)) { .None } else { .Some((.Arsenal, .Skills, "Put ${skill.name()} in slot ${slot + 1}", "")) }

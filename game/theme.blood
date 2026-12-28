@@ -19,6 +19,8 @@ pub const RADIUS: f32 = 8.0
 pub const BASE_H: f32 = 14.0
 pub const BAR_H: f32 = 10.0
 pub const TABS_H: f32 = 46.0
+/// The line above the battle: the zone, and what the player owns.
+pub const TITLE_H: f32 = 20.0
 /// The picture on a tab, and the light beside it.
 pub const BADGE: f32 = 24.0
 pub const DOT: f32 = 8.0
@@ -29,8 +31,11 @@ pub const ROW_GAP: f32 = 3.0
 pub const PANEL_MIN: f32 = 3.0 * ROW_H + 2.0 * ROW_GAP + 2.0 * GAP_SMALL
 /// How wide what lies over the field may spread, at least.
 pub const OVER_W: f32 = 375.0
-pub const LEVEL_BAR_W: f32 = 56.0
-pub const BOOST_W: f32 = 76.0
+/// The column at the right of the field: the Boost, and gifts that wait.
+pub const BOOST_W: f32 = 100.0
+pub const MORE_W: f32 = 62.0
+pub const QUICK_W: f32 = 116.0
+pub const PILL_H: f32 = 34.0
 /// The buttons that buy.
 pub const BUY_W: f32 = 80.0
 /// On the pages, where a button says what it does and what it costs.

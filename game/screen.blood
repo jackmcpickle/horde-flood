@@ -1,9 +1,9 @@
 /// The whole window, drawn from an `App`.
 namespace game
 
-/// How wide the field is in a window of this size: as large as fits above three rows and the tabs, always 3 to 4.
+/// How wide the field is in a window of this size: as large as fits between the title and three rows with the tabs, always 3 to 4.
 pub fn field_width(w: f32, h: f32) -> f32 {
-    let room = h - PANEL_MIN - TABS_H
+    let room = h - PANEL_MIN - TABS_H - TITLE_H
     std.f32.max(std.f32.min(w, room * 3.0 / 4.0), 1.0)
 }
 
@@ -15,7 +15,10 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(colour(SLATE)) })
     v.stack("window", ui.Box { style: root, ..ui.Box.fill() }) { mut v =>
         v.col("root", ui.Box { h: .Fill, align: .Center }) { mut v =>
-            if !a.paged() { stage(a, mut v, w, field_w) }
+            if !a.paged() {
+                title_bar(a, mut v, column)
+                stage(a, mut v, w, field_w)
+            }
             v.col("controls", ui.Box { w: .Fixed { pt: column }, h: .Fill }) { mut v =>
                 if a.paged() { page(a, mut v, column - 2.0 * EDGE) } else { army(a, mut v, column - 2.0 * GAP) }
                 tab_bar(a, mut v, column)

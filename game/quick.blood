@@ -1,0 +1,103 @@
+/// Gifts that wait, as buttons over the battle: each comes when there is something to take, and goes by itself if
+/// nobody wants it. What was left lying is still found on its page, whose tab keeps its light.
+namespace game
+
+@derive(Copy, Eq, Show)
+pub enum Quick { Chest, Quest, Skill, Hero, Tower }
+
+/// The first of these is on top.
+pub const QUICKS: [Quick; 5] = [.Chest, .Quest, .Skill, .Hero, .Tower]
+fn Quick.ix(q: Quick) -> u64 { match q { .Chest => 0, .Quest => 1, .Skill => 2, .Hero => 3, .Tower => 4 } }
+
+/// For so many seconds of looking at the battle.
+pub const QUICK_SECONDS: f64 = 20.0
+/// No more than these at a time, or they would hide the battle.
+pub const QUICK_MOST: u64 = 3
+
+/// The first quest that can be claimed.
+priv fn done_quest(p: rules.Profile) -> Option<u64> {
+    let all = p.quests()
+    for i in 0..all.len { if all[i].ready() { return .Some(i) } }
+    .None
+}
+
+/// Whether there is such a gift to take now.
+pub fn Quick.waits(q: Quick, p: rules.Profile) -> bool {
+    match q {
+        .Chest => p.chest() is .Ready
+        .Quest => done_quest(p) is .Some(_)
+        .Skill => Tab.Arsenal.open(p) && p.summon_price(.One) == 0
+        .Hero => Tab.Heroes.open(p) && p.hero_price(.One) == 0
+        .Tower => Tab.Arsenal.open(p) && p.towers_closed() is .None && p.tower_price(.One) == 0
+    }
+}
+
+/// The seconds that each has left, or nothing where there is no gift. Time counts only while the battle can be seen.
+pub struct Gifts { left: [Option<f64>; 5] = [.None; 5] }
+
+/// A gift that has just come has all its time. One that went unwanted stays away until there is another.
+fn Gifts.pass(mut g: Gifts, p: rules.Profile, seconds: f64, seen: bool) {
+    for q in QUICKS {
+        let i = q.ix()
+        if !q.waits(p) { g.left[i] = .None; continue }
+        if g.left[i] is .Some(left) {
+            if seen { g.left[i] = .Some(std.f64.max(left - seconds, 0.0)) }
+        } else { g.left[i] = .Some(QUICK_SECONDS) }
+    }
+}
+
+/// Those that show now, from the top.
+pub fn App.quicks(a: App) -> Vec<Quick> {
+    let out: Vec<Quick> = []
+    for q in QUICKS { if a.gifts.left[q.ix()] is .Some(left) { if left > 0.0 && q.waits(a.player.profile) && out.len() < QUICK_MOST { out.push(q) } } }
+    out
+}
+
+/// Takes the gift at once, or goes where it can be chosen what to do with it.
+fn App.take(mut a: App, q: Quick) {
+    a.gifts.left[q.ix()] = .None
+    match q {
+        .Chest => a.act(.OpenChest)
+        .Quest => if done_quest(a.player.profile) is .Some(i) { a.act(.ClaimQuest(i)) }
+        .Skill => { a.go(.Arsenal); a.side = .Skills; a.director.news(.Tab) }
+        .Tower => { a.go(.Arsenal); a.side = .Towers; a.director.news(.Tab) }
+        .Hero => { a.go(.Heroes); a.director.news(.Tab) }
+    }
+}
+
+/// What it says, and what a screen reader says.
+priv fn Quick.words(q: Quick) -> (view str, view str) {
+    match q {
+        .Chest => ("Open chest", "Open the chest")
+        .Quest => ("Claim quest", "Claim a finished quest")
+        .Skill => ("Free skill", "Get a free skill")
+        .Hero => ("Free hero", "Get a free hero")
+        .Tower => ("Free tower", "Get a free tower")
+    }
+}
+
+priv fn Quick.badge(q: Quick) -> art.Badge {
+    match q { .Chest => .Chest, .Quest => .Gem, .Skill => .Swords, .Hero => .Helm, .Tower => .Token }
+}
+
+pub fn quick_buttons(a: App, mut v: ui.View<Msg>) {
+    for q in a.quicks() {
+        let (word, name) = q.words()
+        v.stack_ix(q.ix(), ui.Box.fixed(QUICK_W, TOUCH)) { mut v =>
+            action(mut v, name, flat_style(), false, .Took(q))
+            pill(mut v, TORCH) { mut v =>
+                icon(a, mut v, "badge", .Badge(q.badge()), 20.0)
+                v.text("word", word, v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, INK)))
+            }
+        }
+    }
+}
+
+/// The face of a button in the column at the right: dark glass with an edge in `rgb`.
+fn pill(mut v: ui.View<Msg>, rgb: u32, face: |mut ui.View<Msg>| -> ()) {
+    v.col("face", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+        v.decorative()
+        let glass = v.style(ui.Style { corners: .Capsule, pad: ui.Insets.xy(GAP, 0.0), border: .Some(colour(rgb)), border_w: 1.0, ..glass_style() })
+        v.row("pill", ui.Box { h: .Fixed { pt: PILL_H }, gap: 5.0, align: .Center, justify: .Center, style: glass }) { mut v => face(mut v) }
+    }
+}

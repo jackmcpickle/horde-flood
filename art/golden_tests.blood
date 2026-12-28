@@ -67,5 +67,5 @@ test "golden: the badges, no two alike and none cut off" {
         for k in 0..40u64 { for at in [k, 39 * 40 + k, k * 40, k * 40 + 39] { assert px[at * 4 + 3] < 128 } }
         all.append_copy(px)
     }
-    same("badges", print_of(all), 705698802922950870)
+    same("badges", print_of(all), 5956268205801670555)
 }

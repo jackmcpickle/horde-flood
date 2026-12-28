@@ -68,7 +68,7 @@ priv fn Phone.show(mut p: Phone, host: u64, seconds: f32) needs { ui.WindowHost 
 pub fn Phone.pinch(mut p: Phone, x: f32, y: f32, factor: f32) {
     if p.play.app.paged() { return }
     let field = game.field_width(p.w, p.h)
-    if !(factor > 0.0 && y < field * 4.0 / 3.0) { return }
+    if !(factor > 0.0 && y >= game.TITLE_H && y < game.TITLE_H + field * 4.0 / 3.0) { return }
     p.surface.window.input_with(mut p.play.app, .Wheel { x, y, dy: game.wheel_for(factor) }, game.draw, game.on)
 }
 

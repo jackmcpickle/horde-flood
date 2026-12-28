@@ -13,9 +13,13 @@ the player needs now; the rest is one tap away. Dark slate, warm torchlight, blu
 target is smaller than 44 points.
 
 **The battle.** The battlefield, one image from `art` and always 3 to 4, takes the full width where three
-rows still fit below it, and nearly that on the smallest phone. Over it lie, at the top, the cash and the
-income, the level with a line for the orcs left, the gear, and the Boost, which stands out only while it
-isn't running. At its foot lie a round button for each open skill slot, AUTO once there is a skill, a button
+rows still fit below it, and nearly that on the smallest phone. A thin line above it has the zone and what the
+player owns: gems, and crowns, medals and tokens once they have come. Over it lie, at the top left, the cash,
+the income, and in small numbers the orcs left and killed; at the top right the level, the gear and the Boost. The Boost is
+a blue button that says what it does; while it runs it is a clock, with a button of its own for five more minutes,
+which goes when they wouldn't all count. Under it come gifts that wait: a chest, a finished quest, a free
+summon. The first two are taken on the spot, the others lead to their page. Three show at most, each for 20 seconds, and then only
+the light on its tab tells of it. At its foot lie a round button for each open skill slot, AUTO once there is a skill, a button
 for the whole field while zoomed in, and how many levels a press buys (x1, x10, Max). The base's health is a
 line along the foot, with a number once it is hurt. Below is a row for each unit: picture, name, level,
 stars, price. A press on the row shows more. The last row opens the choice of a new unit, which takes the
@@ -23,7 +27,7 @@ place of the army until it is made.
 
 **Tabs.** A badge and a word. They come one by one: Quests from the start, Arsenal at level 5, Prestige at 8,
 Heroes at 10, Map at 15. What was ever reached decides, by the profile, so a tab that has come never goes. A
-light means that something waits: a quest to claim, a free summon, a prestige that pays more than the last
+light means that something waits: a chest, a quest to claim, a free summon, a prestige that pays more than the last
 (kept in the save), or an upgrade that can be paid for.
 
 **Pages** cover the battle, which goes on unpainted. A page has its main button first and lines as compact as

@@ -1,14 +1,14 @@
-/// The badges on the tabs and on the button that shows the whole field, drawn like everything else. On nothing, so
+/// The badges on the tabs, on the button that shows the whole field and beside what the player owns, drawn like everything else. On nothing, so
 /// that they lie on any colour. About 2 units wide; up is -y.
 namespace art
 
 @derive(Copy, Eq, Show)
-pub enum Badge { Chest, Swords, Crown, Helm, Map, Whole }
+pub enum Badge { Chest, Swords, Crown, Helm, Map, Whole, Gem, Medal, Token }
 
 /// In this order.
-pub const BADGES: [Badge; 6] = [.Chest, .Swords, .Crown, .Helm, .Map, .Whole]
+pub const BADGES: [Badge; 9] = [.Chest, .Swords, .Crown, .Helm, .Map, .Whole, .Gem, .Medal, .Token]
 
-pub fn Badge.ix(b: Badge) -> u64 { match b { .Chest => 0, .Swords => 1, .Crown => 2, .Helm => 3, .Map => 4, .Whole => 5 } }
+pub fn Badge.ix(b: Badge) -> u64 { match b { .Chest => 0, .Swords => 1, .Crown => 2, .Helm => 3, .Map => 4, .Whole => 5, .Gem => 6, .Medal => 7, .Token => 8 } }
 
 const GILT: u32 = 0xf2b541
 const TIMBER: u32 = 0x9a6432
@@ -74,6 +74,27 @@ priv fn badge_shapes(mut p: Pen, b: Badge) {
             for at in [(-0.7f32, 0.35f32), (-0.35, 0.1), (0.02, 0.2)] { p.dot(at.0, at.1, 0.09, 0x6b421e) }
             p.rod(0.42, -0.25, 0.8, 0.13, 0.08, 0xd8433a)
             p.rod(0.8, -0.25, 0.42, 0.13, 0.08, 0xd8433a)
+        }
+        .Gem => {
+            p.quad([-0.6, -0.7, 0.6, -0.7, 1.0, -0.15, -1.0, -0.15], 0x8fe3ff)
+            p.quad([-1.0, -0.17, 0.0, -0.17, 0.0, 0.95, 0.0, 0.95], 0x3fa9e8)
+            p.quad([0.0, -0.17, 1.0, -0.17, 0.0, 0.95, 0.0, 0.95], 0x2a7fc4)
+            p.paint()
+            p.quad([-0.35, -0.15, 0.35, -0.15, 0.0, 0.8, 0.0, 0.8], 0x66cdf7)
+        }
+        .Medal => {
+            p.quad([-0.7, -0.95, -0.2, -0.95, 0.25, 0.1, -0.2, 0.1], 0xd8433a)
+            p.quad([0.7, -0.95, 0.2, -0.95, -0.25, 0.1, 0.2, 0.1], 0xb2322b)
+            p.dot(0.0, 0.35, 0.58, GILT)
+            p.paint()
+            p.dot(0.0, 0.35, 0.36, 0xffdf8a)
+        }
+        .Token => {
+            p.block(-0.62, -0.25, 0.62, 0.9, STEEL)
+            for x in [-0.72f32, -0.18, 0.36] { p.block(x, -0.85, x + 0.36, -0.2, STEEL) }
+            p.paint()
+            p.block(-0.2, 0.3, 0.2, 0.9, 0x20262f)
+            p.dot(0.0, 0.3, 0.2, 0x20262f)
         }
         .Whole => {
             for x in [-1.0f32, 1.0] { for y in [-1.0f32, 1.0] {

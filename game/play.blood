@@ -42,6 +42,7 @@ priv fn App.fade(mut a: App, seconds: f64) {
     if a.banner is .Some(b) { a.banner = if b.1 > seconds { .Some((b.0, b.1 - seconds)) } else { .None } }
     a.notice.left -= seconds
     if a.notice.left <= 0.0 { a.notice = Notice {} }
+    a.gifts.pass(a.player.profile, seconds, !a.paged() && !a.carded())
     a.lesson_left -= seconds
     if a.lesson_left <= 0.0 { a.lesson = .Done }
 }

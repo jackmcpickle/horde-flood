@@ -41,7 +41,7 @@ pub fn Player.waiting(p: Player, t: Tab) -> Option<str> {
         .Battle | .Map => .None
         .Quests => {
             for quest in q.quests() { if quest.ready() { return .Some("a quest to claim") } }
-            .None
+            if q.chest() is .Ready { .Some("a chest to open") } else { .None }
         }
         .Arsenal => {
             if q.summon_price(.One) == 0 { return .Some("a free skill") }
