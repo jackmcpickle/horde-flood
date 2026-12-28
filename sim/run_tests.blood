@@ -1,0 +1,131 @@
+/// A run keeps the profile and its battles in step, whoever plays it.
+namespace sim
+
+/// A run in which nobody comes and nobody gets through, so a battle ends only when a test says so.
+priv fn calm(p: rules.Profile) -> Run { Run.new(rules.Plan { pour: 0.0, breakthrough: 0, ..p.plan(1) }) }
+
+/// A profile that knows a skill or more, with cash to spend.
+priv fn learned(seed: u64) -> rules.Profile {
+    let p = rules.Profile.new(seed, 0)
+    for _ in 0..4u64 { let _ = p.level_cleared() }
+    let _ = p.summon(.One) ?? []
+    p.killed(.Elite, 1.0e6)
+    p
+}
+
+test "each kill and each breakthrough pays once" {
+    let p = rules.Profile.new(1, 0)
+    let r = calm(p)
+    for e in [Event.Kill { kind: .Orc, gold: 2.5, x: 0.0, y: 0.0 }, .BaseHit { damage: 1.0 }, .Kill { kind: .Brute, gold: 10.0, x: 0.0, y: 0.0 }
+        .Breakthrough { orcs: 3, gold: 100.0 }] { r.battle.early.push(e) }
+    r.step(mut p)
+    assert p.cash() == 112.5
+    r.step(mut p)
+    assert p.cash() == 112.5
+}
+
+test "a breakthrough is told from a battle fought to the end, and both move on a level" {
+    for through in [false, true] {
+        let p = rules.Profile.new(1, 0)
+        let r = calm(p)
+        r.battle.outcome = .Cleared
+        if through { r.battle.early.push(.Breakthrough { orcs: 3, gold: 7.0 }) }
+        r.step(mut p)
+        let end = r.settle(mut p)
+        assert p.level() == 2
+        if through { if end is .Through { level, orcs, gold, .. } { assert level == 1 && orcs == 3 && gold == 7.0 } else { assert false } } else { assert end is .Won { .. } }
+    }
+}
+
+test "no skill is cast before its time, nor once the battle is over, nor by who doesn't know it" {
+    let p = learned(3)
+    let r = calm(p)
+    let known = [s for s in rules.SKILLS if !(p.mastery(s) is .Unknown)][0]
+    let other = [s for s in rules.SKILLS if p.mastery(s) is .Unknown][0]
+    assert (try r.cast(mut p, other)) == .Err(.Refused(.SkillUnknown)) && r.wait(other) == 0.0
+    assert (try r.cast(mut p, known)).is_ok() && r.wait(known) == p.cooldown(known)
+    assert (try r.cast(mut p, known)) == .Err(.Cooling { seconds: p.cooldown(known) }) && r.battle.casts_made == 1
+    // The next battle doesn't make it ready.
+    r.begin(p.plan(2))
+    assert r.wait(known) > 0.0
+    for c in mut r.cooldowns { c = 0.0 }
+    r.battle.outcome = .Lost
+    assert (try r.cast(mut p, known)) == .Err(.NotFighting) && r.wait(known) == 0.0
+}
+
+@derive(Copy, Eq)
+priv enum RunBug { None, ColdForever, DeafToBoost, SettlesTwice, PauseShort }
+
+/// Plays at random and keeps its own simple account of cash, level, cooldown and pause beside the run's.
+priv fn keeps_account(mut t: std.Tape, bug: RunBug) -> bool {
+    let p = learned(t.pick(1000))
+    let r = calm(p)
+    let skill = [s for s in rules.SKILLS if !(p.mastery(s) is .Unknown)][0]
+    let (now, cash, level) = (0u64, p.cash(), p.level())
+    // Steps until the skill is ready, and until the next battle.
+    let (cold, pause): (u64, u64) = (0, 0)
+    for _ in 0..1 + t.pick(12) {
+        match t.pick(6) {
+            0 => {
+                let cast = (try r.cast(mut p, skill)).is_ok()
+                if cast != (cold == 0 && pause == 0) { return false }
+                if cast {
+                    if r.wait(skill) != p.cooldown(skill) { return false }
+                    // The rest of a minute would only take long.
+                    r.cooldowns[skill.ix()] = 1.0
+                    cold = 30
+                }
+            }
+            1 => { if pause == 0 { let _ = p.start_boost() ?? (); r.reinforce(p) } }
+            2 => {
+                let gold = t.pick(100).to_f64()
+                r.battle.early.push(.Kill { kind: .Orc, gold, x: 0.0, y: 0.0 })
+                cash += gold
+            }
+            3 => {
+                if pause == 0 {
+                    let won = t.bool()
+                    r.battle.outcome = if won { .Cleared } else { .Lost }
+                    let _ = r.settle(mut p)
+                    if bug is .SettlesTwice { if won { let _ = p.level_cleared() } else { p.base_lost() } }
+                    level = if won { std.num.min(level + 1, rules.MAX_LEVEL) } else { std.num.max(level, 2) - 1 }
+                    pause = 60
+                    if bug is .PauseShort { r.rest = .Some(1.0) }
+                }
+            }
+            _ => {}
+        }
+        let n = 1 + [0u64, 10, 35, 65][t.pick(4)]
+        for _ in 0..n {
+            r.step(mut p)
+            cold = cold.saturating_sub(1)
+            if bug is .ColdForever { r.cooldowns[skill.ix()] = std.f64.max(r.wait(skill), 0.01) }
+            if pause == 0 { continue }
+            pause -= 1
+            // Rounding may cost one step more.
+            if pause == 0 && r.phase() is .Resting { r.step(mut p); cold = cold.saturating_sub(1) }
+            if (r.phase() is .Ready) != (pause == 0) { return false }
+            if pause == 0 { r.begin(rules.Plan { pour: 0.0, breakthrough: 0, ..p.plan(2) }) }
+        }
+        // Longer than the steps took, so that a Boost ends now and then.
+        let gone = [1u64, 100, 301][t.pick(3)]
+        now += gone
+        if bug is .DeafToBoost { p.pass(gone.to_f64(), now) } else { r.pass(mut p, gone.to_f64(), now) }
+        if std.f64.abs(p.cash() - cash) > 1e-3 || p.level() != level { return false }
+        if (r.wait(skill) > 0.0) != (cold > 0) { return false }
+        let theirs = p.troops()
+        for i in 0..theirs.len() { if r.battle.plan().troops[i].rate != theirs[i].rate { return false } }
+    }
+    true
+}
+
+test "cash, levels, cooldowns, the pause and the Boost add up over any run" {
+    verify.property(seed: 31, trials: 40) { mut t => keeps_account(mut t, .None) }
+}
+
+test "the account catches planted bugs" {
+    for bug in [(RunBug.ColdForever, "a skill that never cools"), (.DeafToBoost, "a battle that misses the end of the Boost")
+        (.SettlesTwice, "a battle settled twice"), (.PauseShort, "a short pause")] {
+        verify.breaks(bug.1, verify.check(.{ seed: 31, trials: 60, shrink_replays: 5 }) { mut t => keeps_account(mut t, bug.0) }, .{}).assert_caught()
+    }
+}

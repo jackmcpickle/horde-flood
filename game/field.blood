@@ -1,9 +1,9 @@
-/// The battlefield on screen: one battle, its painter and the camera between them. Everything the
+/// The battlefield on screen: the run's battle, its painter and the camera between them. Everything the
 /// window needs of `sim` and `art` goes through here, but for the icons.
 namespace game
 
 pub struct Field {
-    priv battle: sim.Battle
+    priv run: sim.Run
     /// One, from the first paint on: making it draws every sprite, and a battle that nobody sees needs none.
     priv painter: Vec<art.Painter> = []
     camera: art.View = art.View {}
@@ -16,18 +16,19 @@ pub struct Field {
 }
 
 pub fn Field.new(move plan: rules.Plan) -> Field {
-    Field { battle: sim.Battle.new(move plan) }
+    Field { run: sim.Run.new(move plan) }
 }
 
 /// The next battle. The camera stays where the player put it.
 pub fn Field.fight(mut f: Field, move plan: rules.Plan) {
-    f.battle = sim.Battle.new(move plan)
+    f.run.begin(move plan)
     f.stale = true
 }
 
-pub fn Field.step(mut f: Field) {
-    f.battle.step()
-    if f.painter.len() > 0 { f.painter[0].notice(f.battle) }
+/// A step of the run. The profile is paid for what happens.
+pub fn Field.step(mut f: Field, mut p: rules.Profile) {
+    f.run.step(mut p)
+    if f.painter.len() > 0 { f.painter[0].notice(f.run.battle) }
     f.stale = true
 }
 
@@ -39,7 +40,7 @@ pub fn Field.paint(mut f: Field, seconds: f32) -> bool {
     f.stale = false
     if f.painter.len() == 0 { f.painter.push(art.Painter.new()) }
     f.painter[0].look(f.camera)
-    f.painter[0].paint(f.battle, f.unpainted)
+    f.painter[0].paint(f.run.battle, f.unpainted)
     f.unpainted = 0.0
     true
 }
@@ -71,13 +72,8 @@ pub fn pixel_at(x: f32, y: f32, width: f32) -> (f32, f32) {
 /// Strikes the world under a pixel. The battle decides whether it counts, and says so.
 pub fn Field.tap(mut f: Field, px: f32, py: f32) -> bool {
     let (x, y) = f.camera.to_world(px, py)
-    f.battle.tap(x, y)
+    f.run.battle.tap(x, y)
 }
-
-pub fn Field.cast(mut f: Field, s: rules.Spell) { f.battle.cast(s) }
-
-/// Gives the battle under way the army and the tap as they are now.
-pub fn Field.reinforce(mut f: Field, move troops: Vec<rules.Troop>, tap: rules.Tap) { f.battle.reinforce(move troops, tap) }
 
 pub fn Field.zoom_at(mut f: Field, px: f32, py: f32, factor: f32) {
     f.camera = f.camera.zoom_at(px, py, factor)
@@ -95,14 +91,12 @@ pub fn Field.reset(mut f: Field) {
     f.stale = true
 }
 
-pub fn Field.outcome(f: Field) -> sim.Outcome { f.battle.outcome }
-pub fn Field.events(f: Field) -> [sim.Event] { f.battle.events.view_of() }
-pub fn Field.level(f: Field) -> u32 { f.battle.plan().level }
+pub fn Field.level(f: Field) -> u32 { f.run.battle.plan().level }
 /// Orcs on the field now.
-pub fn Field.orcs_here(f: Field) -> u32 { f.battle.foes }
-pub fn Field.soldiers_here(f: Field) -> u32 { f.battle.soldiers }
-pub fn Field.orcs_left(f: Field) -> u32 { f.battle.left }
+pub fn Field.orcs_here(f: Field) -> u32 { f.run.battle.foes }
+pub fn Field.soldiers_here(f: Field) -> u32 { f.run.battle.soldiers }
+pub fn Field.orcs_left(f: Field) -> u32 { f.run.battle.left }
 /// Orcs in the whole level.
-pub fn Field.orcs_all(f: Field) -> u32 { f.battle.plan().budget }
-pub fn Field.base_hp(f: Field) -> f32 { f.battle.base_hp }
-pub fn Field.base_full(f: Field) -> f32 { f.battle.plan().base_hp }
+pub fn Field.orcs_all(f: Field) -> u32 { f.run.battle.plan().budget }
+pub fn Field.base_hp(f: Field) -> f32 { f.run.battle.base_hp }
+pub fn Field.base_full(f: Field) -> f32 { f.run.battle.plan().base_hp }

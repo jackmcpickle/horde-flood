@@ -64,29 +64,29 @@ test "a first hero is free, joins a slot, and fights from the next battle on" {
     b.app.allow(rules.Flags { champions: true })
     b.app.tab = .Heroes
     b.look()
-    let plain = b.app.field.battle.plan().troops[0].stats.damage
+    let plain = b.app.field.run.battle.plan().troops[0].stats.damage
     b.click_on("Summon a hero, free")
     assert b.app.met.len() == 1 && b.shows("You got")
     let h = b.app.met[0]
     // The soldiers of this battle have the bonus of owning it at once.
-    assert b.app.field.battle.plan().troops[0].stats.damage > plain * 1.1
+    assert b.app.field.run.battle.plan().troops[0].stats.damage > plain * 1.1
     b.click_on("Put ${h.name()} in slot 1")
-    assert b.app.player.profile.hero_slots()[0] == .Some(h) && b.app.field.battle.plan().heroes.len() == 0
+    assert b.app.player.profile.hero_slots()[0] == .Some(h) && b.app.field.run.battle.plan().heroes.len() == 0
     finish(mut b.app, .Cleared)
-    assert b.app.field.battle.plan().heroes.len() == 1 && b.app.field.battle.plan().heroes[0].kind == h
+    assert b.app.field.run.battle.plan().heroes.len() == 1 && b.app.field.run.battle.plan().heroes[0].kind == h
 }
 
 test "a tower stands on the spot of its slot from the next battle on" {
     let b = Bench.leader(.Arsenal, .Towers)
-    let before = b.app.field.battle.plan().towers.len()
+    let before = b.app.field.run.battle.plan().towers.len()
     let there = b.app.player.profile.tower_slots()[1]
     b.click_on("Fill slot 2")
     b.click_on("Put ")
     let now = b.app.player.profile.tower_slots()[1]
-    assert b.app.tower_slot == 1 && now is .Some(_) && now != there && b.app.field.battle.plan().towers.len() == before
+    assert b.app.tower_slot == 1 && now is .Some(_) && now != there && b.app.field.run.battle.plan().towers.len() == before
     finish(mut b.app, .Lost)
     let stands = false
-    for t in b.app.field.battle.plan().towers { if t.spot == 1 && now == .Some(t.kind) { stands = true } }
+    for t in b.app.field.run.battle.plan().towers { if t.spot == 1 && now == .Some(t.kind) { stands = true } }
     assert stands
 }
 
@@ -168,5 +168,5 @@ test "a prestige promises to keep heroes and towers, and does" {
     let q = b.app.player.profile
     for h in rules.HEROES { assert q.hero(h) == p.hero(h) }
     for t in rules.TOWERS { assert q.tower(t) == p.tower(t) }
-    assert q.level() == 1 && q.medals() == p.medals() && q.tokens() == p.tokens() && b.app.field.battle.plan().heroes.len() > 0
+    assert q.level() == 1 && q.medals() == p.medals() && q.tokens() == p.tokens() && b.app.field.run.battle.plan().heroes.len() > 0
 }

@@ -14,7 +14,7 @@ priv fn returns_armed(mut t: std.Tape, player: Player, omit_flags: bool) -> bool
         std.sys.Clock.TestControl.advance(std.time.nanos(t.pick(604_800_000_000_001)))
         let b = wake(.Some(dir))
         if !omit_flags { b.allow(rules.SHIPPED) }
-        let plan = b.field.battle.plan()
+        let plan = b.field.run.battle.plan()
         let heroes = [h for slot in player.profile.hero_slots() if slot is .Some(h)]
         let towers = [k for slot in player.profile.tower_slots() if slot is .Some(k)]
         b.save_trouble.is_empty() && b.player.auto == a.player.auto && !heroes.is_empty() && !towers.is_empty()

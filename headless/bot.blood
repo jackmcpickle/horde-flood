@@ -44,8 +44,8 @@ pub struct Bot {
     /// Steps played, over all runs, and at the start of this run.
     ticks: u64 = 0
     began: u64 = 0
-    /// The step from which each skill can be cast again.
-    ready: [u64; 15]
+    /// The battle it fights, or fought last.
+    run: sim.Run
     /// Falls of the base since the last level reached for the first time in this run.
     losses: u32 = 0
     /// Crowns that an unpaid player would not have.
@@ -74,7 +74,8 @@ pub struct Bout {
 }
 
 pub fn Bot.new(seed: u64, habits: Habits) -> Bot {
-    let b = Bot { habits, p: rules.Profile.new(seed, START), rng: std.rand.seeded(seed ^ 0x5eed), ready: [0; 15] }
+    let p = rules.Profile.new(seed, START)
+    let b = Bot { habits, run: sim.Run.new(p.plan(seed)), p: move p, rng: std.rand.seeded(seed ^ 0x5eed) }
     if habits.shipped { b.p.set_flags(rules.SHIPPED) }
     b.spend_all()
     b
@@ -122,6 +123,13 @@ fn only(mut plan: rules.Plan, kind: rules.Foe) {
     plan.bands = move kept
 }
 
+/// One step of the run, by the clock that the player goes by.
+priv fn Bot.step(mut me: Bot) {
+    me.run.step(mut me.p)
+    me.ticks += 1
+    if me.ticks % HZ == 0 { me.run.pass(mut me.p, 1.0, me.now()) }
+}
+
 /// Fights a battle to its end. The profile earns, but its level stays.
 pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
     if me.habits.foe is .Some(kind) { only(mut plan, kind) }
@@ -129,27 +137,25 @@ pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
         f.stats.hp *= me.habits.scale.to_f32()
         f.stats.damage *= me.habits.scale.to_f32()
     }
-    let b = sim.Battle.new(move plan)
+    me.run.begin(move plan)
     let steps: u64 = 0
     let longest = (me.habits.patience * HZ.to_f64()).to_u64()
-    while b.outcome is .Fighting && steps < longest {
-        if me.habits.taps > 0 && steps * me.habits.taps.to_u64() / HZ != (steps + 1) * me.habits.taps.to_u64() / HZ { strike(mut b) }
-        if me.habits.skills && steps % 15 == 0 && b.foes > 10 { me.cast(mut b) }
-        b.step()
+    while me.run.phase() is .Fighting && steps < longest {
+        if me.habits.taps > 0 && steps * me.habits.taps.to_u64() / HZ != (steps + 1) * me.habits.taps.to_u64() / HZ { strike(mut me.run.battle) }
+        // AUTO in the game casts at the first orc; a bot has the patience to wait for a few.
+        if me.habits.skills && steps % 15 == 0 && me.run.battle.foes > 10 { me.cast() }
+        me.step()
         steps += 1
-        me.ticks += 1
-        for e in b.events {
-            if e is .Kill { kind, gold, .. } { me.p.killed(kind, gold) }
-            if e is .Breakthrough { gold, .. } { me.p.broke_through(gold) }
+        if me.habits.shops && steps % me.habits.policy.shop_every() == 0 && spend_cash(mut me.p, me.habits) { me.run.reinforce(me.p) }
+        if me.ticks % HZ == 0 {
+            if me.habits.boost && me.p.boost_left() < 1.0 {
+                me.p.start_boost() ?? ()
+                me.run.reinforce(me.p)
+            }
+            if me.habits.chests { let _ = me.p.open_chest() ?? rules.Loot.Gems(0) }
         }
-        if steps % HZ == 0 { me.p.pass(1.0, me.now()) }
-        if me.habits.shops && steps % me.habits.policy.shop_every() == 0 && spend_cash(mut me.p, me.habits) { b.reinforce(me.p.troops(), me.p.tap()) }
-        if me.habits.boost && me.p.boost_left() < 1.0 && steps % HZ == 0 {
-            me.p.start_boost() ?? ()
-            b.reinforce(me.p.troops(), me.p.tap())
-        }
-        if me.habits.chests && steps % HZ == 0 { let _ = me.p.open_chest() ?? rules.Loot.Gems(0) }
     }
+    let b = me.run.battle
     let won = b.outcome is .Cleared
     Bout {
         level: b.plan().level, map: b.plan().map, won, broke: won && b.left > 0, seconds: b.time.to_f64()
@@ -166,37 +172,26 @@ priv fn strike(mut b: sim.Battle) {
 }
 
 /// Casts every skill that is ready.
-priv fn Bot.cast(mut me: Bot, mut b: sim.Battle) {
+priv fn Bot.cast(mut me: Bot) {
     if me.habits.skill is .Some(s) {
-        if me.ready[s.ix()] <= me.ticks {
-            b.cast(s.spell(1, me.p.army_damage()))
-            me.ready[s.ix()] = me.ticks + (me.p.cooldown(s) * HZ.to_f64()).to_u64()
-        }
+        if me.run.wait(s) <= 0.0 { me.run.throw(me.p, s.spell(1, me.p.army_damage())) }
         return
     }
     for i in 0..me.p.skill_slots().len() {
-        let .Some(s) = me.p.skill_slots()[i] else { continue }
-        if me.ready[s.ix()] > me.ticks { continue }
-        let .Ok(spell) = try me.p.spell(s) else { continue }
-        b.cast(spell)
-        me.p.skill_cast()
-        me.ready[s.ix()] = me.ticks + (me.p.cooldown(s) * HZ.to_f64()).to_u64()
+        if me.p.skill_slots()[i] is .Some(s) { me.run.cast(mut me.p, s) catch { _ => () } }
     }
 }
 
-/// Fights the next battle of the run, moves on, and prestiges at the wall.
+/// Fights the next battle of the run, moves on, and sits out the pause.
 pub fn Bot.play(mut me: Bot) -> Bout {
     let peak = me.p.peak()
     let seed = me.rng.next()
     let bout = me.fight(me.p.plan(seed))
-    if bout.won {
-        let _ = me.p.level_cleared()
-        if me.p.peak() > peak { me.losses = 0 }
-    } else {
-        me.p.base_lost()
-        me.losses += 1
-    }
-    me.ticks += (rules.CLEAR_PAUSE.to_f64() * HZ.to_f64()).to_u64()
+    // Out of patience is as good as lost.
+    if me.run.phase() is .Fighting { me.run.battle.outcome = .Lost }
+    let _ = me.run.settle(mut me.p)
+    if !bout.won { me.losses += 1 } else if me.p.peak() > peak { me.losses = 0 }
+    while me.run.phase() is .Resting { me.step() }
     me.spend_all()
     bout
 }

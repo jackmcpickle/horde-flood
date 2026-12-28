@@ -121,7 +121,7 @@ priv fn reached_by_presses(mut t: std.Tape, players: [Player], mut b: Bench, gon
         .Sides(side) => !Tab.Arsenal.open(p) || (b.walks(.Arsenal, side, gone) && b.app.side == side)
         .Cast(slot) => {
             if !Tab.Arsenal.open(p) || slot >= p.skill_slots().len { return true }
-            if p.skill_slots()[slot] is .Some(s) { b.finds("Cast ${s.name()}", "", gone) && b.app.cooldowns[s.ix()] > 0.0 }
+            if p.skill_slots()[slot] is .Some(s) { b.finds("Cast ${s.name()}", "", gone) && b.app.field.run.cooldowns[s.ix()] > 0.0 }
             else { b.finds("Skill slot ${slot + 1} is empty", "", gone) && b.app.tab is .Arsenal && b.app.side is .Skills && b.app.slot == slot }
         }
         // Without a skill there is nothing that could cast itself.

@@ -14,7 +14,7 @@ priv fn roamer(mut t: std.Tape, players: [Player]) -> App {
 /// `raw` plants the mistake of telling the numbers of the table, which are those of level 1.
 priv fn orc_told_truly(mut t: std.Tape, players: [Player], mut b: Bench, raw: bool) -> bool {
     b.app = roamer(mut t, players)
-    let bands = b.app.field.battle.plan().bands.clone()
+    let bands = b.app.field.run.battle.plan().bands.clone()
     let band = bands[t.pick(bands.len())]
     let _ = on(mut b.app, .LookedUp(.Orc(band.kind)), ui.Cmds.new<Msg>())
     b.look()

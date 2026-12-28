@@ -90,16 +90,16 @@ test "a save that can't be reached is reported, not replaced by a new game" {
 test "time passes in fixed steps, and a long absence is not simulated" {
     let a = App.new(Player.new(1, 0), 1)
     for _ in 0..60u64 { a.pass(0.016666667, 1) }
-    assert std.f32.abs(a.field.battle.time - 1.0) < 0.05
-    let then = a.field.battle.time
+    assert std.f32.abs(a.field.run.battle.time - 1.0) < 0.05
+    let then = a.field.run.battle.time
     a.pass(HOUR.to_f64() / 1e9, 3601)
-    assert a.field.battle.time == then && a.save_now
+    assert a.field.run.battle.time == then && a.save_now
 }
 
 /// Ends the battle under way and lets the pause go by.
 priv fn finish(mut a: App, outcome: sim.Outcome) needs { std.test.Asserts } {
     a.save_now = false
-    a.field.battle.outcome = outcome
+    a.field.run.battle.outcome = outcome
     a.pass(0.05, 1)
     // Settled at once, so closing the window in the pause loses nothing.
     assert a.save_now && !a.fighting()
@@ -121,7 +121,7 @@ test "a strong army breaks through, is paid for the orcs left, and moves on" {
     let a = App.new(Player.new(1, 0), 1)
     a.player.profile.killed(.Orc, 1.0e5)
     let _ = a.player.profile.buy_levels(0, .Max)?
-    a.field.reinforce(a.player.profile.troops(), a.player.profile.tap())
+    a.field.run.reinforce(a.player.profile)
     let before: f64 = a.player.profile.cash()
     for _ in 0..3000u64 {
         if !a.fighting() { break }
@@ -132,12 +132,6 @@ test "a strong army breaks through, is paid for the orcs left, and moves on" {
     assert a.player.profile.level() == 2 && a.save_now
 }
 
-test "each kill pays once" {
-    let p = Player.new(1, 0)
-    p.note([.Kill { kind: .Orc, gold: 2.5, x: 0.0, y: 0.0 }, .BaseHit { damage: 1.0 }, .Kill { kind: .Brute, gold: 10.0, x: 0.0, y: 0.0 }])
-    assert p.profile.cash() == 12.5
-}
-
 test "only a change asks for a new picture" {
     let f = Field.new(Player.new(1, 0).profile.plan(1))
     assert f.stale
@@ -146,7 +140,8 @@ test "only a change asks for a new picture" {
     f.pan(1.0, 1.0)
     assert f.stale
     f.stale = false
-    f.step()
+    let p = rules.Profile.new(1, 0)
+    f.step(mut p)
     // The effects fade by all the time since the last picture.
     assert f.stale && std.f32.abs(f.unpainted - 0.2) < 0.001
 }
@@ -206,7 +201,7 @@ test "closing the window saves, and pays for the time since the last frame" {
         let wire = Wire.deaf()
         live(mut sh, mut a, .Some(FOLDER), mut wire)
         wire.close()
-        assert a.field.battle.time > 0.0 && a.icons.len() == icon_count()
+        assert a.field.run.battle.time > 0.0 && a.icons.len() == icon_count()
         assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
     }
 }
@@ -221,9 +216,9 @@ test "the game as it ships has heroes and towers, no taps, and a summoned hero m
     let owned = [h for h in rules.HEROES if a.player.profile.hero(h) is .Some(_)]
     assert owned.len() == 1
     if a.player.profile.hero_slots()[0] is .None { a.player.profile.equip_hero(0, owned[0])? }
-    assert a.field.battle.plan().heroes.len() == 0
+    assert a.field.run.battle.plan().heroes.len() == 0
     finish(mut a, .Cleared)
-    assert a.field.battle.plan().heroes.len() == 1 && a.field.battle.plan().heroes[0].kind == owned[0]
+    assert a.field.run.battle.plan().heroes.len() == 1 && a.field.run.battle.plan().heroes[0].kind == owned[0]
 }
 
 test "heroes and towers saved in their slots stand in the first battle after a start" {
@@ -240,7 +235,7 @@ test "heroes and towers saved in their slots stand in the first battle after a s
         let b = wake(.Some(FOLDER))
         b.allow(rules.SHIPPED)
         assert b.player.profile.hero_slots()[0] == .Some(hero) && b.player.profile.tower_slots()[0] == .Some(tower)
-        let plan = b.field.battle.plan()
+        let plan = b.field.run.battle.plan()
         assert plan.heroes.len() == 1 && plan.heroes[0].kind == hero
         assert plan.towers.len() == 1 && plan.towers[0].kind == tower
     }
@@ -254,6 +249,6 @@ test "a game begun at any moment starts and plays" {
         let a = App.new(Player.new(wall, now), wall)
         a.allow(rules.SHIPPED)
         for _ in 0..10u64 { a.pass(0.034, now + 1) }
-        a.fighting() && a.field.battle.time > 0.2
+        a.fighting() && a.field.run.battle.time > 0.2
     }
 }

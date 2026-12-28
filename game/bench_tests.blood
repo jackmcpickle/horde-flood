@@ -113,7 +113,7 @@ fn Bench.below(b: Bench) -> str {
 /// Where the taps since the last step struck.
 fn Bench.taps(b: Bench) -> Vec<(f32, f32)> {
     let out: Vec<(f32, f32)> = []
-    for e in b.app.field.battle.early { if e is .Tap { x, y, .. } { out.push((x, y)) } }
+    for e in b.app.field.run.battle.early { if e is .Tap { x, y, .. } { out.push((x, y)) } }
     out
 }
 

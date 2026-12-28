@@ -54,7 +54,7 @@ test "tabs come one by one, each at its level, and each is told of once" {
     for run in 0..2u64 {
         for _ in 0..16u64 {
             b.app.notice = Notice {}
-            b.app.field.battle.outcome = .Cleared
+            b.app.field.run.battle.outcome = .Cleared
             b.app.pass(0.05, SAMPLE_NOW + 20)
             if b.app.notice.text.starts_with("New: ") { told.push("${b.app.player.profile.level()} ${b.app.notice.text}") }
             b.look()

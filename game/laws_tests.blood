@@ -74,7 +74,7 @@ priv fn any_msg(mut t: std.Tape) -> Msg {
 /// The battle fights with the army that the player has.
 priv fn armed(a: App) -> bool {
     let mine = a.player.profile.troops()
-    let theirs = a.field.battle.plan()
+    let theirs = a.field.run.battle.plan()
     if mine.len() != theirs.troops.len() || a.player.profile.tap().damage != theirs.tap.damage { return false }
     for i in 0..mine.len() {
         let (m, t) = (mine[i], theirs.troops[i])

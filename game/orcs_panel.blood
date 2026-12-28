@@ -34,7 +34,7 @@ pub fn orcs_rows(a: App, mut v: ui.View<Msg>) {
 
 /// The orc as it is in the battle under way; as it would be there, if it isn't among them.
 pub fn App.orc_now(a: App, kind: rules.Foe) -> rules.Band {
-    let plan = a.field.battle.plan()
+    let plan = a.field.run.battle.plan()
     for b in plan.bands { if b.kind == kind { return b } }
     a.player.profile.band(kind, plan.level, plan.map)
 }

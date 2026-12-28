@@ -201,9 +201,9 @@ test "a page covers the battle, which goes on, and every way of closing it leads
     for how in 0..3u64 {
         b.click_on("Map")
         assert b.app.tab is .Map && !b.shows(FIELD) && !b.shows("orcs left") && b.shows(BACK)
-        let before = b.app.field.battle.time
+        let before = b.app.field.run.battle.time
         b.wait()
-        assert b.app.field.battle.time > before
+        assert b.app.field.run.battle.time > before
         match how { 0 => b.click_on(BACK), 1 => b.press(.Escape), _ => b.click_on("Map") }
         assert b.app.tab is .Battle && b.shows(FIELD) && b.shows("orcs left") && !b.shows(BACK)
     }
@@ -228,7 +228,7 @@ priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
         match t.pick(6) {
             0 => a.go(PAGES[t.pick(5)])
             5 => a.look_up(if t.bool() { .Some(.Soldier(.Archer)) } else { .None })
-            1 => a.field.step()
+            1 => a.field.step(mut a.player.profile)
             2 => a.field.zoom_at(300.0, 400.0, 1.2)
             3 => a.field.forget()
             // As if painted: a real painter takes seconds to make in a test.

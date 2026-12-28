@@ -35,7 +35,7 @@ priv fn numbered(b: Bench, what: str) -> u64 { [f.role for f in b.found() if f.n
 test "the base has a number only once it is hurt" {
     let b = Bench.tall(.Battle)
     assert numbered(b, "75 / 75") == 0 && b.shows("base 75 / 75")
-    b.app.field.battle.base_hp = 42.5
+    b.app.field.run.battle.base_hp = 42.5
     b.look()
     assert numbered(b, "43 / 75") == 1 && b.shows("base 43 / 75")
 }
@@ -64,26 +64,26 @@ test "a unit bought in the middle of a battle marches in that battle" {
     b.click_on("Take the")
     assert b.app.player.profile.army().len == units + 1
     let kind = b.app.player.profile.army()[units].kind
-    let time = b.app.field.battle.time
+    let time = b.app.field.run.battle.time
     let marches = false
     for _ in 0..20u64 {
         b.wait()
         let marks: Vec<sim.Mark> = []
-        b.app.field.battle.marks(mut marks)
+        b.app.field.run.battle.marks(mut marks)
         for m in marks { if m.look == .Soldier(kind) { marches = true } }
         if marches { break }
     }
-    assert marches && b.app.field.battle.time > time
+    assert marches && b.app.field.run.battle.time > time
 }
 
 test "the Boost doubles the soldiers of the battle under way, and stops doing so when it ends" {
     let b = Bench.new(400.0, 3000.0)
-    let plain = b.app.field.battle.plan().troops[0].rate
+    let plain = b.app.field.run.battle.plan().troops[0].rate
     b.click_on("Boost")
-    assert near(b.app.field.battle.plan().troops[0].rate, plain * 2.0) && b.button("Boost").contains("5m 00s left")
+    assert near(b.app.field.run.battle.plan().troops[0].rate, plain * 2.0) && b.button("Boost").contains("5m 00s left")
     b.app.player.profile.pass(299.0, SAMPLE_NOW + 299)
     for _ in 0..3u64 { b.app.pass(0.9, SAMPLE_NOW + 300) }
-    assert b.app.player.profile.boost_left() == 0.0 && near(b.app.field.battle.plan().troops[0].rate, plain)
+    assert b.app.player.profile.boost_left() == 0.0 && near(b.app.field.run.battle.plan().troops[0].rate, plain)
 }
 
 test "a refused button says why, and nothing changes" {
@@ -123,18 +123,18 @@ test "a first summons is free, can be equipped, and then cast once until it has 
     assert b.app.player.profile.skill_slots()[0] == .Some(skill)
     b.click_on(BACK)
     b.click_on("Cast ${skill.name()}")
-    assert b.app.field.battle.casts.len() > 0 && b.app.cooldowns[skill.ix()] > 0.0
-    let casts = b.app.field.battle.casts_made
+    assert b.app.field.run.battle.casts.len() > 0 && b.app.field.run.cooldowns[skill.ix()] > 0.0
+    let casts = b.app.field.run.battle.casts_made
     b.press(.Char { ch: 'q' })
-    assert b.app.field.battle.casts_made == casts && b.app.notice.text.contains("Ready in")
+    assert b.app.field.run.battle.casts_made == casts && b.app.notice.text.contains("Ready in")
 }
 
 test "AUTO casts by itself once there are orcs" {
     let b = Bench.tall(.Battle)
     b.click_on("Cast skills by themselves")
-    assert b.app.player.auto && b.app.field.battle.casts_made == 0
+    assert b.app.player.auto && b.app.field.run.battle.casts_made == 0
     for _ in 0..3u64 { b.wait() }
-    assert b.app.field.battle.casts_made >= 2
+    assert b.app.field.run.battle.casts_made >= 2
 }
 
 test "equipping fills the chosen slot" {
@@ -199,7 +199,7 @@ test "travel asks, then begins a run in the other zone" {
     let b = Bench.tall(.Map)
     b.click_on("Travel to zone 1")
     b.click_on("Travel to zone 1?")
-    assert b.app.player.profile.zone() == 1 && b.app.field.battle.plan().zone == 1 && b.app.field.level() == 1 && b.app.save_now
+    assert b.app.player.profile.zone() == 1 && b.app.field.run.battle.plan().zone == 1 && b.app.field.level() == 1 && b.app.save_now
 }
 
 test "quests pay once, and the chest makes the player wait" {
@@ -230,7 +230,7 @@ test "coming back pays once, through a card that hides the rest" {
 test "how a battle ended is over the field for a moment" {
     let b = Bench.tall(.Battle)
     let level_now = b.app.field.level()
-    b.app.field.battle.outcome = .Cleared
+    b.app.field.run.battle.outcome = .Cleared
     b.app.pass(0.05, SAMPLE_NOW + 20)
     b.look()
     assert b.shows("Level $level_now cleared") && b.app.field.level() == level_now

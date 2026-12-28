@@ -24,7 +24,7 @@ pub fn skill_buttons(a: App, mut v: ui.View<Msg>) {
 
 /// The skill's picture, under a shade with the seconds left while it cools.
 priv fn cast_button(a: App, mut v: ui.View<Msg>, slot: u64, skill: rules.Skill) {
-    let wait = a.cooldowns[skill.ix()]
+    let wait = a.field.run.wait(skill)
     let ready = wait <= 0.0
     disc(mut v, "cast", if ready { "Cast ${skill.name()}" } else { "${skill.name()}. ${ready_in(wait)}" }, .Quiet, .Cast(slot)) { mut v =>
         v.stack("lens", ui.Box { style: v.style(ui.Style { corners: .Capsule, clip_children: true }), ..ui.Box.fixed(TOUCH - 4.0, TOUCH - 4.0) }) { mut v =>

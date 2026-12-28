@@ -19,7 +19,7 @@ priv fn told_truly(mut t: std.Tape, players: [Player], mut b: Bench, raw: bool) 
     let _ = Deed.TakeUnit(kind).attempt(mut b.app.player.profile)
     let _ = on(mut b.app, .Did(.StartBoost), ui.Cmds.new<Msg>())
     // The Boost has just doubled how many come; the page was read before.
-    for troop in b.app.field.battle.plan().troops {
+    for troop in b.app.field.run.battle.plan().troops {
         if troop.kind != kind { continue }
         let s = troop.stats
         for number in [s.hp.to_f64(), s.damage.to_f64()] { if !said.contains(rules.fmt_number(number)) { return false } }
@@ -44,7 +44,7 @@ test "the page tells how many of him come, with the Boost too" {
     let kind = b.app.player.profile.army()[1].kind
     let _ = on(mut b.app, .LookedUp(.Soldier(kind)), ui.Cmds.new<Msg>())
     b.look()
-    assert b.shows("${rules.fmt_number(b.app.field.battle.plan().troops[1].rate.to_f64())}/s")
+    assert b.shows("${rules.fmt_number(b.app.field.run.battle.plan().troops[1].rate.to_f64())}/s")
 }
 
 /// Everything that only looks.

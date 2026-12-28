@@ -26,15 +26,15 @@ test "a skill is refused to the last moment of its cooldown, and casts again rig
     let a = quiet()
     let (slot, skill) = armed_slot(a)
     a.cast(slot)
-    let once = a.field.battle.casts_made
+    let once = a.field.run.battle.casts_made
     assert once == 1
     let wait = in_steps(a.player.profile.cooldown(skill))
     steps(mut a, wait - 1)
     a.cast(slot)
-    assert a.field.battle.casts_made == once && a.notice.refused
+    assert a.field.run.battle.casts_made == once && a.notice.refused
     steps(mut a, 1)
     a.cast(slot)
-    assert a.field.battle.casts_made == once + 1
+    assert a.field.run.battle.casts_made == once + 1
 }
 
 test "a skill goes on cooling between two battles, and a new battle doesn't make it ready" {
@@ -42,27 +42,27 @@ test "a skill goes on cooling between two battles, and a new battle doesn't make
     let (slot, skill) = armed_slot(a)
     a.cast(slot)
     let wait = in_steps(a.player.profile.cooldown(skill))
-    a.field.battle.outcome = .Lost
+    a.field.run.battle.outcome = .Lost
     steps(mut a, wait - 1)
     assert a.fighting()
     a.cast(slot)
-    assert a.notice.refused && a.field.battle.casts_made == 0
+    assert a.notice.refused && a.field.run.battle.casts_made == 0
     steps(mut a, 1)
     a.cast(slot)
-    assert a.field.battle.casts_made == 1
+    assert a.field.run.battle.casts_made == 1
 }
 
 test "the next battle comes two seconds after the last, not sooner and not later" {
     for how in [sim.Outcome.Cleared, .Lost] {
         let a = quiet()
-        a.field.battle.outcome = how
+        a.field.run.battle.outcome = how
         // Settled in the first step; the pause begins after it.
         steps(mut a, in_steps(rules.CLEAR_PAUSE.to_f64()))
         assert !a.fighting()
         // Rounding may cost one more.
         steps(mut a, 1)
         if !a.fighting() { steps(mut a, 1) }
-        assert a.fighting() && a.field.battle.time == 0.0
+        assert a.fighting() && a.field.run.battle.time == 0.0
     }
 }
 

@@ -64,9 +64,9 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     if t.bool() { a.more = .Some(mores[t.pick(mores.len())]) }
     a.lot = [rules.Lot.One, .Ten, .Max][t.pick(3)]
     if t.bool() { a.field.zoom_at(300.0, 400.0, 2.0) }
-    if t.bool() { a.field.battle.base_hp = a.field.base_full() * t.pick(100).to_f32() / 100.0 }
+    if t.bool() { a.field.run.battle.base_hp = a.field.base_full() * t.pick(100).to_f32() / 100.0 }
     if t.bool() { a.notice = Notice { text: NOT_FIGHTING.clone(), refused: t.bool() } }
-    if t.bool() { for s in rules.SKILLS { a.cooldowns[s.ix()] = t.pick(200).to_f64() } }
+    if t.bool() { for s in rules.SKILLS { a.field.run.cooldowns[s.ix()] = t.pick(200).to_f64() } }
     if t.bool() {
         let clear = rules.Clear { gems: 100, medals: 125, tokens: 300, opened: if t.bool() { .Some(1000) } else { .None } }
         let won = [Banner.Cleared { level: 1000, clear }, .Breakthrough { level: 1000, orcs: 999999, gold: a.player.profile.cash(), clear: rules.Clear { gems: 0, opened: .None } }, .BaseLost { back_to: 999 }]

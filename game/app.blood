@@ -113,10 +113,6 @@ pub struct App {
     drawn: Vec<rules.Skill> = []
     met: Vec<rules.Hero> = []
     built: Vec<rules.Tower> = []
-    /// Seconds until each of `rules.SKILLS` can be cast again.
-    cooldowns: [f64; 15] = [0.0; 15]
-    /// Seconds until the next battle, once this one is over.
-    rest: f32 = 0.0
     /// Done unless `teach` says otherwise, so only a new game has it.
     lesson: Lesson = .Done
     lesson_left: f64 = 0.0
@@ -166,7 +162,7 @@ pub fn App.allow(mut a: App, flags: rules.Flags) {
         if a.side is .Towers { a.side = .Skills }
     }
     // Heroes and towers join only when a battle is planned, so one that hasn't begun is planned again.
-    if a.field.battle.time == 0.0 { a.field.fight(a.player.profile.plan(a.seed)) } else { a.reinforce() }
+    if a.field.run.battle.time == 0.0 { a.field.fight(a.player.profile.plan(a.seed)) } else { a.reinforce() }
     if !(a.lesson is .Done) { a.teach() }
 }
 
@@ -295,7 +291,7 @@ priv fn App.act(mut a: App, deed: Deed) {
 }
 
 /// The army changed in the middle of a battle.
-fn App.reinforce(mut a: App) { a.field.reinforce(a.player.profile.troops(), a.player.profile.tap()) }
+fn App.reinforce(mut a: App) { a.field.run.reinforce(a.player.profile) }
 
 /// Shows the battle (`.Battle`) or a page over it. A battle that nobody sees isn't painted.
 pub fn App.go(mut a: App, tab: Tab) {
@@ -319,6 +315,5 @@ pub fn App.carded(a: App) -> bool { a.tuning || a.asked is .Some(_) || a.player.
 /// The next battle, whatever became of this one.
 fn App.fight(mut a: App) {
     a.seed = a.seed.wrapping_add(1)
-    a.rest = 0.0
     a.field.fight(a.player.profile.plan(a.seed))
 }

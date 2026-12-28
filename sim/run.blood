@@ -1,0 +1,114 @@
+/// One battle after another, between a profile and the field: time passes, kills pay, skills cool, a battle is won
+/// or lost, and after a pause the next one comes. The window and the bots both play through this.
+namespace sim
+
+/// How things are after a step.
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    Fighting
+    /// Won or lost, and the profile hasn't heard yet: `settle` is next.
+    Over
+    /// The pause after a battle.
+    Resting
+    /// The pause has gone by: `begin` is next.
+    Ready
+}
+
+/// What became of a battle.
+@derive(Copy, Eq, Show)
+pub enum Ending {
+    Won { level: u32, clear: rules.Clear }
+    /// Won by breaking through: the orcs left behind, and what they paid.
+    Through { level: u32, clear: rules.Clear, orcs: u32, gold: f64 }
+    /// The level to try next.
+    Lost { back_to: u32 }
+}
+
+/// Why a skill wasn't cast.
+@derive(Copy, Eq, Show)
+pub enum NoCast {
+    /// Ready again in so many seconds.
+    Cooling { seconds: f64 }
+    NotFighting
+    Refused(rules.Refusal)
+}
+
+pub struct Run {
+    /// To look at, and to tap. All else goes through the run.
+    pub battle: Battle
+    /// Seconds until each of `rules.SKILLS` can be cast again.
+    cooldowns: [f64; 15] = [0.0; 15]
+    /// Seconds of the pause left, once the battle is settled.
+    rest: Option<f32> = .None
+}
+
+pub fn Run.new(move plan: rules.Plan) -> Run { Run { battle: Battle.new(move plan) } }
+
+/// The next battle, whatever became of this one. Skills go on cooling.
+pub fn Run.begin(mut r: Run, move plan: rules.Plan) {
+    r.battle = Battle.new(move plan)
+    r.rest = .None
+}
+
+pub fn Run.phase(r: Run) -> Phase {
+    if r.battle.outcome is .Fighting { return .Fighting }
+    match r.rest {
+        .None => .Over
+        .Some(left) => if left > 0.0 { .Resting } else { .Ready }
+    }
+}
+
+/// Advances the battle, the skills and the pause by `DT`, and pays the profile for what happened. The events are in
+/// `battle.events`. Tell the profile of the time with `pass`.
+pub fn Run.step(mut r: Run, mut p: rules.Profile) {
+    r.battle.step()
+    for e in r.battle.events {
+        if e is .Kill { kind, gold, .. } { p.killed(kind, gold) }
+        if e is .Breakthrough { gold, .. } { p.broke_through(gold) }
+    }
+    for c in mut r.cooldowns { c = std.f64.max(c - DT.to_f64(), 0.0) }
+    if r.rest is .Some(left) { r.rest = .Some(left - DT) }
+}
+
+/// Tells the profile that `seconds` of play went by and that it is `now`; see `Profile.pass`. The battle hears of
+/// it when that ends the Boost.
+pub fn Run.pass(mut r: Run, mut p: rules.Profile, seconds: f64, now: u64) {
+    let boosted = p.boost_left() > 0.0
+    p.pass(seconds, now)
+    if boosted != (p.boost_left() > 0.0) { r.reinforce(p) }
+}
+
+/// Tells the profile how the battle ended, which moves it to another level, and begins the pause.
+pub fn Run.settle(mut r: Run, mut p: rules.Profile) -> Ending requires r.phase() is .Over {
+    r.rest = .Some(rules.CLEAR_PAUSE)
+    if r.battle.outcome is .Lost {
+        p.base_lost()
+        return .Lost { back_to: p.level() }
+    }
+    let level = r.battle.plan().level
+    let clear = p.level_cleared()
+    // The event of a breakthrough comes in the step that wins it.
+    for e in r.battle.events { if e is .Breakthrough { orcs, gold } { return .Through { level, clear, orcs, gold } } }
+    .Won { level, clear }
+}
+
+/// Gives the battle under way the army and the tap as they are now. Call it after every purchase.
+pub fn Run.reinforce(mut r: Run, p: rules.Profile) { r.battle.reinforce(p.troops(), p.tap()) }
+
+/// Seconds until this skill can be cast again.
+pub fn Run.wait(r: Run, s: rules.Skill) -> f64 { r.cooldowns[s.ix()] }
+
+/// Casts a skill that the player knows.
+pub fn Run.cast(mut r: Run, mut p: rules.Profile, s: rules.Skill) fails { NoCast } {
+    if r.wait(s) > 0.0 { fail .Cooling { seconds: r.wait(s) } }
+    if !(r.phase() is .Fighting) { fail .NotFighting }
+    let spell = p.spell(s) catch { why => fail .Refused(why) }
+    r.throw(p, spell)
+    p.skill_cast()
+}
+
+/// Casts a skill as `spell` has it, known or not, and starts its cooldown. No quest counts it.
+pub fn Run.throw(mut r: Run, p: rules.Profile, spell: rules.Spell) {
+    r.battle.cast(spell)
+    r.cooldowns[spell.kind.ix()] = p.cooldown(spell.kind)
+}
