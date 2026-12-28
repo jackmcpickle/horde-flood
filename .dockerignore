@@ -1,0 +1,5 @@
+# The image holds only the toolchain and the locked packages; the source is mounted when it runs.
+*
+!workspace.blood
+!package.lock
+!*/package.blood

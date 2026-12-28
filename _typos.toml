@@ -1,0 +1,5 @@
+[files]
+# Hidden paths hold the agent hooks, so check them too.
+ignore-hidden = false
+# .claude/worktrees holds other agents' checkouts.
+extend-exclude = [".git/", ".claude/worktrees/", "mise.lock"]
