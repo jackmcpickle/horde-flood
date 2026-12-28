@@ -26,6 +26,8 @@ pub enum Event {
     HeroFallen { kind: rules.Hero, x: f32, y: f32 }
     /// A hero uses its ability.
     HeroActs { kind: rules.Hero, x: f32, y: f32 }
+    /// A tower fires, or begins a burst, a beam or a rift.
+    TowerFires { kind: rules.Tower, x: f32, y: f32 }
     /// A soldier dies.
     Fallen { kind: rules.Soldier, x: f32, y: f32 }
 }

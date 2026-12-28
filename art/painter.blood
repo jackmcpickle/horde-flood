@@ -161,7 +161,7 @@ fn Painter.on(mut p: Painter, e: sim.Event) {
             p.scar(x, y, std.f32.clamp(radius, 0.1, 6.0) * UNIT * 0.35, seed)
         }
         .Fallen { x, y, .. } | .HeroFallen { x, y, .. } => p.effects.fallen(x, y)
-        .HeroActs { .. } => ()
+        .HeroActs { .. } | .TowerFires { .. } => ()
         .Tap { x, y, hits } => p.effects.tap(x, y, hits)
         // The soldiers walking out show it, and the game puts up a banner.
         .Breakthrough { .. } => ()

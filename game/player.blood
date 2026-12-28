@@ -30,7 +30,7 @@ pub fn Player.note(mut p: Player, events: [sim.Event]) {
         match e {
             .Kill { kind, gold, .. } => p.profile.killed(kind, gold)
             .Breakthrough { gold, .. } => p.profile.broke_through(gold)
-            .BaseHit { .. } | .Blast { .. } | .Tap { .. } | .Cast { .. } | .Bolt { .. } | .Fallen { .. } | .HeroFallen { .. } | .HeroActs { .. } => ()
+            .BaseHit { .. } | .Blast { .. } | .Tap { .. } | .Cast { .. } | .Bolt { .. } | .Fallen { .. } | .HeroFallen { .. } | .HeroActs { .. } | .TowerFires { .. } => ()
         }
     }
 }
