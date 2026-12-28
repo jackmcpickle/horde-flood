@@ -84,7 +84,10 @@ pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
         b.step()
         steps += 1
         me.ticks += 1
-        for e in b.events { if e is .Kill { kind, gold, .. } { me.p.killed(kind, gold) } }
+        for e in b.events {
+            if e is .Kill { kind, gold, .. } { me.p.killed(kind, gold) }
+            if e is .Breakthrough { gold, .. } { me.p.broke_through(gold) }
+        }
         if steps % HZ == 0 { me.p.pass(1.0, START + me.ticks / HZ) }
         if me.habits.shops && steps % me.habits.policy.shop_every() == 0 && spend_cash(mut me.p, me.habits) { b.reinforce(me.p.troops(), me.p.tap()) }
         if me.habits.boost && me.p.boost_left() < 1.0 && steps % HZ == 0 {
