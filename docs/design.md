@@ -49,13 +49,15 @@ comes at. Who is good against an orc is measured by `bots advice`, not thought u
 | Package | Owns | May use |
 |---|---|---|
 | `rules` | numbers, profile, purchases, prestige, quests, offline, save format, maps | nothing |
-| `sim` | one battle: movement, crowding, targets, blows, skills | `rules` |
+| `sim` | one battle: movement, crowding, targets, blows, skills. And the run: one battle after another, between a profile and the field | `rules` |
 | `art` | the battlefield as pixels, sprites made in code | `rules`, `sim` |
 | `sound` | effects and music, made in code; the mixer; and the director, which decides what a battle sounds like | `rules`, `sim` |
 | `headless` | bots that play runs, for balance | `rules`, `sim` |
 | `game` | window, UI, input, clock, save file | everything |
 
-`rules/plan.blood` and `sim/battle.blood` are the seams. `rules`, `sim` and `art` keep `caps: []`: no
+`rules/plan.blood` and `sim/battle.blood` are the seams of a battle. Above it, `sim/run.blood` pays kills, cools skills,
+settles a battle and times the pause, for the window and the bots alike. `game/session.blood` is the life of an open
+game, from its save to its save; the Mac's window and the iPhone only bring input and show pictures. `rules`, `sim` and `art` keep `caps: []`: no
 clock, files or randomness of their own. The same plan and seed give the same battle, byte for byte.
 
 ## Budgets, on an Apple M1, release build
