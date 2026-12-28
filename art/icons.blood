@@ -14,6 +14,25 @@ pub fn icon(soldier: rules.Soldier, size: u64) -> Vec<u8> {
     px
 }
 
+/// An orc on nothing, looking up and to the right like the soldiers.
+pub fn foe_icon(kind: rules.Foe, size: u64) -> Vec<u8> {
+    let pen = Pen.new()
+    foe(mut pen, kind, Pose { walk: 0.1, fine: true })
+    let px = Vec.filled(size * size * 4, 0u8)
+    fit(mut px, size, pen, -1.05, 0.92)
+    straight(mut px)
+    px
+}
+
+/// The dark shape of any orc, the same for all of them, so that it gives nothing away.
+pub fn unknown_foe_icon(size: u64) -> Vec<u8> {
+    let px = foe_icon(.Orc, size)
+    for i in 0..px.len() / 4 { for c in 0..3u64 { px[i * 4 + c] = SHADE[c] } }
+    px
+}
+
+const SHADE: [u8; 3] = [52, 61, 75]
+
 /// A skill on a rounded plate in its rarity's colour.
 pub fn skill_icon(skill: rules.Skill, size: u64) -> Vec<u8> {
     let px = Vec.filled(size * size * 4, 0u8)

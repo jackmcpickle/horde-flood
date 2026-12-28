@@ -85,7 +85,7 @@ pub fn round_button(mut v: ui.View<Msg>, key: str, name: str, face: str, size: f
 
 /// Whose picture an icon is.
 @derive(Copy)
-pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill), Hero(rules.Hero), Tower(rules.Tower), Badge(art.Badge), Figure(rules.Soldier) }
+pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill), Hero(rules.Hero), Tower(rules.Tower), Badge(art.Badge), Figure(rules.Soldier), Foe(rules.Foe), FoeFigure(rules.Foe), Unmet }
 
 /// Pixels across an uploaded icon: sharp at 40 points on a dense screen.
 priv const ICON_PIXELS: u64 = 96
@@ -93,7 +93,8 @@ priv const ICON_PIXELS: u64 = 96
 /// The same for a picture that fills a third of the page.
 priv const FIGURE_PIXELS: u64 = 256
 
-/// Draws and uploads every icon to the window `host`: the soldiers, the skills, the heroes, the towers, the badges, and the soldiers once more, large.
+/// Draws and uploads every icon to the window `host`: the soldiers, the skills, the heroes, the towers, the badges, the soldiers once more, large, the orcs in both
+/// sizes, and the one shape of those not met yet.
 pub fn icons(host: u64) -> Vec<ui.ImageId> needs { ui.WindowHost } {
     let out: Vec<ui.ImageId> = []
     for s in rules.SOLDIERS { out.push(hang(host, ui.ImageId.none(), art.icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
@@ -102,6 +103,9 @@ pub fn icons(host: u64) -> Vec<ui.ImageId> needs { ui.WindowHost } {
     for t in rules.TOWERS { out.push(hang(host, ui.ImageId.none(), art.tower_icon(t, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     for b in art.BADGES { out.push(hang(host, ui.ImageId.none(), art.badge_icon(b, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     for s in rules.SOLDIERS { out.push(hang(host, ui.ImageId.none(), art.icon(s, FIGURE_PIXELS), FIGURE_PIXELS, FIGURE_PIXELS)) }
+    for f in rules.FOES { out.push(hang(host, ui.ImageId.none(), art.foe_icon(f, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    for f in rules.FOES { out.push(hang(host, ui.ImageId.none(), art.foe_icon(f, FIGURE_PIXELS), FIGURE_PIXELS, FIGURE_PIXELS)) }
+    out.push(hang(host, ui.ImageId.none(), art.unknown_foe_icon(ICON_PIXELS), ICON_PIXELS, ICON_PIXELS))
     out
 }
 
@@ -116,9 +120,11 @@ pub fn icon(a: App, mut v: ui.View<Msg>, key: str, who: Portrait, size: f32) {
     let heroes = skills + rules.SKILLS.len
     let towers = heroes + rules.HEROES.len
     let badges = towers + rules.TOWERS.len
+    let foes = badges + art.BADGES.len + rules.SOLDIERS.len
     let ix = match who {
         .Unit(s) => s.ix(), .Skill(s) => skills + s.ix(), .Hero(h) => heroes + h.ix(), .Tower(t) => towers + t.ix()
         .Badge(b) => badges + b.ix(), .Figure(s) => badges + art.BADGES.len + s.ix()
+        .Foe(f) => foes + f.ix(), .FoeFigure(f) => foes + rules.FOES.len + f.ix(), .Unmet => foes + 2 * rules.FOES.len
     }
     v.image(key, ui.Size { w: size, h: size }, if ix < a.icons.len() { a.icons[ix] } else { ui.ImageId.none() })
     v.decorative()

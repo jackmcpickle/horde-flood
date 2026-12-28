@@ -4,7 +4,6 @@ namespace game
 pub const STRIKE: str = "Battlefield, strike the middle"
 /// While taps strike nothing.
 pub const BACK: str = "Back to the battle"
-pub const BACK_TO_TROOPS: str = "Back to the troops"
 pub const FIELD: str = "Battlefield"
 pub const HINT_TAP: str = "Tap the orcs to strike them"
 pub const HINT_ZOOM: str = "Zoom in with + or the wheel"
@@ -19,6 +18,15 @@ pub const KEPT: str = "You keep crowns, upgrades, paths, gems, skills, quests an
 pub const KEPT_ALL: str = "You keep crowns, upgrades, paths, gems, medals, tokens, skills, heroes, towers, quests and zones."
 pub const LOST: str = "You lose cash, your army and your level."
 pub const PRESTIGE_LEAD: str = "Trade this run for crowns"
+
+pub fn Subject.name(s: Subject) -> str { match s { .Soldier(k) => k.name(), .Orc(f) => f.name() } }
+
+/// What the cross at the top does.
+pub fn App.way_back(a: App) -> str {
+    if a.before is .Some(who) { "Back to the ${who.name()}" } else if a.about is .Some(who) && a.tab is .Arsenal {
+        if who is .Orc(_) { "Back to the orcs" } else { "Back to the troops" }
+    } else { BACK }
+}
 
 pub fn skills_wait() -> str { "Skills come at level ${ARSENAL_LEVEL}" }
 

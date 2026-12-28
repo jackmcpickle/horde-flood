@@ -223,7 +223,7 @@ test "the daily quests want what the balance list says" {
 test "the advice against each orc names three soldiers who can do what it takes" {
     for f in FOES {
         let three = f.beaten_by()
-        assert three[0] != three[1] && three[1] != three[2] && three[0] != three[2]
+        assert three[0] != three[1] && three[1] != three[2] && three[0] != three[2] && FOES[f.ix()] == f
         for s in three {
             // One blow of theirs hurts a whole pack, and all but the Sapper do it from behind the front line.
             assert s.stats().splash > 0.5 && (s.stats().depth > 1.0 || s == .Sapper)

@@ -79,8 +79,41 @@ pub fn about_soldier(p: rules.Profile, kind: rules.Soldier) -> Vec<Fact> {
 /// One fact: its name, its bar and its number.
 pub fn fact_row(mut v: ui.View<Msg>, ix: u64, f: Fact, w: f32) {
     v.row_ix(ix, ui.Box { h: .Fixed { pt: 22.0 }, gap: GAP, align: .Center }) { mut v =>
-        v.text_box("name", f.name, .Fixed { pt: 64.0 }, .Hug, v.style(dim_style()))
+        v.text_box("name", f.name, .Fixed { pt: 76.0 }, .Hug, v.style(dim_style()))
         if f.share is .Some(share) { bar(mut v, "share", w * 0.4, 6.0, share, TORCH) }
         v.text_box("value", f.value, .Fill, .Hug, v.style(ui.Style { text_align: .Some(.Right), ..count_style(TEXT, INK) }))
     }
+}
+
+/// The numbers of an orc who comes like this, without the bars.
+pub fn orc_facts(b: rules.Band) -> Vec<Fact> {
+    let m = weighed(b)
+    let numbers = [rules.fmt_number(x) for x in m]
+    [
+        Fact { name: "Health", value: numbers[0].clone() }
+        Fact { name: "Damage", value: numbers[1].clone() }
+        Fact { name: "Speed", value: numbers[2].clone() }
+        Fact { name: "Range", value: numbers[3].clone() }
+        Fact { name: "Gold", value: "$$${numbers[4]}" }
+        Fact { name: "To the base", value: numbers[5].clone() }
+    ]
+}
+
+/// The facts as numbers, for the bars.
+priv fn weighed(b: rules.Band) -> [f64; 6] {
+    let s = b.stats
+    [s.hp.to_f64(), s.damage.to_f64(), s.speed.to_f64(), range(s), b.gold, b.base_damage.to_f64()]
+}
+
+/// An orc of the battle under way, next to the other kinds.
+pub fn about_orc(a: App, kind: rules.Foe) -> Vec<Fact> {
+    let out = orc_facts(a.orc_now(kind))
+    let best: [f64; 6] = [0.0; 6]
+    for f in rules.FOES {
+        let m = weighed(a.orc_now(f))
+        for i in 0..best.len { best[i] = std.f64.max(best[i], m[i]) }
+    }
+    let mine = weighed(a.orc_now(kind))
+    for i in 0..best.len { out[i].share = .Some(mine[i] / std.f64.max(best[i], 1.0e-9)) }
+    out
 }

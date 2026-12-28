@@ -1,9 +1,13 @@
 /// The state behind the window, and what each message and each moment does to it.
 namespace game
 
-/// The sides of the Arsenal. Towers only show with `Flags.champions`.
+/// The sides of the Arsenal. The orcs share one with the troops, and towers only show with `Flags.champions`.
 @derive(Copy, Eq, Show)
-pub enum Side { Troops, Skills, Towers }
+pub enum Side { Troops, Orcs, Skills, Towers }
+
+/// Who a page is about.
+@derive(Copy, Eq, Show)
+pub enum Subject { Soldier(rules.Soldier), Orc(rules.Foe) }
 
 /// What a press shows more of. Only one thing at a time.
 @derive(Copy, Eq, Show)
@@ -40,8 +44,8 @@ pub enum Msg {
     Chose(Tab)
     /// Back to the battle.
     Closed
-    /// Opens the page of a soldier over whatever shows now.
-    LookedUp(rules.Soldier)
+    /// Opens the page of a soldier or an orc over whatever shows now.
+    LookedUp(Subject)
     /// Shows more of this, or less again.
     Opened(More)
     /// How many levels the buy buttons buy.
@@ -98,8 +102,9 @@ pub struct App {
     hero_slot: u64 = 0
     tower_slot: u64 = 0
     side: Side = .Troops
-    /// The soldier that is looked up, over the battle or over the Arsenal.
-    about: Option<rules.Soldier> = .None
+    /// Who is looked up, over the battle or over the Arsenal, and whose page led there.
+    about: Option<Subject> = .None
+    before: Option<Subject> = .None
     more: Option<More> = .None
     asked: Option<Deed> = .None
     notice: Notice = Notice {}
@@ -184,11 +189,19 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             a.director.news(.Tab)
         }
         .Closed => {
-            // A soldier's page leads back to where it was opened.
-            if a.about is .Some(_) { a.look_up(.None) } else { a.go(.Battle) }
+            // A page about somebody leads back to where it was opened.
+            let back = a.before
+            if a.about is .Some(_) { a.look_up(back) } else { a.go(.Battle) }
             a.director.news(.Tab)
         }
-        .LookedUp(kind) => { a.look_up(.Some(kind)); a.director.news(.Tab) }
+        .LookedUp(who) => {
+            // An orc not met yet has no page.
+            if who is .Orc(f) && !met_foe(a.player.profile, f) { return cmds }
+            let from = a.about
+            a.look_up(.Some(who))
+            if from is .Some(.Orc(_)) && who is .Soldier(_) { a.before = from }
+            a.director.news(.Tab)
+        }
         .Opened(what) => { a.more = if a.more == .Some(what) { .None } else { .Some(what) }; a.director.news(.Tick) }
         .ChoseLot(lot) => { a.lot = lot; a.director.news(.Tick) }
         .ChoseSlot { kit, slot } => {
@@ -291,9 +304,10 @@ pub fn App.go(mut a: App, tab: Tab) {
     a.look_up(.None)
 }
 
-/// Shows the page of a soldier, or goes back from it.
-fn App.look_up(mut a: App, kind: Option<rules.Soldier>) {
-    a.about = kind
+/// Shows the page about somebody, or goes back from it.
+fn App.look_up(mut a: App, who: Option<Subject>) {
+    a.about = who
+    a.before = .None
     a.field.cover(a.paged())
 }
 

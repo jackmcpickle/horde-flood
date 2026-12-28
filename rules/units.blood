@@ -70,6 +70,9 @@ pub fn Foe.name(f: Foe) -> str {
     match f { .Orc => "Grunt", .Thrower => "Hurler", .Spear => "Piker", .Horned => "Bullhorn", .Club => "Clubber", .Brute => "Bruiser", .Elite => "Warlord" }
 }
 
+/// The orc's place in `FOES`.
+pub fn Foe.ix(f: Foe) -> u64 { match f { .Orc => 0, .Thrower => 1, .Spear => 2, .Horned => 3, .Club => 4, .Brute => 5, .Elite => 6 } }
+
 /// The three soldiers that do best against a horde of this kind alone, the best first. Measured, not thought up:
 /// `bots advice` fights it out again and says whether this still holds.
 pub fn Foe.beaten_by(f: Foe) -> [Soldier; 3] {

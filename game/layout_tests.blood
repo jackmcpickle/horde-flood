@@ -59,7 +59,7 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     let tabs = a.tabs()
     if t.bool() { a.go(tabs[t.pick(tabs.len())]) }
     a.side = any_side(mut t)
-    if t.pick(4) == 0 { a.look_up(.Some(any_soldier(mut t))) }
+    if t.pick(3) == 0 { let _ = on(mut a, .LookedUp(any_subject(mut t)), ui.Cmds.new<Msg>()) }
     let mores = all_mores()
     if t.bool() { a.more = .Some(mores[t.pick(mores.len())]) }
     a.lot = [rules.Lot.One, .Ten, .Max][t.pick(3)]

@@ -74,7 +74,7 @@ fn Bench.finds(mut b: Bench, start: str, has: str, gone: str) -> bool {
 priv fn Bench.walks(mut b: Bench, tab: Tab, side: Side, gone: str) -> bool {
     if tab is .Battle { return true }
     if !b.finds(tab.name(), "", gone) { return false }
-    match tab { .Arsenal => b.finds(match side { .Troops => "Show troops", .Skills => "Show skills", .Towers => "Show towers" }, "", gone), _ => true }
+    match tab { .Arsenal => b.finds(match side { .Troops => "Show the soldiers", .Orcs => "Show the orcs", .Skills => "Show skills", .Towers => "Show towers" }, "", gone), _ => true }
 }
 
 /// Presses until the lot is this one.

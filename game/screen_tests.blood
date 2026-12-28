@@ -227,7 +227,7 @@ priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
     for _ in 0..t.pick(20) {
         match t.pick(6) {
             0 => a.go(PAGES[t.pick(5)])
-            5 => a.look_up(if t.bool() { .Some(.Archer) } else { .None })
+            5 => a.look_up(if t.bool() { .Some(.Soldier(.Archer)) } else { .None })
             1 => a.field.step()
             2 => a.field.zoom_at(300.0, 400.0, 1.2)
             3 => a.field.forget()

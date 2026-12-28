@@ -63,7 +63,7 @@ priv fn army(a: App, mut v: ui.View<Msg>, w: f32) {
 priv fn page(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
     // A key of its own for each page, so that each remembers how far it was scrolled.
-    let name = if a.about is .Some(kind) { kind.name() } else if a.tab is .Arsenal { "${a.side}" } else { a.tab.name() }
+    let name = if a.about is .Some(who) { who.name() } else if a.tab is .Arsenal { "${a.side}" } else { a.tab.name() }
     v.col("panel", ui.Box { h: .Fill, gap: GAP_SMALL }) { mut v =>
         v.row("top", ui.Box { pad: ui.Insets.xy(EDGE, GAP_SMALL), gap: GAP, align: .Center }) { mut v =>
             v.col("title", ui.Box {}) { mut v =>
@@ -76,14 +76,16 @@ priv fn page(a: App, mut v: ui.View<Msg>, w: f32) {
                     .Map => heading(mut v, name, "")
                 } }
             }
-            round_button(mut v, "close", if a.about is .Some(_) && a.tab is .Arsenal { BACK_TO_TROOPS } else { BACK }, "×", TEXT_BIG, .Closed)
+            round_button(mut v, "close", a.way_back(), "×", TEXT_BIG, .Closed)
         }
         v.scroll(name, ui.Box { h: .Fill, gap: GAP_SMALL, pad: ui.Insets { left: EDGE, right: EDGE, top: 0.0, bottom: GAP } }) { mut v =>
             trouble(a, mut v)
-            if a.about is .Some(kind) { soldier_page(a, mut v, kind, w) } else { match a.tab {
+            if a.about is .Some(who) {
+                match who { .Soldier(kind) => soldier_page(a, mut v, kind, w), .Orc(kind) => orc_page(a, mut v, kind, w) }
+            } else { match a.tab {
                 .Battle => ()
                 .Heroes => heroes_rows(a, mut v)
-                .Arsenal => match a.side { .Troops => troops_rows(a, mut v), .Skills => skills_rows(a, mut v), .Towers => towers_rows(a, mut v) }
+                .Arsenal => match a.side { .Troops => troops_rows(a, mut v), .Orcs => orcs_rows(a, mut v), .Skills => skills_rows(a, mut v), .Towers => towers_rows(a, mut v) }
                 .Prestige => prestige_rows(a, mut v)
                 .Map => map_rows(a, mut v)
                 .Quests => quests_rows(a, mut v, w)

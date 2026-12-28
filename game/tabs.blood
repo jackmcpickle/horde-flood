@@ -16,7 +16,7 @@ priv const MAP_LEVEL: u32 = 15
 
 /// The highest level ever reached. A level is reached by clearing the one before, and zone 1 comes first; what
 /// was cleared stays through every prestige, so a tab that has come stays too.
-priv fn reached(p: rules.Profile) -> u32 { p.cleared_in(1) + 1 }
+fn reached(p: rules.Profile) -> u32 { p.cleared_in(1) + 1 }
 
 /// Whether the tab is of use to this player yet.
 pub fn Tab.open(t: Tab, p: rules.Profile) -> bool {

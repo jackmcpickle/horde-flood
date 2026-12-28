@@ -12,7 +12,7 @@ priv fn told_truly(mut t: std.Tape, players: [Player], mut b: Bench, raw: bool) 
     let p = b.app.player.profile
     let offered: Option<rules.Soldier> = match p.offer() { .Two { a, b: other, .. } => .Some(if t.bool() { a } else { other }), .One(a) => .Some(a), .Full => .None }
     let kind = if offered is .Some(k) && t.bool() { k } else { p.army()[t.pick(p.army().len)].kind }
-    let _ = on(mut b.app, .LookedUp(kind), ui.Cmds.new<Msg>())
+    let _ = on(mut b.app, .LookedUp(.Soldier(kind)), ui.Cmds.new<Msg>())
     b.look()
     let said = [f.name.clone() for f in b.found()]
     if raw { said = [f.value.clone() for f in soldier_facts(rules.Troop { kind, rate: kind.base_rate().to_f32(), stats: kind.stats() })] }
@@ -42,7 +42,7 @@ test "a soldier's page tells the numbers that march in the battle" {
 test "the page tells how many of him come, with the Boost too" {
     let b = Bench.tall(.Battle)
     let kind = b.app.player.profile.army()[1].kind
-    let _ = on(mut b.app, .LookedUp(kind), ui.Cmds.new<Msg>())
+    let _ = on(mut b.app, .LookedUp(.Soldier(kind)), ui.Cmds.new<Msg>())
     b.look()
     assert b.shows("${rules.fmt_number(b.app.field.battle.plan().troops[1].rate.to_f64())}/s")
 }
@@ -50,7 +50,7 @@ test "the page tells how many of him come, with the Boost too" {
 /// Everything that only looks.
 priv fn any_look(mut t: std.Tape) -> Msg {
     match t.pick(6) {
-        0 | 1 => .LookedUp(any_soldier(mut t)), 2 => .Closed, 3 => .Chose(PAGES[t.pick(5)]), 4 => .ChoseSide(any_side(mut t))
+        0 | 1 => .LookedUp(any_subject(mut t)), 2 => .Closed, 3 => .Chose(PAGES[t.pick(5)]), 4 => .ChoseSide(any_side(mut t))
         _ => { let mores = all_mores(); .Opened(mores[t.pick(mores.len())]) }
     }
 }
@@ -87,8 +87,8 @@ priv fn found_by_presses(mut t: std.Tape, players: [Player], mut b: Bench, gone:
             if !Tab.Arsenal.open(p) { return true }
             let kind = any_soldier(mut t)
             // The troops are the first side there is.
-            b.finds("Arsenal", "", gone) && b.finds("${kind.name()}. ", "", gone) && b.app.about == .Some(kind) && b.shows(story(kind))
-                && b.finds(BACK_TO_TROOPS, "", gone) && b.app.tab is .Arsenal && b.app.about is .None
+            b.finds("Arsenal", "", gone) && b.finds("${kind.name()}. ", "", gone) && b.app.about == .Some(.Soldier(kind)) && b.shows(story(kind))
+                && b.finds("Back to the troops", "", gone) && b.app.tab is .Arsenal && b.app.about is .None
         }
         1 => {
             let .Two { a, b: other, .. } = p.offer() else { return true }

@@ -1,0 +1,34 @@
+/// What each orc is like, in words. Numbers never stand here: the page takes them from `rules`.
+namespace game
+
+/// What it does, on a line of the list.
+pub fn deed_of(f: rules.Foe) -> str {
+    match f {
+        .Orc => "Comes in droves with a cleaver", .Thrower => "Throws spears over your front line", .Spear => "Stabs from further than most"
+        .Horned => "Big, and leads with the horns", .Club => "Big, and swings a spiked club", .Brute => "Big, and hits with bare fists"
+        .Elite => "Sweeps whole rows off their feet"
+    }
+}
+
+/// What it does and how that hurts.
+pub fn threat(f: rules.Foe) -> str {
+    match f {
+        .Orc => "Runs at the nearest soldier and hacks away. One is weak, but they are most of every horde, and they flood any gap."
+        .Thrower => "Stays behind the others and lobs spears into the ranks behind your front line, where your weakest soldiers stand."
+        .Spear => "Takes a lot of blows, and reaches past the orc in front of him, so he hurts before he can be hit."
+        .Horned => "Takes far more blows than a Grunt and hits much harder. The Clubber and the Bruiser are just as strong."
+        .Club => "Takes far more blows than a Grunt and hits much harder. The Bullhorn and the Bruiser are just as strong."
+        .Brute => "Takes far more blows than a Grunt and hits much harder. The Bullhorn and the Clubber are just as strong."
+        .Elite => "Rare, slow and huge. Every sweep of the axe hits several soldiers and throws them back, and at the base he does the most harm."
+    }
+}
+
+/// Why this soldier is good against this orc. Who is, says `rules`.
+pub fn reason(s: rules.Soldier, f: rules.Foe) -> str {
+    match s {
+        .Shocker => if f is .Thrower { "Stunned orcs can't throw" } else { "Stunned orcs can't strike" }
+        .Grenadier => if f is .Thrower { "Bombs reach them behind the front" } else { "Bombs hit many and throw them back" }
+        .Wizard => "Blasts hit many behind the front", .Sapper => "One blast clears all around him"
+        .Warrior | .Archer | .Flamer | .Ninja | .Valkyrie | .Minigunner => good_against(s)
+    }
+}

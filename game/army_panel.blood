@@ -57,7 +57,7 @@ priv fn unit_details(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row, w: 
                 v.text("left", to_star(row.level), v.style(dim_style()))
             }
         }
-        press(mut v, "about", .Fixed { pt: BUY_W }, Press { name: about(row.kind), main: "About", quiet: true }, .LookedUp(row.kind))
+        press(mut v, "about", .Fixed { pt: BUY_W }, Press { name: about(row.kind), main: "About", quiet: true }, .LookedUp(.Soldier(row.kind)))
     }
 }
 
@@ -103,7 +103,7 @@ priv fn candidate(a: App, mut v: ui.View<Msg>, key: str, kind: rules.Soldier, co
     v.row(key, ui.Box { style: v.style(slab_style()), ..row_box() }) { mut v =>
         icon(a, mut v, "icon", .Unit(kind), ICON)
         lines(mut v, "text", kind.name(), [pitch(kind)])
-        round_button(mut v, "about", about(kind), "i", TEXT, .LookedUp(kind))
+        round_button(mut v, "about", about(kind), "i", TEXT, .LookedUp(.Soldier(kind)))
         deed_button(a, mut v, "take", .Fixed { pt: BUY_W }, take_press(kind, cost, "Choose"), .TakeUnit(kind))
     }
 }

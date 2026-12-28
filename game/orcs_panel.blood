@@ -1,0 +1,70 @@
+/// The orcs to look up: a list of all seven, and a page for each that the player can have met.
+namespace game
+
+/// Whether the player has been where this kind comes. The highest level ever reached says so, not the save.
+pub fn met_foe(p: rules.Profile, f: rules.Foe) -> bool { reached(p) >= f.row().from }
+
+/// The switch between the soldiers and the orcs, above both lists.
+pub fn troops_switch(a: App, mut v: ui.View<Msg>) {
+    v.row("switch", ui.Box { gap: GAP_SMALL }) { mut v =>
+        press(mut v, "soldiers", .Fill, Press { name: "Show the soldiers", main: "Soldiers", chosen: a.side is .Troops, quiet: true }, .ChoseSide(.Troops))
+        press(mut v, "orcs", .Fill, Press { name: "Show the orcs", main: "Orcs", chosen: a.side is .Orcs, quiet: true }, .ChoseSide(.Orcs))
+    }
+}
+
+pub fn orcs_rows(a: App, mut v: ui.View<Msg>) {
+    troops_switch(a, mut v)
+    // In the order they come.
+    let foes = rules.FOES.to_vec()
+    foes.sort_by({ (a: rules.Foe, b: rules.Foe) -> Ordering => (a.row().from.to_u64() * 10 + a.ix()).cmp(b.row().from.to_u64() * 10 + b.ix()) })
+    for kind in foes {
+        v.row_ix(kind.ix(), line_box(mut v)) { mut v =>
+            if met_foe(a.player.profile, kind) {
+                opener(mut v, "what", "${kind.name()}. ${deed_of(kind)}", false, .LookedUp(.Orc(kind))) { mut v =>
+                    icon(a, mut v, "icon", .Foe(kind), ICON)
+                    lines(mut v, "text", kind.name(), [deed_of(kind)])
+                }
+            } else {
+                icon(a, mut v, "icon", .Unmet, ICON)
+                lines(mut v, "text", "Not met yet", ["From level ${kind.row().from}"])
+            }
+        }
+    }
+}
+
+/// The orc as it is in the battle under way; as it would be there, if it isn't among them.
+pub fn App.orc_now(a: App, kind: rules.Foe) -> rules.Band {
+    let plan = a.field.battle.plan()
+    for b in plan.bands { if b.kind == kind { return b } }
+    a.player.profile.band(kind, plan.level, plan.map)
+}
+
+/// All about one orc: in words, in numbers, and who is good against it.
+pub fn orc_page(a: App, mut v: ui.View<Msg>, kind: rules.Foe, w: f32) {
+    v.row("who", ui.Box { gap: EDGE, align: .Center }) { mut v =>
+        figure(a, mut v, .FoeFigure(kind))
+        v.col("words", ui.Box {}) { mut v => note(mut v, "story", threat(kind)) }
+    }
+    v.col("facts", ui.Box { pad: ui.Insets.all(GAP), ..card_box(mut v) }) { mut v =>
+        let facts = about_orc(a, kind)
+        for i in 0..facts.len() { fact_row(mut v, i, facts[i], w - 2.0 * GAP) }
+    }
+    let level_now = a.field.level()
+    note(mut v, "bars", if kind.row().from > level_now { "As he would be at level $level_now. He comes from level ${kind.row().from} on." } else { "At level $level_now. The bars compare the seven orcs." })
+    subheading(mut v, "answers title", "Good against it")
+    for s in kind.beaten_by() {
+        v.row_at("answer", s.ix(), line_box(mut v)) { mut v =>
+            let mine = [r.level for r in a.player.profile.army() if r.kind == s].len() > 0
+            opener(mut v, "what", "${s.name()}. ${reason(s, kind)}${if mine { ". In your army" } else { "" }}", false, .LookedUp(.Soldier(s))) { mut v =>
+                icon(a, mut v, "icon", .Unit(s), ICON)
+                v.col("text", ui.Box { gap: 1.0 }) { mut v =>
+                    v.row("top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("name", s.name(), v.style(name_style()))
+                        if mine { v.text("mine", "In your army", v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, TORCH))) }
+                    }
+                    v.text_box("why", reason(s, kind), .Fill, .Hug, v.style(dim_style()))
+                }
+            }
+        }
+    }
+}

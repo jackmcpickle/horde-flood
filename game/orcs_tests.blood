@@ -1,0 +1,103 @@
+/// Looking up orcs: the page tells of the orcs in the battle, and nothing of those the player hasn't met.
+namespace game
+
+/// Someone who has been about, looking on any level: in a battle, or in the pause after one.
+priv fn roamer(mut t: std.Tape, players: [Player]) -> App {
+    let a = App.new(players[t.pick(players.len)].clone(), 1)
+    a.allow(rules.SHIPPED)
+    for _ in 0..t.pick(25) { let _ = a.player.profile.level_cleared() }
+    if t.pick(3) == 0 { let _ = Deed.Prestige.attempt(mut a.player.profile) }
+    if t.pick(4) > 0 { a.field.fight(a.player.profile.plan(t.pick(100))) }
+    a
+}
+
+/// `raw` plants the mistake of telling the numbers of the table, which are those of level 1.
+priv fn orc_told_truly(mut t: std.Tape, players: [Player], mut b: Bench, raw: bool) -> bool {
+    b.app = roamer(mut t, players)
+    let bands = b.app.field.battle.plan().bands.clone()
+    let band = bands[t.pick(bands.len())]
+    let _ = on(mut b.app, .LookedUp(.Orc(band.kind)), ui.Cmds.new<Msg>())
+    b.look()
+    if b.app.about != .Some(.Orc(band.kind)) { return false }
+    let said = [f.name.clone() for f in b.found()]
+    if raw { said = [f.value.clone() for f in orc_facts(rules.Band { stats: band.kind.stats(), ..band })] }
+    let s = band.stats
+    for x in [s.hp.to_f64(), s.damage.to_f64(), s.speed.to_f64(), band.base_damage.to_f64()] { if !said.contains(rules.fmt_number(x)) { return false } }
+    let far = if s.attack is .Lob { s.aggro } else { s.reach }
+    said.contains("$$${rules.fmt_number(band.gold)}") && said.contains(rules.fmt_number(far.to_f64()))
+}
+
+test "an orc's page tells the numbers of the orcs in the battle under way" {
+    let players = [Player.new(1, SAMPLE_NOW), sample_leader()]
+    let b = Bench.plain(375.0, 3000.0)
+    verify.property(seed: 61, trials: 150) { mut t => orc_told_truly(mut t, players, mut b, false) }
+    let raw = verify.check(.{ seed: 61, trials: 200, shrink_replays: 30 }) { mut t => orc_told_truly(mut t, players, mut b, true) }
+    verify.breaks("numbers of level 1", raw, .{}).assert_caught()
+}
+
+/// `early` plants the mistake of showing the kinds of the levels just ahead.
+priv fn keeps_secrets(mut t: std.Tape, mut b: Bench, early: bool) -> bool {
+    b.app = App.new(Player.new(t.pick(1000), SAMPLE_NOW), 1)
+    b.app.allow(rules.SHIPPED)
+    for _ in 0..t.pick(12) { let _ = b.app.player.profile.level_cleared() }
+    if t.bool() { let _ = Deed.Prestige.attempt(mut b.app.player.profile) }
+    let truth = b.app.player.profile.clone()
+    if early { for _ in 0..2u64 { let _ = b.app.player.profile.level_cleared() } }
+    b.app.go(.Arsenal)
+    b.app.side = .Orcs
+    b.look()
+    let unmet: u64 = 0
+    for f in rules.FOES {
+        // Who has cleared the level before has seen the level where it comes.
+        if truth.cleared_in(1) + 1 >= f.row().from {
+            if !b.shows(f.name()) { return false }
+            continue
+        }
+        unmet += 1
+        if b.shows(f.name()) || b.shows(deed_of(f)) || !b.shows("From level ${f.row().from}") { return false }
+        let _ = on(mut b.app, .LookedUp(.Orc(f)), ui.Cmds.new<Msg>())
+        if !early && b.app.about is .Some(_) { return false }
+        b.app.look_up(.None)
+    }
+    [f.role for f in b.found() if f.name == "Not met yet"].len() == unmet
+}
+
+test "an orc not met yet gives nothing away but its level" {
+    let b = Bench.plain(375.0, 3000.0)
+    verify.property(seed: 62, trials: 150) { mut t => keeps_secrets(mut t, mut b, false) }
+    let early = verify.check(.{ seed: 62, trials: 200, shrink_replays: 30 }) { mut t => keeps_secrets(mut t, mut b, true) }
+    verify.breaks("orcs shown before they come", early, .{}).assert_caught()
+}
+
+test "from an orc to the soldiers who beat it, and back the same way" {
+    let b = Bench.over(App.new(sample_leader(), 1), 375.0, 3000.0)
+    b.app.allow(rules.SHIPPED)
+    b.look()
+    b.click_on("Arsenal")
+    b.click_on("Show the orcs")
+    b.click_on("Hurler. ")
+    assert b.shows(threat(.Thrower)) && b.app.about == .Some(.Orc(.Thrower))
+    // The sample player has a Wizard, and he is marked.
+    b.click_on("Wizard. ${reason(.Wizard, .Thrower)}. In your army")
+    assert b.shows(story(.Wizard))
+    b.click_on("Back to the Hurler")
+    assert b.shows(threat(.Thrower))
+    b.press(.Escape)
+    assert b.app.about is .None && b.app.tab is .Arsenal && b.shows("Warlord")
+    b.press(.Escape)
+    assert !b.app.paged()
+}
+
+test "the words about the orcs agree with the table" {
+    for f in rules.FOES {
+        // The slowest, the hardest on the base, and the rarest is the Warlord.
+        let (s, e) = (f.stats(), rules.Foe.Elite.stats())
+        assert s.speed >= e.speed && s.hp <= e.hp && f.row().base_damage <= rules.Foe.Elite.row().base_damage && f.row().weight >= rules.Foe.Elite.row().weight
+        assert (s.attack is .Lob) == (f is .Thrower) && (f is .Elite) == (s.attack is .Spin)
+        // Of those who strike, none reaches further than the Piker.
+        assert s.attack is .Lob || s.reach <= rules.Foe.Spear.stats().reach
+        for g in f.beaten_by() { assert reason(g, f).len() > 10 && (g != .Shocker || g.stats().stun > 0.0) }
+    }
+    let (a, b, c) = (rules.Foe.Horned.stats(), rules.Foe.Club.stats(), rules.Foe.Brute.stats())
+    assert a.hp == b.hp && b.hp == c.hp && a.damage == b.damage && b.damage == c.damage
+}

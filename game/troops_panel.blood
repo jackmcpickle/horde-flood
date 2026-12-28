@@ -2,10 +2,11 @@
 namespace game
 
 pub fn troops_rows(a: App, mut v: ui.View<Msg>) {
+    troops_switch(a, mut v)
     for kind in rules.SOLDIERS {
         v.row_ix(kind.ix(), line_box(mut v)) { mut v =>
             let mine = a.enlisted(kind)
-            opener(mut v, "what", "${kind.name()}. ${job(kind)}${if mine.is_empty() { "" } else { ". $mine" }}", false, .LookedUp(kind)) { mut v =>
+            opener(mut v, "what", "${kind.name()}. ${job(kind)}${if mine.is_empty() { "" } else { ". $mine" }}", false, .LookedUp(.Soldier(kind))) { mut v =>
                 icon(a, mut v, "icon", .Unit(kind), ICON)
                 v.col("text", ui.Box { gap: 1.0 }) { mut v =>
                     v.row("top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>

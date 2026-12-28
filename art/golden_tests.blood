@@ -47,6 +47,16 @@ test "golden: the icons of heroes and towers" {
     same("champion icons", print_of(all), 16587545394012357133)
 }
 
+test "golden: the orcs large, and the shape of one not met yet" {
+    let all: Vec<u8> = []
+    for f in FOES { all.append_copy(foe_icon(f, 40)) }
+    let dark = unknown_foe_icon(40)
+    all.append_copy(dark)
+    // One colour, so it is no more than a shape.
+    for i in 0..40u64 * 40 { assert dark[i * 4] == dark[0] && dark[i * 4 + 2] == dark[2] }
+    same("orcs", print_of(all), 3710912035508262994)
+}
+
 test "golden: the badges, no two alike and none cut off" {
     let all: Vec<u8> = []
     let seen: Set<u64> = Set.new<u64>()
