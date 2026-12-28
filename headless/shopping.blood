@@ -122,22 +122,23 @@ priv fn wish(u: rules.Upgrade, taps: bool) -> f64 {
 }
 
 /// Spends crowns: each time on what is wanted most for its price, among what they pay for.
-pub fn spend_crowns(mut p: rules.Profile, taps: bool) {
+/// `keep` of them stay unspent.
+pub fn spend_crowns(mut p: rules.Profile, taps: bool, keep: u64) {
     for _ in 0..500u64 {
         let best: f64 = 0.0
         let ware: Ware = .Reveal
         for u in rules.UPGRADES {
             if !p.is_revealed(u) { continue }
             let .Some(price) = u.price(p.rank(u)) else { continue }
-            weigh(p, price, wish(u, taps), .Rank(u), mut best, mut ware)
+            weigh(p.crowns() - std.num.min(keep, p.crowns()), price, wish(u, taps), .Rank(u), mut best, mut ware)
         }
-        if p.next_reveal() is .Some(u) { weigh(p, u.reveal_price(), 1.0, .Reveal, mut best, mut ware) }
+        if p.next_reveal() is .Some(u) { weigh(p.crowns() - std.num.min(keep, p.crowns()), u.reveal_price(), 1.0, .Reveal, mut best, mut ware) }
         let open: u64 = 0
         for s in rules.SOLDIERS { if !(p.path(s) is .Closed) { open += 1 } }
         for s in rules.SOLDIERS {
             match p.path_next(s) {
-                .Opening { price } => { if open < FAVOURITES { weigh(p, price, worth(s), .Opening(s), mut best, mut ware) } }
-                .Buying(step) => { weigh(p, step.price, worth(s), .Step(s), mut best, mut ware) }
+                .Opening { price } => { if open < FAVOURITES { weigh(p.crowns() - std.num.min(keep, p.crowns()), price, worth(s), .Opening(s), mut best, mut ware) } }
+                .Buying(step) => { weigh(p.crowns() - std.num.min(keep, p.crowns()), step.price, worth(s), .Step(s), mut best, mut ware) }
                 .Finished => {}
             }
         }
@@ -155,9 +156,9 @@ priv fn buy(mut p: rules.Profile, ware: Ware) fails { rules.Refusal } {
     }
 }
 
-priv fn weigh(p: rules.Profile, price: u64, want: f64, as_ware: Ware, mut best: f64, mut ware: Ware) {
+priv fn weigh(purse: u64, price: u64, want: f64, as_ware: Ware, mut best: f64, mut ware: Ware) {
     let v = want / price.to_f64()
-    if price > p.crowns() || v <= best { return }
+    if price > purse || v <= best { return }
     best = v
     ware = as_ware
 }

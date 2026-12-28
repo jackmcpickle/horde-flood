@@ -25,6 +25,7 @@ options
   --scale X       multiplies the health and damage of all orcs (1)
   --shop          not runs: buys during the battle too, instead of fighting with the same army to the end
   --no-boost      never presses the free Boost, as the lazy policy doesn't either
+  --unpaid        like the reference without ads or purchases: no Boost, and crowns neither doubled nor blessed
   --warriors      buys only Warrior levels, whenever there is cash
   --chests        opens every chest
   --no-skills     casts nothing
@@ -86,6 +87,10 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
             "check" => { o.mode = .Check }
             "--shop" => { o.shop = true }
             "--no-boost" => { o.habits.boost = false }
+            "--unpaid" => {
+                o.habits.boost = false
+                o.habits.unpaid = true
+            }
             "--warriors" => { o.habits.unit = .Some(.Warrior) }
             "--chests" => { o.habits.chests = true }
             "--no-skills" => { o.habits.skills = false }
