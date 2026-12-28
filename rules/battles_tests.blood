@@ -1,13 +1,13 @@
 /// The plan that goes into a battle.
 namespace rules
 
-test "the first battle is 270 orcs against one Warrior" {
+test "the first battle is 270 orcs, times the flow of the first map, against one Warrior" {
     let plan = player().plan(9)
-    assert plan.seed == 9 && plan.level == 1 && plan.zone == 1 && plan.budget == 270 && plan.pour == 6.0 && plan.base_hp == 75.0
+    assert plan.seed == 9 && plan.level == 1 && plan.zone == 1 && plan.budget == 450 && plan.pour == 10.0 && plan.base_hp == 75.0
     assert plan.troops.len() == 1 && plan.troops[0].kind == .Warrior && plan.troops[0].rate == 0.8
     assert plan.troops[0].stats.hp == 30.0 && plan.troops[0].stats.damage == 5.0
     assert plan.bands.len() == 1 && plan.bands[0].kind == .Orc && near(plan.bands[0].gold, 0.667, 1.0e-12)
-    assert plan.bands[0].stats.hp == 10.3 && plan.tap.damage == 2.0
+    assert near(plan.bands[0].stats.hp.to_f64(), 10.3 * map_health(0), 1.0e-6) && near(plan.tap.damage.to_f64(), 5.0 * TAP_SHARE, 1.0e-6)
 }
 
 test "orcs join at their level" {
@@ -29,7 +29,7 @@ test "a level's orcs carry the gold of the level, times zone and Cash Multiplier
         gold += b.gold * b.weight.to_f64()
         weight += b.weight.to_f64()
     }
-    assert near(gold / weight * plan.budget.to_f64(), level_gold(30) * 2.4 * 10.0, 1.0e-6)
+    assert near(gold / weight * budget(30).to_f64(), level_gold(30) * 2.4 * 10.0, 1.0e-6)
 }
 
 test "every crown upgrade reaches the battle" {
@@ -79,7 +79,7 @@ test "Army Damage is one soldier of each unit" {
     let p = player()
     p.army.push(Row { kind: .Sapper })
     assert near(p.army_damage(), 5.0 + 27.0 * 3.3, 1.0e-6)
-    assert near(p.tap().damage.to_f64(), p.army_damage() * 0.4, 1.0e-6)
+    assert near(p.tap().damage.to_f64(), p.army_damage() * TAP_SHARE, 1.0e-6)
 }
 
 test "kills pay the gold they carry, and nonsense pays nothing" {

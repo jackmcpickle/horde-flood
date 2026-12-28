@@ -1,0 +1,52 @@
+/// Wide maps: more orcs, weaker ones, and the same pay for each.
+namespace rules
+
+test "a gate three units wide lets the plain pour through, and a wider one more" {
+    // The checks of docs/balance.md.
+    assert horde(11, 4.0) == 21600 && horde(7, 4.0 / 3.0) == 3204
+    assert horde(1, 1.0) == 270 && budget(11) == 5400
+    assert horde(MAX_LEVEL, 10.0) == 50000
+}
+
+test "the flow of a map is its gate cells by six" {
+    // Ten, fourteen and twenty cells.
+    assert near(map_flow(0), 10.0 / 6.0, 1.0e-12) && near(map_flow(3), 14.0 / 6.0, 1.0e-12) && near(map_flow(11), 20.0 / 6.0, 1.0e-12)
+    for ix in 0..MAPS { assert map_flow(ix) > 1.0 && map_flow(ix) < 4.0 && map_flow(ix) == map_flow(ix + MAPS) }
+}
+
+test "the wider the flow, the weaker each orc, and health falls faster than damage" {
+    assert flow_health(1.0) == 1.0 && flow_damage(1.0) == 1.0
+    assert near(flow_health(4.0), 0.3147, 1.0e-3) && near(flow_damage(4.0), 0.4135, 1.0e-3)
+    for ix in 0..MAPS {
+        assert near(map_health(ix) / flow_health(map_flow(ix)), tuning(ix), 1.0e-9)
+        assert near(map_damage(ix) / flow_damage(map_flow(ix)), tuning(ix), 1.0e-9)
+    }
+}
+
+test "every map's tuning stays within what the reference needed" {
+    for ix in 0..MAPS { assert tuning(ix) >= 0.55 && tuning(ix) <= 1.45 && tuning(ix) == tuning(ix + MAPS) }
+}
+
+/// What a level should bring, worked out from the tables alone.
+priv fn fair(level: u32, zone: u32, cut_gold: bool) -> bool {
+    let p = player()
+    p.level = level
+    p.zone = zone
+    let plan = p.plan(1)
+    let flow = map_flow(plan.map)
+    let gold = if cut_gold { 1.0 / flow } else { 1.0 }
+    if plan.budget != horde(level, flow) || !near(plan.pour.to_f64(), pour(level) * flow, 1.0e-6) { return false }
+    for b in plan.bands {
+        let s = b.kind.stats()
+        if !near((b.stats.hp / s.hp).to_f64(), orc_health(level, zone) * map_health(plan.map), 1.0e-5) { return false }
+        if !near((b.stats.damage / s.damage).to_f64(), orc_damage(level, zone) * map_damage(plan.map), 1.0e-5) { return false }
+        if !near(b.gold, b.kind.row().gold * kill_gold(level) * zone_gold(zone) * gold, 1.0e-9) { return false }
+    }
+    true
+}
+
+test "a wide map has more and weaker orcs, and each pays what it would anywhere" {
+    verify.property(seed: 11, trials: 200) { mut t => fair(1 + t.pick(40).to_u32(), 1 + t.pick(5).to_u32(), false) }
+    // A map that cut the pay as well would be noticed.
+    verify.breaks("pay shared out", verify.check(seed: 11, trials: 200) { mut t => fair(1 + t.pick(40).to_u32(), 1, true) }, .{}).assert_caught()
+}

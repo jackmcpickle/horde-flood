@@ -48,3 +48,31 @@ pub fn map_rows(ix: u32) -> str {
         _ => OPEN_RANGE
     }
 }
+
+/// A gate this many cells wide lets the plain pour through.
+priv const FLOW_CELLS: f64 = 6.0
+
+/// How much more pours in here than through a gate of `FLOW_CELLS`: the pour and the budget are multiplied by it.
+pub fn map_flow(ix: u32) -> f64 {
+    let gates: f64 = 0.0
+    let rows = map_rows(ix)
+    let text: [u8] = rows
+    // 'S'
+    for ch in text { if ch == 83 { gates += 1.0 } }
+    gates / FLOW_CELLS
+}
+
+/// Makes up for what the flow doesn't say about a map, such as its length and its corners. Multiplies the health
+/// and the damage of its orcs. In the order of the maps; found by the bots of `headless`.
+priv const TUNING: [f64; 15] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+
+priv fn tuning(ix: u32) -> f64 { TUNING[(ix % MAPS).to_u64()] }
+
+/// More orcs at once are weaker orcs, or a wide map would be a harder one.
+priv fn flow_health(flow: f64) -> f64 { std.f64.pow(flow, -0.834) }
+priv fn flow_damage(flow: f64) -> f64 { std.f64.pow(flow, -0.637) }
+
+/// Multiplies the health of the orcs on map `ix`.
+pub fn map_health(ix: u32) -> f64 { flow_health(map_flow(ix)) * tuning(ix) }
+/// Multiplies the damage of the orcs on map `ix`.
+pub fn map_damage(ix: u32) -> f64 { flow_damage(map_flow(ix)) * tuning(ix) }
