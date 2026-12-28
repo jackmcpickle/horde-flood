@@ -21,7 +21,7 @@ test "progress survives closing and opening the game" {
 test "the first minute's hints are for a new game only" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
         let a = wake(.Some(FOLDER))
-        assert a.lesson is .Tap
+        assert a.lesson is .Zoom
         keep(mut a, FOLDER)
         assert wake(.Some(FOLDER)).lesson is .Done
     }

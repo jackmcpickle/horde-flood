@@ -154,6 +154,17 @@ test "the first minute's hints go once they are followed" {
     assert !b.shows(HINT_ZOOM) && b.app.lesson is .Done
 }
 
+test "with taps off a tap does nothing, the hint skips them, and zooming still works" {
+    let b = Bench.plain(400.0, 860.0)
+    b.app.teach()
+    b.look()
+    assert !b.shows(HINT_TAP) && b.shows(HINT_ZOOM)
+    b.click(100.0, 200.0)
+    assert b.taps().len() == 0
+    b.feel(.Wheel { x: 100.0, y: 200.0, dy: -100.0 })
+    assert b.app.field.camera.zoom > 1.3 && b.app.lesson is .Done
+}
+
 test "the hints go after a minute even if nobody follows them" {
     let a = App.new(Player.new(1, 0), 1)
     a.teach()

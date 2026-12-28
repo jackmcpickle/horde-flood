@@ -5,13 +5,15 @@ namespace rules
 @derive(Copy, Eq, Show)
 pub enum Upgrade {
     UnitSlots, CashMultiplier, SpawnRate
-    HeavyHand, OfflineDuration, OfflineIncome, MoveSpeed, AttackSpeed
+    OfflineDuration, OfflineIncome, MoveSpeed, AttackSpeed
     SkillCooldown, ArmyHealth, FortifiedBase, DamageMultiplier
+    /// Last, so that nothing else moves while `Flags.taps` hides it.
+    HeavyHand
 }
 
 pub const UPGRADES: [Upgrade; 12] = [
-    .UnitSlots, .CashMultiplier, .SpawnRate, .HeavyHand, .OfflineDuration, .OfflineIncome
-    .MoveSpeed, .AttackSpeed, .SkillCooldown, .ArmyHealth, .FortifiedBase, .DamageMultiplier
+    .UnitSlots, .CashMultiplier, .SpawnRate, .OfflineDuration, .OfflineIncome, .MoveSpeed
+    .AttackSpeed, .SkillCooldown, .ArmyHealth, .FortifiedBase, .DamageMultiplier, .HeavyHand
 ]
 /// How many are there from the start.
 pub const OPEN_UPGRADES: u32 = 3
@@ -32,8 +34,8 @@ priv struct UpgradeRow {
 
 pub fn Upgrade.ix(u: Upgrade) -> u64 {
     match u {
-        .UnitSlots => 0, .CashMultiplier => 1, .SpawnRate => 2, .HeavyHand => 3, .OfflineDuration => 4, .OfflineIncome => 5
-        .MoveSpeed => 6, .AttackSpeed => 7, .SkillCooldown => 8, .ArmyHealth => 9, .FortifiedBase => 10, .DamageMultiplier => 11
+        .UnitSlots => 0, .CashMultiplier => 1, .SpawnRate => 2, .OfflineDuration => 3, .OfflineIncome => 4, .MoveSpeed => 5
+        .AttackSpeed => 6, .SkillCooldown => 7, .ArmyHealth => 8, .FortifiedBase => 9, .DamageMultiplier => 10, .HeavyHand => 11
     }
 }
 

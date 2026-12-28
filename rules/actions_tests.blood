@@ -120,16 +120,30 @@ test "all ten units can join, the last without a choice" {
 
 test "upgrades are revealed one at a time, in order, for their reveal cost" {
     let p = funded(0.0, 24, 0)
-    assert p.is_revealed(.SpawnRate) && !p.is_revealed(.HeavyHand)
-    assert (try p.buy_upgrade(.HeavyHand)) == .Err(.StillHidden)
-    assert p.reveal()? == .HeavyHand
-    assert p.crowns() == 14 && p.is_revealed(.HeavyHand)
-    assert p.next_reveal() == .Some(.OfflineDuration)
+    assert p.is_revealed(.SpawnRate) && !p.is_revealed(.OfflineDuration)
+    assert (try p.buy_upgrade(.OfflineDuration)) == .Err(.StillHidden)
+    assert p.reveal()? == .OfflineDuration
+    assert p.crowns() == 9 && p.is_revealed(.OfflineDuration)
+    assert p.next_reveal() == .Some(.OfflineIncome)
     assert (try p.reveal()) == .Err(.NotEnoughCrowns)
     p.crowns = 10000
     while p.next_reveal() is .Some(_) { p.reveal()? }
     assert (try p.reveal()) == .Err(.AllRevealed)
     assert p.is_revealed(.DamageMultiplier)
+}
+
+test "with taps off nothing of them shows, and what was bought waits for their return" {
+    let p = funded(0.0, 100000, 0)
+    while p.next_reveal() is .Some(_) { p.reveal()? }
+    assert !p.is_revealed(.HeavyHand) && p.tap().max_hits == 0
+    assert (try p.buy_upgrade(.HeavyHand)) == .Err(.StillHidden)
+    p.set_flags(Flags { taps: true })
+    assert p.reveal()? == .HeavyHand
+    p.buy_upgrade(.HeavyHand)?
+    let back = Profile.decode(std.bytes.of_str(p.encode()).view_of())?
+    assert !back.flags().taps && !back.is_revealed(.HeavyHand) && back.tap().max_hits == 0 && back.next_reveal() is .None
+    back.set_flags(Flags { taps: true })
+    assert back.rank(.HeavyHand) == 1 && back.tap().damage == p.tap().damage && back.tap().damage > 0.0
 }
 
 test "an upgrade costs its rank's price until it is at the top" {

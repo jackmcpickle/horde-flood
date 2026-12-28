@@ -84,11 +84,12 @@ priv fn App.shop(mut a: App) {
 priv const PARTS: [str; 6] = ["step", "paint", "upload", "present", "all", "new battle"]
 
 /// Exit status: 0, 2 if there is no offscreen surface, 3 if the picture couldn't be written.
-pub fn run(e: Errand) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
+pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
     let sh = ui.Window.open(e.w, e.h, "Horde Flood", .Dark, .Headless {})
     if !sh.is_open() { return 2 }
     defer sh.close()
     let a = e.app()
+    a.allow(flags)
     a.icons = icons(mut sh)
     let scene = ui.Scene.new<Msg>(e.w, e.h)
     let _ = a.field.paint(0.0)

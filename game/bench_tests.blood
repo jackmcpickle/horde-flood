@@ -16,8 +16,15 @@ fn Bench.over(move app: App, w: f32, h: f32) -> Bench {
     b
 }
 
-/// A new player.
-fn Bench.new(w: f32, h: f32) -> Bench { Bench.over(App.new(Player.new(1, SAMPLE_NOW), 1), w, h) }
+/// A new player, with taps on so that their tests keep working while the flag is off.
+fn Bench.new(w: f32, h: f32) -> Bench {
+    let a = App.new(Player.new(1, SAMPLE_NOW), 1)
+    a.allow(rules.Flags { taps: true })
+    Bench.over(move a, w, h)
+}
+
+/// A new player as the game starts today.
+fn Bench.plain(w: f32, h: f32) -> Bench { Bench.over(App.new(Player.new(1, SAMPLE_NOW), 1), w, h) }
 
 /// The sample player on a tab, in a window so tall that every row shows.
 fn Bench.tall(tab: Tab) -> Bench {

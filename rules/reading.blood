@@ -125,7 +125,7 @@ priv fn impossible(p: Profile) -> Option<str> {
     if !sound_zones(p.cleared) { return .Some("cleared") }
     if p.zone == 0 || p.zone > p.zones_open() { return .Some("zone") }
     if p.revealed < OPEN_UPGRADES || p.revealed.to_u64() > UPGRADES.len() { return .Some("revealed") }
-    for u in UPGRADES { if p.rank(u) > (if p.is_revealed(u) { u.max() } else { 0 }) { return .Some("ranks") } }
+    for u in UPGRADES { if p.rank(u) > (if u.ix() < p.revealed.to_u64() { u.max() } else { 0 }) { return .Some("ranks") } }
     if !sound_army(p) { return .Some("army") }
     if !sound_offer(p) { return .Some("offer") }
     for path in p.paths { if path is .Open(n) { if n > STEPS { return .Some("paths") } } }

@@ -3,7 +3,9 @@ namespace rules
 
 /// The next upgrade to reveal.
 pub fn Profile.next_reveal(p: Profile) -> Option<Upgrade> {
-    if p.revealed.to_u64() < UPGRADES.len() { .Some(UPGRADES[p.revealed.to_u64()]) } else { .None }
+    if p.revealed.to_u64() >= UPGRADES.len() { return .None }
+    let u = UPGRADES[p.revealed.to_u64()]
+    if p.offers(u) { .Some(u) } else { .None }
 }
 
 pub fn Profile.reveal(mut p: Profile) -> Upgrade fails { Refusal } {

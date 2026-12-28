@@ -76,11 +76,12 @@ pub fn keep(mut a: App, dir: str) needs { std.sys.Fs, std.sys.Clock } {
 }
 
 /// Opens the window and plays until it closes. Exit status: 0, or 2 if there is no window.
-pub fn play(dir: Option<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+pub fn play(dir: Option<str>, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     let sh = ui.Window.open(WINDOW_W, WINDOW_H, "Horde Flood", .Dark, .Standard { min_w_pt: WINDOW_MIN_W, min_h_pt: WINDOW_MIN_H })
     if !sh.is_open() { return 2 }
     defer sh.close()
     let a = wake(dir)
+    a.allow(flags)
     // If the save couldn't be read, saving over it could destroy it.
     let home: Option<str> = if a.save_trouble.is_empty() { dir.clone() } else { .None }
     live(mut sh, mut a, home)

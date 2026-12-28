@@ -61,9 +61,10 @@ priv fn Battle.scatter(mut b: Battle, c: Cast, n: u32) {
 }
 
 /// Strikes the orcs under the finger, in world units. False, and nothing happens, when the last tap that
-/// counted was less than `Plan.tap.gap` seconds ago or the battle is over. A tap that finds no orc still
+/// counted was less than `Plan.tap.gap` seconds ago, the battle is over, or taps can hit nothing here. A tap that finds no orc still
 /// counts. Kills count at once; `Event.Tap` and `Event.Kill` are in `events` after the next step.
 pub fn Battle.tap(mut b: Battle, x: f32, y: f32) -> bool {
+    if b.plan.tap.max_hits == 0 { return false }
     if !(b.outcome is .Fighting) || b.tick < b.tap_from || !std.f32.is_finite(x) || !std.f32.is_finite(y) { return false }
     let t = b.plan.tap
     b.tap_from = b.tick + std.f32.ceil(clampf(t.gap, 0.0, 60.0) / DT - 0.001).to_u64()

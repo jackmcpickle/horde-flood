@@ -42,8 +42,11 @@ pub fn Profile.army_damage(p: Profile) -> f64 {
     sum
 }
 
-/// What a tap does now.
-pub fn Profile.tap(p: Profile) -> Tap { Tap { damage: std.f64.min(p.army_damage() * TAP_SHARE * p.value(.HeavyHand), MAX_POWER).to_f32() } }
+/// What a tap does now. Without `Flags.taps` it can hit nothing, and the battle ignores it.
+pub fn Profile.tap(p: Profile) -> Tap {
+    if !p.flags.taps { return Tap { max_hits: 0 } }
+    Tap { damage: std.f64.min(p.army_damage() * TAP_SHARE * p.value(.HeavyHand), MAX_POWER).to_f32() }
+}
 
 pub fn Profile.base_hp(p: Profile) -> f64 { BASE_HP + p.value(.FortifiedBase) }
 

@@ -24,6 +24,8 @@ priv fn refused(from: str, to: str) -> Option<SaveError> {
 test "a save reads back exactly" {
     verify.property(seed: 21, trials: 120, name: "round trip") { mut t =>
         let p = veteran(mut t)
+        // Flags belong to the session, not the save.
+        p.set_flags(Flags {})
         let read = try Profile.decode(p.encode())
         read is .Ok(q) && q == p && q.encode() == p.encode()
     }

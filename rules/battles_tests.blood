@@ -2,7 +2,9 @@
 namespace rules
 
 test "the first battle is 270 orcs against one Warrior" {
-    let plan = player().plan(9)
+    let p = player()
+    p.set_flags(Flags { taps: true })
+    let plan = p.plan(9)
     assert plan.seed == 9 && plan.level == 1 && plan.zone == 1 && plan.budget == 270 && plan.pour == 6.0 && plan.base_hp == 75.0
     assert plan.troops.len() == 1 && plan.troops[0].kind == .Warrior && plan.troops[0].rate == 0.8
     assert plan.troops[0].stats.hp == 30.0 && plan.troops[0].stats.damage == 5.0
@@ -35,8 +37,9 @@ test "a level's orcs carry the gold of the level, times zone and Cash Multiplier
 test "every crown upgrade reaches the battle" {
     let p = player()
     p.army.push(Row { kind: .Archer, level: 25 })
+    p.set_flags(Flags { taps: true })
     let before = p.plan(0)
-    p.ranks = [0, 0, 20, 20, 0, 0, 8, 20, 0, 20, 10, 20]
+    p.ranks = [0, 0, 20, 0, 0, 8, 20, 0, 20, 10, 20, 20]
     let after = p.plan(0)
     for i in 0..2u64 {
         let (a, b) = (before.troops[i], after.troops[i])
@@ -78,6 +81,7 @@ test "finished paths end on their last steps" {
 test "Army Damage is one soldier of each unit" {
     let p = player()
     p.army.push(Row { kind: .Sapper })
+    p.set_flags(Flags { taps: true })
     assert near(p.army_damage(), 5.0 + 27.0 * 3.3, 1.0e-6)
     assert near(p.tap().damage.to_f64(), p.army_damage() * 0.4, 1.0e-6)
 }

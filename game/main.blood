@@ -4,10 +4,12 @@ namespace game
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     let asked = errand()
     let dir = save_dir()
+    // HORDE_TAPS=1 brings back tap damage, to work on it.
+    let flags = rules.Flags { taps: std.sys.Env.var("HORDE_TAPS") == .Some("1") }
     provide { ui.WindowHost } {
         match asked {
-            .Some(e) => run(e)
-            .None => play(dir)
+            .Some(e) => run(e, flags)
+            .None => play(dir, flags)
         }
     }
 }

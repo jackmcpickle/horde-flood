@@ -28,6 +28,7 @@ pub enum Mastery {
 
 @derive(Eq)
 pub struct Profile {
+    priv flags: Flags = Flags {}
     priv cash: f64 = 0.0
     /// All the cash earned in this run, which decides the crowns.
     priv run_gold: f64 = 0.0
@@ -103,7 +104,12 @@ pub fn Profile.offer(p: Profile) -> Offer { p.offer }
 /// Unit slots, taken or not.
 pub fn Profile.unit_slots(p: Profile) -> u64 { FIRST_SLOTS + p.value(.UnitSlots).to_u64() }
 pub fn Profile.rank(p: Profile, u: Upgrade) -> u32 { p.ranks[u.ix()] }
-pub fn Profile.is_revealed(p: Profile, u: Upgrade) -> bool { u.ix() < p.revealed.to_u64() }
+pub fn Profile.is_revealed(p: Profile, u: Upgrade) -> bool { p.offers(u) && u.ix() < p.revealed.to_u64() }
+/// Whether this build of the game has the upgrade at all.
+fn Profile.offers(p: Profile, u: Upgrade) -> bool { p.flags.taps || u != .HeavyHand }
+/// Turns unfinished features on or off, for this session only.
+pub fn Profile.set_flags(mut p: Profile, flags: Flags) { p.flags = flags }
+pub fn Profile.flags(p: Profile) -> Flags { p.flags }
 /// What an upgrade does now.
 pub fn Profile.value(p: Profile, u: Upgrade) -> f64 { u.value(p.ranks[u.ix()]) }
 pub fn Profile.path(p: Profile, s: Soldier) -> Path { p.paths[s.ix()] }

@@ -54,7 +54,7 @@ priv fn stage(a: App, mut v: ui.View<Msg>, w: f32, field_w: f32) {
                     bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
                     color: .Some(ui.Color.clear())
                 })
-                v.button_box("strike", STRIKE, .Fill, .Fill, bare, .Struck)
+                v.button_box("strike", if a.player.profile.flags().taps { STRIKE } else { FIELD }, .Fill, .Fill, bare, .Struck)
                 // Presses come through on_drag, not on_input: on iOS only on_drag stops a moving finger
                 // from turning into a scroll.
                 v.on_drag { e =>

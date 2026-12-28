@@ -1,0 +1,9 @@
+/// Work that is built but not finished. A flag that is off hides its feature from the player whole;
+/// the code stays, and its tests turn the flag on. The save doesn't hold flags, only what was bought.
+namespace rules
+
+@derive(Copy, Eq, Show)
+pub struct Flags {
+    /// Taps that strike orcs, and the Heavy Hand upgrade. Waiting for balance and feel.
+    pub taps: bool = false
+}

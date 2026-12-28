@@ -93,8 +93,15 @@ pub fn App.new(move player: Player, seed: u64) -> App {
 
 /// Shows the hints of the first minute.
 pub fn App.teach(mut a: App) {
-    a.lesson = .Tap
+    a.lesson = if a.player.profile.flags().taps { .Tap } else { .Zoom }
     a.lesson_left = LESSON_SECONDS
+}
+
+/// Turns unfinished features on or off. The battle under way hears of it too.
+pub fn App.allow(mut a: App, flags: rules.Flags) {
+    a.player.profile.set_flags(flags)
+    a.reinforce()
+    if !(a.lesson is .Done) { a.teach() }
 }
 
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
