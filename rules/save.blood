@@ -1,0 +1,137 @@
+/// The save file: a line of text for each thing worth keeping, and a checksum at the end.
+///
+///     horde-flood 1
+///     cash 40f86a0000000000
+///     army Warrior:12 Archer:3
+///     sum 0123456789abcdef
+///
+/// A key that is missing keeps its value from a new profile, so a later version can add keys and still
+/// read old files. It raises `SAVE_VERSION` when older games could no longer make sense of the file.
+/// Money and seconds are the bits of an f64, so a round trip is exact.
+namespace rules
+
+pub const SAVE_VERSION: u64 = 1
+priv const MAGIC: str = "horde-flood "
+priv const SUM: str = "sum "
+/// Sixteen hex digits and a newline after `SUM`.
+priv const TRAILER: u64 = 21
+
+@derive(Eq, Show)
+pub enum SaveError {
+    NotASave
+    /// The checksum is missing or doesn't match: cut short or changed.
+    Damaged
+    /// Written by a later version of the game.
+    Newer { version: u64 }
+    /// Undamaged, yet this line says something that cannot be.
+    Invalid { key: str }
+}
+
+pub fn SaveError.text(e: SaveError) -> str {
+    match e {
+        .NotASave => "This is not a Horde Flood save", .Damaged => "The save is damaged"
+        .Newer { version } => "The save comes from a newer version of the game (format $version)"
+        .Invalid { key } => "The save makes no sense at \"$key\""
+    }
+}
+
+priv fn hex(n: u64) -> str {
+    let s = std.text.with_capacity(16)
+    for i in 0..16u32 {
+        let digit = (n >> (60 - 4 * i)) & 15
+        s.push_byte((if digit < 10 { 48 + digit } else { 87 + digit }).to_u8())
+    }
+    s
+}
+
+priv fn checksum(body: [u8]) -> u64 {
+    let h = std.hash.Xxh64.new(0)
+    h.update(body)
+    h.finish()
+}
+
+priv fn put(mut out: str, key: str, value: str) {
+    out.push(key)
+    out.push(" ")
+    out.push(value)
+    out.push("\n")
+}
+
+pub fn Profile.encode(p: Profile) -> str {
+    let out = std.text.with_capacity(2048)
+    out.push(MAGIC)
+    std.text.push_u64(mut out, SAVE_VERSION)
+    out.push("\n")
+    put(mut out, "cash", hex(p.cash.to_bits()))
+    put(mut out, "run_gold", hex(p.run_gold.to_bits()))
+    put(mut out, "rate", hex(p.rate.to_bits()))
+    put(mut out, "fresh_gold", hex(p.fresh_gold.to_bits()))
+    put(mut out, "away", hex(p.away.to_bits()))
+    put(mut out, "crowns", "${p.crowns}")
+    put(mut out, "gems", "${p.gems}")
+    put(mut out, "level", "${p.level}")
+    put(mut out, "peak", "${p.peak}")
+    put(mut out, "zone", "${p.zone}")
+    put(mut out, "cleared", std.text.join(["$n" for n in p.cleared], " "))
+    put(mut out, "army", std.text.join(["${r.kind.name()}:${r.level}" for r in p.army], " "))
+    put(mut out, "offer", match p.offer {
+        .Full => "full", .One(a) => "one ${a.name()}"
+        .Two { a, b, reroll } => "${if reroll { "fresh" } else { "rerolled" }} ${a.name()} ${b.name()}"
+    })
+    put(mut out, "revealed", "${p.revealed}")
+    put(mut out, "ranks", std.text.join(["$n" for n in p.ranks], " "))
+    put(mut out, "paths", std.text.join([path_word(x) for x in p.paths], " "))
+    put(mut out, "skills", std.text.join([mastery_word(x) for x in p.skills], " "))
+    put(mut out, "summons", "${p.summons}")
+    put(mut out, "slots", std.text.join([slot_word(x) for x in p.slots], " "))
+    put(mut out, "quests", std.text.join([quest_word(x) for x in p.quests], " "))
+    put(mut out, "day", "${p.day}")
+    put(mut out, "chests", "${p.chests}")
+    put(mut out, "chest_wait", hex(p.chest_wait.to_bits()))
+    put(mut out, "boost", hex(p.boost.to_bits()))
+    put(mut out, "seen", "${p.seen}")
+    put(mut out, "luck", "${p.luck}")
+    let sum = checksum(out)
+    put(mut out, "sum", hex(sum))
+    out
+}
+
+priv fn path_word(x: Path) -> str { match x { .Closed => "-", .Open(n) => "$n" } }
+priv fn mastery_word(x: Mastery) -> str { match x { .Unknown => "-", .Known { level, copies } => "$level:$copies" } }
+priv fn slot_word(x: Option<Skill>) -> str { match x { .None => "-", .Some(s) => "${s.ix()}" } }
+/// Goals and equipped skills are saved by their place in the tables, so tables may only grow at the end.
+priv fn quest_word(x: Quest) -> str {
+    let goal = goal_ix(x.goal)
+    match x.progress { .Claimed => "$goal:claimed", .Running(n) => "$goal:${hex(n.to_bits())}" }
+}
+
+priv fn goal_ix(g: Goal) -> u64 {
+    for i in 0..GOALS.len() { if GOALS[i] == g { return i } }
+    0
+}
+
+/// Reads a save back, from any bytes at all. Every failure is a `SaveError`; nothing traps.
+pub fn Profile.decode(bytes: [u8]) -> Profile fails { SaveError } {
+    let magic: [u8] = MAGIC
+    if bytes.len() < magic.len() || bytes[0..magic.len()] != magic { fail .NotASave }
+    if bytes.len() < magic.len() + TRAILER { fail .Damaged }
+    let end = bytes.len() - TRAILER
+    let body = bytes[0..end]
+    // Compared as text, so that not even the trailer has two spellings.
+    let trailer = "$SUM${hex(checksum(body))}\n"
+    let expected: [u8] = trailer
+    if bytes[end..bytes.len()] != expected { fail .Damaged }
+    let text = std.text.from_utf8_slice(body) catch { _ => fail SaveError.Damaged }
+    let lines = text.lines()
+    let version = std.num.parse_u64(lines[0][magic.len()..lines[0].len()]) catch { _ => fail SaveError.Damaged }
+    if version > SAVE_VERSION { fail .Newer { version } }
+    let p = Profile.new(0, 0)
+    for i in 1..lines.len() {
+        let line: view str = lines[i]
+        let gap = line.find(" ") catch { _ => fail SaveError.Invalid { key: line.to_owned() } }
+        let key = line[0..gap]
+        read_line(mut p, key, line[gap + 1..line.len()]) catch { _ => fail SaveError.Invalid { key: key.clone() } }
+    }
+    if impossible(p) is .Some(key) { fail .Invalid { key } }
+    p
+}
