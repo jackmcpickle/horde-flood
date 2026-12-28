@@ -1,0 +1,310 @@
+/// Every fast routine against a short, slow twin that is plainly right, over crowds drawn from a tape.
+namespace sim
+
+/// One body of a drawn crowd.
+@derive(Copy, Show)
+priv struct Pin { foe: bool, kind: u64, x: f32, y: f32 }
+
+@derive(Show)
+priv struct Layout { map: u32, pins: Vec<Pin>, x: f32, y: f32, salt: u64 }
+
+/// Numbers that may differ in the last digits, since a sum depends on its order.
+@derive(Show)
+priv struct Close { v: Vec<f32> }
+impl std.Eq for Close {
+    fn eq(a: Close, b: Close) -> bool {
+        if a.v.len() != b.v.len() { return false }
+        for i in 0..a.v.len() { if std.f32.abs(a.v[i] - b.v[i]) > 0.0005 { return false } }
+        true
+    }
+}
+
+/// Up to 90 bodies, most of them in a few rows of one map so that they crowd.
+priv fn draw_layout(mut t: std.Tape) -> Layout {
+    let map = t.pick(rules.MAPS.to_u64()).to_u32()
+    let g = Ground.new(rules.map_rows(map))
+    let top = 1 + t.pick(30)
+    let rows = 2 + t.pick(8)
+    let open: Vec<u64> = []
+    for c in top * COLS..(top + rows) * COLS { if g.cells[c] == OPEN { open.push(c) } }
+    let pins = t.vec<Pin>(90) { mut t =>
+        let p = centre(open[t.pick(open.len())])
+        Pin { foe: t.bool(), kind: t.pick(4), x: p.x + t.pick(49).to_f32() * 0.01 - 0.24, y: p.y + t.pick(49).to_f32() * 0.01 - 0.24 }
+    }
+    let p = centre(open[t.pick(open.len())])
+    Layout { map, pins: move pins, x: p.x, y: p.y, salt: t.pick(1000) }
+}
+
+/// A battle with that crowd in it, sorted and looked over, but not yet moved.
+priv fn set(l: Layout) -> Battle {
+    let b = still(l.map)
+    for p in l.pins { let _ = if p.foe { put_foe(mut b, p.kind, p.x, p.y) } else { put_man(mut b, p.kind, p.x, p.y) } }
+    b.grid.sort(b.bodies)
+    b.grid.look(b.down.ways, false)
+    b.grid.look(b.down.ways, true)
+    move b
+}
+
+priv fn cell_of(b: Battle, i: u64) -> u64 { cell_at(b.bodies.x[i], b.bodies.y[i]) }
+priv fn touching(a: u64, c: u64) -> bool {
+    let dx = (a % COLS).to_i64() - (c % COLS).to_i64()
+    let dy = (a / COLS).to_i64() - (c / COLS).to_i64()
+    dx * dx <= 1 && dy * dy <= 1
+}
+
+// The crush.
+
+/// Copies everybody in as they stand.
+priv fn load_all(mut c: Crowd, b: Bodies, g: Grid) {
+    for k in 0..b.n {
+        let i = g.order[k].to_u64()
+        c.x[k] = b.x[i]
+        c.y[k] = b.y[i]
+        c.r[k] = b.r[i]
+        c.m[k] = b.m[i]
+    }
+}
+
+priv fn pushes(l: Layout) -> Close {
+    let b = set(l)
+    load_all(mut b.crowd, b.bodies, b.grid)
+    b.crowd.press(b.grid)
+    let v: Vec<f32> = Vec.filled<f32>(b.bodies.n * 2, 0.0)
+    for k in 0..b.bodies.n {
+        let i = b.grid.order[k].to_u64()
+        v[i * 2] = b.crowd.ax[k]
+        v[i * 2 + 1] = b.crowd.ay[k]
+    }
+    Close { v: move v }
+}
+
+/// Every body against every other.
+priv fn pushes_twin(l: Layout) -> Close {
+    let b = set(l)
+    let v: Vec<f32> = Vec.filled<f32>(b.bodies.n * 2, 0.0)
+    for i in 0..b.bodies.n {
+        for j in 0..b.bodies.n {
+            let dx = b.bodies.x[i] - b.bodies.x[j]
+            let dy = b.bodies.y[i] - b.bodies.y[j]
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            let overlap = b.bodies.r[i] + b.bodies.r[j] - d
+            if i == j || overlap <= 0.0 || d < 0.001 || !touching(cell_of(b, i), cell_of(b, j)) { continue }
+            let share = b.bodies.m[j] / (b.bodies.m[i] + b.bodies.m[j])
+            v[i * 2] += dx / d * overlap * share
+            v[i * 2 + 1] += dy / d * overlap * share
+        }
+    }
+    Close { v: move v }
+}
+
+/// Two bodies on one spot have no direction to part in; that case has its own test.
+priv fn draw_apart(mut t: std.Tape) -> Layout {
+    let l = draw_layout(mut t)
+    for i in 0..l.pins.len() { for j in 0..i { if near2(Spot { x: l.pins[i].x, y: l.pins[i].y }, Spot { x: l.pins[j].x, y: l.pins[j].y }) < 0.00001 { t.reject() } } }
+    move l
+}
+
+test "the crush pushes just as if every pair of bodies were looked at" {
+    verify.compare<Layout, Close>(.{ name: "press", seed: 1, trials: 60 }, { mut t: std.Tape => draw_apart(mut t) }, { l: Layout => pushes(l) }, { l: Layout => pushes_twin(l) })
+}
+
+// Whom to fight.
+
+/// For each body the id of its target, 0 for none.
+priv fn targets(b: Battle) -> Vec<u32> {
+    [match b.grid.target(b.bodies, b.bodies.foe[i], b.bodies.x[i], b.bodies.y[i], sight(b, i)) { .Some(t) => b.bodies.id[t], .None => 0 } for i in 0..b.bodies.n]
+}
+priv fn sight(b: Battle, i: u64) -> f32 { b.stats[b.bodies.row[i].to_u64()].aggro }
+
+/// Walks outward ring by ring to the first cells with an enemy, takes the lowest numbered of them, and there
+/// the closest enemy round it.
+priv fn targets_twin(b: Battle) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..b.bodies.n {
+        let seen: Vec<bool> = Vec.filled<bool>(CELLS, false)
+        let ring: Vec<u64> = [cell_of(b, i)]
+        let steps: u64 = 0
+        let to: u64 = CELLS
+        while !ring.is_empty() && to == CELLS && steps <= 12 {
+            let next: Vec<u64> = []
+            for c in ring { seen[c] = true }
+            for c in ring {
+                for j in 0..b.bodies.n { if b.bodies.foe[j] != b.bodies.foe[i] && cell_of(b, j) == c { to = std.num.min(to, c) } }
+                for d in 0..8u64 {
+                    let w = b.down.ways[c * 8 + d].to_u64()
+                    if w < CELLS && !seen[w] && !next.contains(w) { next.push(w) }
+                }
+            }
+            if to == CELLS { steps += 1 }
+            ring = move next
+        }
+        let best: f32 = sight(b, i) + 0.3
+        let found: u32 = 0
+        if to < CELLS && steps.to_f32() * 0.5 <= sight(b, i) + 0.75 {
+            // In the order of the grid, so that ties fall alike.
+            for k in 0..b.bodies.n {
+                let j = b.grid.order[k].to_u64()
+                if b.bodies.foe[j] == b.bodies.foe[i] || !touching(cell_of(b, j), to) { continue }
+                let d = std.f32.sqrt(near2(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[j], y: b.bodies.y[j] }))
+                if d < best {
+                    best = d
+                    found = b.bodies.id[j]
+                }
+            }
+        }
+        out.push(found)
+    }
+    move out
+}
+
+test "everybody goes for the enemy that a slow search finds" {
+    verify.compare<Layout, Vec<u32>>(.{ name: "target", seed: 2, trials: 30 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => targets(set(l)) }, { l: Layout => targets_twin(set(l)) })
+}
+
+// The thickest pack.
+
+priv fn pack_cell(l: Layout, skip_r: f32) -> u64 {
+    let b = set(l)
+    let at = Spot { x: l.x, y: l.y }
+    match b.grid.thickest(true, at, 3.4, Spot { x: l.x, y: l.y + 1.0 }, skip_r) { .Some(c) => c, .None => CELLS }
+}
+
+priv fn pack_cell_twin(l: Layout) -> u64 {
+    let best: f32 = 0.0
+    let found: u64 = CELLS
+    for c in 0..CELLS {
+        let p = centre(c)
+        if near2(p, Spot { x: l.x, y: l.y }) > 3.4 * 3.4 { continue }
+        let near: f32 = 0.0
+        let here: u64 = 0
+        for q in l.pins {
+            if !q.foe { continue }
+            if cell_at(q.x, q.y) == c { here += 1 }
+            if touching(cell_at(q.x, q.y), c) { near += 1.0 }
+        }
+        if near2(p, Spot { x: l.x, y: l.y + 1.0 }) < 1.0 { near *= 0.25 }
+        if here > 0 && near > best {
+            best = near
+            found = c
+        }
+    }
+    found
+}
+
+test "a lob falls where the most orcs stand" {
+    verify.compare<Layout, u64>(.{ name: "thickest", seed: 3, trials: 60 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => pack_cell(l, 1.0) }, { l: Layout => pack_cell_twin(l) })
+}
+
+// Taps.
+
+/// The ids of the orcs that a tap hurts, lowest first.
+priv fn tapped(l: Layout) -> Vec<u32> {
+    let b = set(l)
+    b.plan.tap = rules.Tap { damage: 1.0, force: 0.0, radius: 0.6 }
+    assert b.tap(l.x, l.y)
+    [b.bodies.id[i] for i in 0..b.bodies.n if b.bodies.hp[i] < b.stats[b.bodies.row[i].to_u64()].hp]
+}
+
+priv fn tapped_twin(l: Layout) -> Vec<u32> {
+    let near: Vec<(f32, u32)> = []
+    for i in 0..l.pins.len() {
+        let p = l.pins[i]
+        let d2 = near2(Spot { x: p.x, y: p.y }, Spot { x: l.x, y: l.y })
+        let reach: f32 = 0.6 + if p.kind == 3 { 0.29f32 } else if p.kind == 2 { 0.19 } else { 0.14 }
+        if p.foe && d2 <= reach * reach { near.push((d2, i.to_u32() + 1)) }
+    }
+    near.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { .Less } else { .Greater } }
+    near.truncate(6)
+    let ids = [n.1 for n in near]
+    ids.sort()
+    move ids
+}
+
+test "a tap strikes the six nearest orcs under the finger" {
+    verify.compare<Layout, Vec<u32>>(.{ name: "tap", seed: 4, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => tapped(l) }, { l: Layout => tapped_twin(l) })
+}
+
+// Shots.
+
+priv fn shot_of(l: Layout) -> Shot {
+    let turn = l.salt.to_f32() * 0.00628
+    Shot { kind: .Ninja, at: Spot { x: l.x, y: l.y }, vel: Spot { x: std.f32.cos(turn) * 11.0, y: std.f32.sin(turn) * 11.0 }, life: 1.0, pierce: 3, hit: Hit { from: Spot { x: l.x, y: l.y }, damage: 1.0 } }
+}
+
+priv fn shot_down(l: Layout) -> Vec<u32> {
+    let b = set(l)
+    b.shots.push(shot_of(l))
+    b.fly()
+    [b.bodies.id[i] for i in 0..b.bodies.n if b.bodies.hp[i] < b.stats[b.bodies.row[i].to_u64()].hp]
+}
+
+/// Lines up everybody whom the shot's path crosses, and takes the first three.
+priv fn shot_down_twin(l: Layout) -> Vec<u32> {
+    let s = shot_of(l)
+    let line: Vec<(f32, u32)> = []
+    for i in 0..l.pins.len() {
+        let p = l.pins[i]
+        let along = ((p.x - l.x) * s.vel.x + (p.y - l.y) * s.vel.y) / 11.0
+        let off = ((p.x - l.x) * s.vel.y - (p.y - l.y) * s.vel.x) / 11.0
+        let r: f32 = if p.kind == 3 { 0.29 } else if p.kind == 2 { 0.19 } else { 0.14 }
+        if p.foe && along >= 0.0 && along < 11.0 * DT && std.f32.abs(off) <= r + 0.04 { line.push((along, i.to_u32() + 1)) }
+    }
+    line.sort_by { a, b => if a.0 < b.0 { .Less } else { .Greater } }
+    line.truncate(3)
+    let ids = [n.1 for n in line]
+    ids.sort()
+    move ids
+}
+
+test "a shot goes through the first three orcs in its path" {
+    verify.compare<Layout, Vec<u32>>(.{ name: "shot", seed: 5, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => shot_down(l) }, { l: Layout => shot_down_twin(l) })
+}
+
+// Walls.
+
+priv fn steps_to(l: Layout) -> Close {
+    let b = set(l)
+    let v: Vec<f32> = []
+    let r = Rng.new(l.salt)
+    for i in 0..b.bodies.n {
+        let to = b.ground.settle(b.bodies.foe[i], Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[i] + r.span(-0.2, 0.2), y: b.bodies.y[i] + r.span(-0.2, 0.2) }, b.bodies.r[i])
+        v.push(to.x)
+        v.push(to.y)
+    }
+    Close { v: move v }
+}
+
+/// Goes one way, then the other, then backs out of every wall on the map; stays put if that fails.
+priv fn steps_to_twin(l: Layout) -> Close {
+    let b = set(l)
+    let v: Vec<f32> = []
+    let rnd = Rng.new(l.salt)
+    for i in 0..b.bodies.n {
+        let r = b.bodies.r[i]
+        let foe = b.bodies.foe[i]
+        let x = b.bodies.x[i] + rnd.span(-0.2, 0.2)
+        let y = b.bodies.y[i] + rnd.span(-0.2, 0.2)
+        if b.ground.shut(cell_at(x, b.bodies.y[i]), foe) { x = b.bodies.x[i] }
+        if b.ground.shut(cell_at(x, y), foe) { y = b.bodies.y[i] }
+        for _ in 0..2u64 {
+            for c in 0..CELLS {
+                if !b.ground.shut(c, foe) { continue }
+                let p = centre(c)
+                let dx = x - clampf(x, p.x - 0.25, p.x + 0.25)
+                let dy = y - clampf(y, p.y - 0.25, p.y + 0.25)
+                let d = std.f32.sqrt(dx * dx + dy * dy)
+                if d >= r || d < 0.0003 { continue }
+                x += dx / d * (r - d)
+                y += dy / d * (r - d)
+            }
+        }
+        let stuck = b.ground.shut(cell_at(x, y), foe)
+        v.push(if stuck { b.bodies.x[i] } else { x })
+        v.push(if stuck { b.bodies.y[i] } else { y })
+    }
+    Close { v: move v }
+}
+
+test "walls stop a body the same whether or not the short cut is taken" {
+    verify.compare<Layout, Close>(.{ name: "settle", seed: 6, trials: 12 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => steps_to(l) }, { l: Layout => steps_to_twin(l) })
+}

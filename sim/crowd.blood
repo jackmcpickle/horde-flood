@@ -86,7 +86,7 @@ fn Crowd.jostle(mut c: Crowd, mut b: Bodies, g: Grid, ground: Ground) {
 }
 
 /// Fills `ax` and `ay` with how far each body's neighbours push it.
-priv fn Crowd.press(mut c: Crowd, g: Grid) {
+fn Crowd.press(mut c: Crowd, g: Grid) {
     for side in 0..2u64 {
         for y in 0..ROWS {
             for x in 0..COLS {
