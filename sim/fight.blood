@@ -12,6 +12,8 @@ pub struct Hit {
     /// Seconds on fire, and the health it costs a second.
     fire: f32 = 0.0
     heat: f32 = 0.0
+    /// A blast of this shoves a living orc by the harm it does, and never on towards the base.
+    by_harm: bool = false
 }
 
 /// No shove is faster than this, in world units a second.
@@ -162,7 +164,7 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
     let foe = b.bodies.foe[i]
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     let it = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
-    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { 2.0 } else { 0.0 }, heat: damage }
+    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { 2.0 } else { 0.0 }, heat: damage, by_harm: b.hero_of(i) is .None }
     match s.attack {
         .Melee => {
             // A cleave strikes the others anyway.
@@ -224,8 +226,34 @@ fn Battle.sweep(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit, most
 
 /// A sweep that everyone sees and hears.
 fn Battle.burst(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit) {
-    let _ = b.sweep(at, radius, foes, Hit { from: at, ..hit }, 100000, MAX_BODIES)
+    b.blast(at, radius, foes, hit, 100000)
+}
+
+/// A blast's shove reaches this many times as far as its harm.
+const GUST: f32 = 1.6
+
+/// Harms up to `most` of a side, then shoves whoever lives, further out as well.
+fn Battle.blast(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit, most: u32) {
+    let _ = b.sweep(at, radius, foes, Hit { from: at, force: 0.0, ..hit }, most, MAX_BODIES)
+    if hit.force > 0.0 { b.fling(at, radius * GUST, foes, hit) }
     b.show(.Blast { x: at.x, y: at.y, radius })
+}
+
+priv fn Battle.fling(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit) {
+    if !(b.outcome is .Fighting) { return }
+    let far = radius + 0.35
+    for j in axis_y(fmax(at.y - far, 0.0))..axis_y(at.y + far) + 1 {
+        let run = b.grid.run(foes, j * COLS + axis_x(fmax(at.x - far, 0.0)), j * COLS + axis_x(at.x + far) + 1)
+        for k in run.0..run.1 {
+            let t = b.grid.order[k].to_u64()
+            if b.bodies.hp[t] <= 0.0 || b.bodies.ghost[t] > 0.0 || b.hero_of(t) is .Some(_) { continue }
+            let reach = radius + b.bodies.r[t]
+            if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
+            let tame = foes && hit.by_harm
+            let share = if tame { fmin(hit.damage / b.stats[b.bodies.row[t].to_u64()].hp, 1.0) } else { 1.0 }
+            b.shove(t, at, hit.force * share, tame)
+        }
+    }
 }
 
 /// What a blow has left after a kill goes on to somebody at most this far from touching the dead.
@@ -280,7 +308,7 @@ priv fn Battle.toll(b: Battle, i: u64) -> f32 {
 fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
     if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 || !(b.outcome is .Fighting) { return }
     b.bodies.hp[i] -= h.damage * b.toll(i)
-    if h.force > 0.0 && !(b.hero_of(i) is .Some(_)) { b.shove(i, h.from, h.force) }
+    if h.force > 0.0 && !(b.hero_of(i) is .Some(_)) { b.shove(i, h.from, h.force, false) }
     b.bodies.stun[i] = fmax(b.bodies.stun[i], h.stun)
     b.bodies.cold[i] = fmax(b.bodies.cold[i], h.cold)
     if h.fire > 0.0 {
@@ -290,8 +318,8 @@ fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
     if b.bodies.hp[i] <= 0.0 { b.fall(i) }
 }
 
-/// Throws a body away from a point; the heavier, the less.
-priv fn Battle.shove(mut b: Battle, i: u64, from: Spot, force: f32) {
+/// Throws a body away from a point; the heavier, the less. With `tame` never towards the base, only aside.
+priv fn Battle.shove(mut b: Battle, i: u64, from: Spot, force: f32, tame: bool) {
     let dx = b.bodies.x[i] - from.x
     let dy = b.bodies.y[i] - from.y
     let d = std.f32.sqrt(dx * dx + dy * dy)
@@ -299,6 +327,13 @@ priv fn Battle.shove(mut b: Battle, i: u64, from: Spot, force: f32) {
     // Struck from its very middle, an orc goes back where it came from.
     let ux: f32 = if d > 0.001 { dx / d } else { 0.0 }
     let uy: f32 = if d > 0.001 { dy / d } else if b.bodies.foe[i] { -1.0 } else { 1.0 }
+    if tame {
+        let road = b.down.dir(b.ground, b.bodies.x[i], b.bodies.y[i])
+        let way = towards(Spot { x: 0.0, y: 0.0 }, road)
+        let on = fmax(ux * way.x + uy * way.y, 0.0)
+        ux -= way.x * on
+        uy -= way.y * on
+    }
     let kx = b.bodies.kx[i] + ux * k
     let ky = b.bodies.ky[i] + uy * k
     let speed = std.f32.sqrt(kx * kx + ky * ky)

@@ -192,6 +192,8 @@ test "the rift drags orcs in and swallows them, and leaves those out of its pull
 test "the stone fist slams the pack nearby and throws it apart" {
     let b = fort(.StoneFist)
     let pack = block(mut b, 7.5, 9.9, 4, 3)
+    // As small as orcs are next to a fist, which shoves by harm.
+    b.stats[0].hp = 10.0
     until_fired(mut b)
     run(mut b, 29)
     assert struck_of(b, pack) == 0

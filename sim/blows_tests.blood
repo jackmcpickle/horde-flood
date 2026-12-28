@@ -250,8 +250,84 @@ test "a lob falls where a slow search finds the largest share of orcs" {
     verify.compare<Layout, u64>(.{ name: "lob", seed: 23, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, true) }, { l: Layout => lob_at_twin(l) })
 }
 
+// Shoves.
+
+/// How far a grenade at `at` moves a lone orc with `hp` that stands at (7, 9), back along its road.
+priv fn thrown(hp: f32, at: Spot, by_harm: bool) -> f32 {
+    let b = dummies(hp)
+    let _ = put_foe(mut b, 0, 7.0, 9.0)
+    b.grid.sort(b.bodies)
+    b.burst(at, 0.6, true, Hit { from: at, damage: 7.0, force: 4.5, by_harm })
+    run(mut b, 25)
+    let way = b.down.dir(b.ground, 7.0, 9.0)
+    (7.0 - b.bodies.x[0]) * way.x + (9.0 - b.bodies.y[0]) * way.y
+}
+
+test "a blast shoves an orc by the share of its health that it is worth, a skill in full" {
+    let below = Spot { x: 7.0, y: 9.4 }
+    let weak = thrown(14.0, below, true)
+    let tough = thrown(140.0, below, true)
+    assert weak > 0.3 && tough > 0.0 && tough < weak * 0.2
+    assert thrown(140.0, below, false) > weak * 1.5
+}
+
+test "a blast shoves orcs that it is too far off to harm, up to 1.6 times its radius" {
+    let b = dummies(8.0)
+    let near = put_foe(mut b, 0, 7.0, 8.95)
+    let out = put_foe(mut b, 0, 8.3, 10.0)
+    b.grid.sort(b.bodies)
+    let at = Spot { x: 7.0, y: 10.0 }
+    b.burst(at, 0.6, true, Hit { from: at, damage: 7.0, force: 4.5, by_harm: true })
+    assert lost(b, near, 8.0) == 0.0 && b.bodies.ky[0] < -1.0
+    assert who(b, out) is .Some(i) && b.bodies.kx[i] == 0.0
+}
+
+test "a grenade behind an orc doesn't throw it on towards the base" {
+    let above = Spot { x: 7.0, y: 8.6 }
+    assert thrown(8.0, above, true) > -0.05
+    // A skill does.
+    assert thrown(8.0, above, false) < -0.3
+}
+
+/// The ids of those whom a blast in a drawn crowd has set moving.
+priv fn flung(l: Layout, gust: f32) -> Vec<u32> {
+    let b = set(l)
+    let at = Spot { x: l.x, y: l.y + 0.01 }
+    b.burst(at, 0.5 * gust / GUST, true, Hit { from: at, force: 1.0 })
+    [b.bodies.id[i] for i in 0..b.bodies.n if b.bodies.kx[i] != 0.0 || b.bodies.ky[i] != 0.0]
+}
+
+priv fn flung_twin(l: Layout) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..l.pins.len() {
+        let p = l.pins[i]
+        let r: f32 = if p.kind == 3 { 0.29 } else if p.kind == 2 { 0.19 } else { 0.14 }
+        if p.foe && between(Spot { x: p.x, y: p.y }, Spot { x: l.x, y: l.y + 0.01 }) <= 0.8 + r { out.push(i.to_u32() + 1) }
+    }
+    out
+}
+
+/// Whether no orc is shoved down its road by a blast that goes by harm.
+priv fn none_on(l: Layout, by_harm: bool) -> bool {
+    let b = set(l)
+    let at = Spot { x: l.x, y: l.y }
+    b.burst(at, 1.0, true, Hit { from: at, damage: 5.0, force: 3.0, by_harm })
+    for i in 0..b.bodies.n {
+        let way = b.down.dir(b.ground, b.bodies.x[i], b.bodies.y[i])
+        if b.bodies.kx[i] * way.x + b.bodies.ky[i] * way.y > 0.001 { return false }
+    }
+    true
+}
+
+test "a blast shoves whom a slow search finds, and no orc on towards the base" {
+    verify.compare<Layout, Vec<u32>>(.{ name: "gust", seed: 24, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => flung(l, GUST) }, { l: Layout => flung_twin(l) })
+    verify.property(.{ name: "tame", seed: 25, trials: 60 }) { mut t => none_on(draw_layout(mut t), true) }
+}
+
 test "a planted bug in a blow is noticed" {
     verify.assert_all_break([
+        verify.breaks("a shove no wider than the harm", verify.check_compare<Layout, Vec<u32>>(.{ name: "no gust", trials: 60, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => flung(l, 1.0) }, { l: Layout => flung_twin(l) }), .{})
+        verify.breaks("orcs helped on their way", verify.check(.{ name: "helped", trials: 60, shrink_replays: 8 }) { mut t => none_on(draw_layout(mut t), false) }, .{})
         verify.breaks("lobs that all go to one pack", verify.check_compare<Layout, u64>(.{ name: "one pack", trials: 100, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, false) }, { l: Layout => lob_at_twin(l) }), .{})
         verify.breaks("orcs that keep to their road", verify.check(.{ name: "timid", trials: 40, shrink_replays: 8 }) { mut t => all_turn(draw_layout(mut t), true) }, .{})
         verify.breaks("damage to spare is lost", verify.check_compare<Layout, Close>(.{ name: "waste", trials: 40, shrink_replays: 8 }, { mut t: std.Tape => draw_struck(mut t) }, { l: Layout => wasteful(l) }, { l: Layout => cuts_twin(l) }), .{})

@@ -228,8 +228,7 @@ fn Battle.land(mut b: Battle) {
         b.drops.swap(k, last)
         b.drops.truncate(last)
         if d.foes { b.expect(d.to, false) }
-        let _ = b.sweep(d.to, d.radius, d.foes, Hit { from: d.to, ..d.hit }, d.most, MAX_BODIES)
-        b.show(.Blast { x: d.to.x, y: d.to.y, radius: d.radius })
+        b.blast(d.to, d.radius, d.foes, d.hit, d.most)
         if d.net { b.spread_net(d) }
         if d.squad && b.squads.len() < MAX_CASTS { b.squads.push(d.to) }
     }
