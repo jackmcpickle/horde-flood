@@ -13,10 +13,21 @@ pub enum Event {
     Kill { kind: rules.Foe, gold: f64, x: f32, y: f32 }
     BaseHit { damage: f32 }
     Blast { x: f32, y: f32, radius: f32 }
+    /// A tap that counted, and how many orcs it struck.
+    Tap { x: f32, y: f32, hits: u32 }
+    /// A skill begins.
+    Cast { kind: rules.Skill }
+    /// Lightning strikes down from the sky.
+    Bolt { x: f32, y: f32, radius: f32 }
+    /// A soldier dies.
+    Fallen { kind: rules.Soldier, x: f32, y: f32 }
 }
 
+/// `Spell` is anything of a skill's that can be seen, for as long as it lasts: bombs, meteors, missiles and
+/// snowballs in flight (`lift` above the ground), the plane, the log, the wind, the dragon, charged ground, and
+/// slabs that will topple. Rage, freeze and the ghost army cover the whole field, from its middle.
 @derive(Copy, Eq, Show)
-pub enum Look { Soldier(rules.Soldier), Foe(rules.Foe), Shot(rules.Soldier), Javelin }
+pub enum Look { Soldier(rules.Soldier), Foe(rules.Foe), Shot(rules.Soldier), Javelin, Spell(rules.Skill) }
 
 /// One thing to draw. World units: x right 0..15, y down 0..20 from the gates to the base.
 @derive(Copy)
@@ -31,6 +42,14 @@ pub struct Mark {
     strike: f32
     stunned: bool
     burning: bool
+    frozen: bool = false
+    ghost: bool = false
+    /// Under the rage skill.
+    raging: bool = false
+    /// Height above the ground at (x, y), in world units.
+    lift: f32 = 0.0
+    /// How far a skill's effect reaches from here; 0 for bodies and shots.
+    radius: f32 = 0.0
 }
 
 pub struct Battle {
@@ -38,27 +57,139 @@ pub struct Battle {
     pub outcome: Outcome = .Fighting
     pub base_hp: f32
     pub killed: u32 = 0
-    /// Orcs of the budget not yet dead.
+    /// Orcs of the budget not yet dead or through: those alive and those still to come.
     pub left: u32
+    /// Orcs that reached the base, and orcs that have come in so far.
+    pub leaked: u32 = 0
+    pub poured: u32 = 0
+    /// Alive now, ghosts included.
+    pub soldiers: u32 = 0
+    pub foes: u32 = 0
     /// Seconds since the start.
     pub time: f32 = 0.0
-    /// Cleared at the start of every step.
+    /// Cleared at the start of every step, which then begins with what taps and casts caused since the last one.
+    /// So every event is in here once, from the end of one step to the start of the next.
     pub events: Vec<Event> = []
+    /// Events of taps and casts between steps, waiting for the next step.
+    early: Vec<Event>
+    tick: u64 = 0
+    rng: Rng
+    ground: Ground
+    /// The way to the base, round the crowd, and the way to the gates.
+    down: Field
+    up: Field
+    /// How slow each cell is to cross, for `down`.
+    load: Vec<f32>
+    even: Vec<f32>
+    bodies: Bodies
+    grid: Grid
+    crowd: Crowd
+    /// The plan's troops, then its bands.
+    stats: Vec<rules.Stats>
+    shots: Vec<Shot>
+    drops: Vec<Drop>
+    casts: Vec<Cast>
+    casts_made: u32 = 0
+    /// Seconds left of the skills that work on everybody.
+    rage: f32 = 0.0
+    haunt: f32 = 0.0
+    /// Orcs, and soldiers of each troop, that are due but not here yet.
+    owed: f32 = 0.0
+    due: Vec<f32>
+    /// Where squads land in the next step.
+    squads: Vec<Spot>
+    /// The step from which a tap counts again.
+    tap_from: u64 = 0
+    /// What `marks` draws, far to near, and how many things there were.
+    scene: Scene
 }
+
+/// Cells of the crowd's flow field worked out in one step.
+const VISITS: u64 = 200
 
 pub fn Battle.new(move plan: rules.Plan) -> Battle {
     let base_hp = plan.base_hp
     let left = plan.budget
-    Battle { plan: move plan, base_hp, left }
+    let ground = Ground.new(rules.map_rows(plan.map))
+    let even = Vec.filled<f32>(CELLS, 1.0)
+    let up = Field.new(ground)
+    up.begin(ground.gates)
+    let _ = up.advance(even, CELLS + 1)
+    let down = Field.new(ground)
+    down.begin(ground.base)
+    let _ = down.advance(even, CELLS + 1)
+    down.begin(ground.base)
+    let stats: Vec<rules.Stats> = []
+    for t in plan.troops { stats.push(t.stats) }
+    for f in plan.bands { stats.push(f.stats) }
+    Battle {
+        rng: Rng.new(plan.seed), due: Vec.filled<f32>(plan.troops.len(), 0.0),
+        plan: move plan, base_hp, left, ground: move ground, down: move down, up: move up,
+        load: Vec.filled<f32>(CELLS, 1.0), even: move even,
+        events: Vec.with_capacity<Event>(MAX_BODIES * 2), early: Vec.with_capacity<Event>(MAX_FX * 2),
+        bodies: Bodies.new(), grid: Grid.new(), crowd: Crowd.new(), stats: move stats,
+        shots: Vec.with_capacity<Shot>(MAX_SHOTS), drops: Vec.with_capacity<Drop>(MAX_DROPS),
+        casts: Vec.with_capacity<Cast>(MAX_CASTS), squads: Vec.with_capacity<Spot>(MAX_CASTS), scene: Scene.new(),
+    }
 }
 
 pub fn Battle.step(mut b: Battle) {
     b.events.clear()
+    for e in b.early { b.events.push(e) }
+    b.early.clear()
+    b.tick += 1
     b.time += DT
+    if b.outcome is .Fighting {
+        b.pour()
+        b.muster()
+        b.grid.sort(b.bodies)
+        b.grid.look(b.down.ways, false)
+        b.grid.look(b.down.ways, true)
+        b.think()
+        b.fly()
+        b.land()
+        b.conjure()
+    } else {
+        // The dust settles, and nobody strikes any more.
+        b.crowd.halt(b.bodies.n)
+        b.grid.sort(b.bodies)
+    }
+    b.crowd.jostle(mut b.bodies, b.grid, b.ground)
+    b.bury()
+    b.reroute()
+    b.scene.arrange(b.bodies, b.shots, b.drops, b.casts)
 }
 
-/// Replaces `out` with everything to draw, far to near.
-pub fn Battle.marks(_b: Battle, mut out: Vec<Mark>) { out.clear() }
+/// Lets the way to the base follow the crowd: where many stand, others look for another way round.
+priv fn Battle.reroute(mut b: Battle) {
+    for c in 0..CELLS {
+        if b.ground.cells[c] == WALL { continue }
+        let foes = b.grid.count(true, c).to_f32()
+        let men = b.grid.count(false, c).to_f32()
+        let edge: f32 = if b.ground.roomy[c] { 1.0 } else { 1.3 }
+        let now = edge + fmin(foes * 0.1 + men * 0.2, 2.5)
+        b.load[c] += (now - b.load[c]) * 0.1
+    }
+    if b.down.advance(b.load, VISITS) { b.down.begin(b.ground.base) }
+}
 
-/// Casts a skill now. The caller keeps the cooldown.
-pub fn Battle.cast(mut _b: Battle, _s: rules.Spell) {}
+/// The dead leave, orcs at the base count as through, and the battle may be over.
+priv fn Battle.bury(mut b: Battle) {
+    let i = b.bodies.n
+    let fighting = b.outcome is .Fighting
+    while i > 0 {
+        i -= 1
+        if b.bodies.hp[i] > 0.0 {
+            if !fighting || !b.bodies.foe[i] || b.ground.cells[cell_at(b.bodies.x[i], b.bodies.y[i])] != BASE { continue }
+            let band = b.plan.bands[b.bodies.row[i].to_u64() - b.plan.troops.len()]
+            b.foes -= 1
+            b.leaked += 1
+            b.left -= 1
+            b.base_hp = fmax(b.base_hp - band.base_damage, 0.0)
+            b.events.push(.BaseHit { damage: band.base_damage })
+        }
+        b.bodies.remove(i)
+    }
+    if !fighting { return }
+    if b.base_hp <= 0.0 { b.outcome = .Lost } else if b.left == 0 { b.outcome = .Cleared }
+}

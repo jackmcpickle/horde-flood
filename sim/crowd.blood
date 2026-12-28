@@ -1,0 +1,144 @@
+/// The crush. Everybody takes the step they want, then overlapping bodies push each other apart, the
+/// light giving way to the heavy. This is what makes a horde run like water.
+namespace sim
+
+/// Rounds of pushing in one step. More makes a stiffer crowd.
+const ROUNDS: u64 = 2
+/// How much of an overlap one round undoes. All of it at once would shake.
+const GIVE: f32 = 0.6
+const SHOVE: f32 = 0.12
+/// How fast a shove wears off.
+const DRAG: f32 = 0.84
+/// A soldier who has an enemy in reach digs in.
+const BRACE: f32 = 2.5
+
+pub struct Crowd {
+    /// By body: the velocity it wants, and whether it stands its ground.
+    wx: Vec<f32>
+    wy: Vec<f32>
+    firm: Vec<bool>
+    /// By place in `Grid.order`, for short walks through memory.
+    x: Vec<f32>
+    y: Vec<f32>
+    r: Vec<f32>
+    m: Vec<f32>
+    ax: Vec<f32>
+    ay: Vec<f32>
+}
+
+priv fn zeros() -> Vec<f32> { Vec.filled<f32>(MAX_BODIES, 0.0) }
+
+pub fn Crowd.new() -> Crowd {
+    Crowd {
+        wx: zeros(), wy: zeros(), firm: Vec.filled<bool>(MAX_BODIES, false),
+        x: zeros(), y: zeros(), r: zeros(), m: zeros(), ax: zeros(), ay: zeros(),
+    }
+}
+
+/// Nobody wants to go anywhere.
+fn Crowd.halt(mut c: Crowd, n: u64) {
+    for i in 0..n {
+        c.wx[i] = 0.0
+        c.wy[i] = 0.0
+    }
+}
+
+fn Crowd.jostle(mut c: Crowd, mut b: Bodies, g: Grid, ground: Ground) {
+    for k in 0..b.n {
+        let i = g.order[k].to_u64()
+        let held = b.stun[i] > 0.0 || b.cold[i] > 0.0
+        b.vx[i] = if held { 0.0 } else { b.vx[i] + (c.wx[i] - b.vx[i]) * 0.3 }
+        b.vy[i] = if held { 0.0 } else { b.vy[i] + (c.wy[i] - b.vy[i]) * 0.3 }
+        let old = Spot { x: b.x[i], y: b.y[i] }
+        let to = Spot { x: old.x + (b.vx[i] + b.kx[i]) * DT, y: old.y + (b.vy[i] + b.ky[i]) * DT }
+        let at = ground.settle(b.foe[i], old, to, b.r[i])
+        c.x[k] = at.x
+        c.y[k] = at.y
+        c.r[k] = b.r[i]
+        c.m[k] = if c.firm[i] { b.m[i] * BRACE } else { b.m[i] }
+    }
+    for _ in 0..ROUNDS {
+        c.press(g)
+        for k in 0..b.n {
+            if c.ax[k] == 0.0 && c.ay[k] == 0.0 { continue }
+            let i = g.order[k].to_u64()
+            let old = Spot { x: c.x[k], y: c.y[k] }
+            let to = Spot { x: old.x + clampf(c.ax[k] * GIVE, -SHOVE, SHOVE), y: old.y + clampf(c.ay[k] * GIVE, -SHOVE, SHOVE) }
+            let at = ground.settle(b.foe[i], old, to, c.r[k])
+            c.x[k] = at.x
+            c.y[k] = at.y
+        }
+    }
+    for k in 0..b.n {
+        let i = g.order[k].to_u64()
+        let dx = c.x[k] - b.x[i]
+        let dy = c.y[k] - b.y[i]
+        // Whoever is carried along keeps some of the motion.
+        b.vx[i] = clampf(b.vx[i] * 0.6 + (dx / DT - b.kx[i]) * 0.4, -2.5, 2.5)
+        b.vy[i] = clampf(b.vy[i] * 0.6 + (dy / DT - b.ky[i]) * 0.4, -2.5, 2.5)
+        b.kx[i] *= DRAG
+        b.ky[i] *= DRAG
+        b.x[i] = c.x[k]
+        b.y[i] = c.y[k]
+        let s = b.stride[i] + std.f32.sqrt(dx * dx + dy * dy) * 1.8
+        b.stride[i] = s - std.f32.floor(s)
+    }
+}
+
+/// Fills `ax` and `ay` with how far each body's neighbours push it.
+priv fn Crowd.press(mut c: Crowd, g: Grid) {
+    for side in 0..2u64 {
+        for y in 0..ROWS {
+            for x in 0..COLS {
+                let cell = side * CELLS + y * COLS + x
+                let lo = g.start[cell].to_u64()
+                let hi = g.start[cell + 1].to_u64()
+                if lo == hi { continue }
+                let left = if x == 0 { 0 } else { x - 1 }
+                let right = std.num.min(x + 2, COLS)
+                for k in lo..hi {
+                    c.ax[k] = 0.0
+                    c.ay[k] = 0.0
+                }
+                for other in 0..2u64 {
+                    for j in (if y == 0 { 0 } else { y - 1 })..std.num.min(y + 2, ROWS) {
+                        let row = other * CELLS + j * COLS
+                        let from = g.start[row + left].to_u64()
+                        let to = g.start[row + right].to_u64()
+                        if from == to { continue }
+                        for k in lo..hi { c.press_one(k, from, to) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Adds the push of the bodies at `from..to` on the one at `k`.
+priv fn Crowd.press_one(mut c: Crowd, k: u64, from: u64, to: u64) {
+    let x = c.x[k]
+    let y = c.y[k]
+    let r = c.r[k]
+    let m = c.m[k]
+    let ax: f32 = 0.0
+    let ay: f32 = 0.0
+    for j in from..to {
+        let dx = x - c.x[j]
+        let dy = y - c.y[j]
+        let d2 = dx * dx + dy * dy
+        let touch = r + c.r[j]
+        if d2 >= touch * touch || j == k { continue }
+        let share = c.m[j] / (m + c.m[j])
+        if d2 < 0.000001 {
+            // On the very same spot: the later one goes right, the earlier one left.
+            ax += if k > j { touch * share } else { -touch * share }
+            continue
+        }
+        let d = std.f32.sqrt(d2)
+        let push = (touch - d) / d * share
+        ax += dx * push
+        ay += dy * push
+    }
+    c.ax[k] += ax
+    c.ay[k] += ay
+}

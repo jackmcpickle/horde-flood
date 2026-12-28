@@ -1,0 +1,94 @@
+/// Turns the state of a battle into marks, far to near.
+namespace sim
+
+/// Everything that can be drawn, sorted by y: bodies, then shots, drops and casts share one numbering.
+pub struct Scene { order: Vec<u32>, key: Vec<u16>, start: Vec<u32>, n: u64 = 0 }
+
+const LINES: u64 = 800
+const SHOTS_AT: u64 = 10000
+const DROPS_AT: u64 = 14096
+const CASTS_AT: u64 = 15120
+const THINGS: u64 = 15184
+
+pub fn Scene.new() -> Scene {
+    Scene { order: Vec.filled<u32>(THINGS, 0), key: Vec.filled<u16>(THINGS, 0), start: Vec.filled<u32>(LINES + 1, 0) }
+}
+
+priv fn Scene.note(mut s: Scene, thing: u64, y: f32) {
+    let line = std.num.min((fmax(y, 0.0) * 40.0).to_u64(), LINES - 1)
+    s.key[thing] = line.to_u16()
+    s.start[line] += 1
+    s.n += 1
+}
+
+priv fn Scene.place(mut s: Scene, from: u64, count: u64) {
+    let i = count
+    while i > 0 {
+        i -= 1
+        let line = s.key[from + i].to_u64()
+        s.start[line] -= 1
+        s.order[s.start[line].to_u64()] = (from + i).to_u32()
+    }
+}
+
+fn Scene.arrange(mut s: Scene, b: Bodies, shots: Vec<Shot>, drops: Vec<Drop>, casts: Vec<Cast>) {
+    s.n = 0
+    for v in mut s.start { v = 0 }
+    for i in 0..b.n { s.note(i, b.y[i]) }
+    for i in 0..shots.len() { s.note(SHOTS_AT + i, shots[i].at.y) }
+    for i in 0..drops.len() { s.note(DROPS_AT + i, drops[i].now().y) }
+    for i in 0..casts.len() { s.note(CASTS_AT + i, casts[i].at.y) }
+    let sum: u32 = 0
+    for v in mut s.start {
+        sum += v
+        v = sum
+    }
+    // From the last kind to the first, so that equals keep their order.
+    s.place(CASTS_AT, casts.len())
+    s.place(DROPS_AT, drops.len())
+    s.place(SHOTS_AT, shots.len())
+    s.place(0, b.n)
+}
+
+/// Replaces `out` with everything to draw, far to near. The picture is that of the last step, less the orcs
+/// that a tap has killed since.
+pub fn Battle.marks(b: Battle, mut out: Vec<Mark>) {
+    out.clear()
+    for k in 0..b.scene.n {
+        let t = b.scene.order[k].to_u64()
+        if t < SHOTS_AT {
+            if b.bodies.hp[t] > 0.0 { out.push(b.body_mark(t)) }
+        } else if t < DROPS_AT {
+            let s = b.shots[t - SHOTS_AT]
+            out.push(flying(.Shot(s.kind), s.at, std.f32.atan2(s.vel.y, s.vel.x)))
+        } else if t < CASTS_AT {
+            let d = b.drops[t - DROPS_AT]
+            let way = std.f32.atan2(d.to.y - d.from.y, d.to.x - d.from.x)
+            out.push(Mark { lift: d.lift(), radius: if d.look is .Spell(_) { d.radius } else { 0.0 }, ..flying(d.look, d.now(), way) })
+        } else {
+            let c = b.casts[t - CASTS_AT]
+            if !c.shows() { continue }
+            let lift: f32 = if c.spell.kind is .Airstrike | .Dragon { 2.5 } else { 0.0 }
+            out.push(Mark { lift, radius: c.spell.radius, ..flying(.Spell(c.spell.kind), c.at, std.f32.atan2(c.dir.y, c.dir.x)) })
+        }
+    }
+}
+
+priv fn flying(look: Look, at: Spot, facing: f32) -> Mark {
+    Mark { look, x: at.x, y: at.y, facing, stride: 0.0, strike: 0.0, stunned: false, burning: false }
+}
+
+priv fn Battle.body_mark(b: Battle, i: u64) -> Mark {
+    let row = b.bodies.row[i].to_u64()
+    let men = b.plan.troops.len()
+    let foe = b.bodies.foe[i]
+    let left = b.bodies.swing[i]
+    Mark {
+        look: if foe { .Foe(b.plan.bands[row - men].kind) } else { .Soldier(b.plan.troops[row].kind) },
+        x: b.bodies.x[i], y: b.bodies.y[i], facing: std.f32.atan2(b.bodies.fy[i], b.bodies.fx[i]),
+        stride: b.bodies.stride[i],
+        strike: if left > 0.0 { clampf(1.0 - left / swing_time(b.stats[row]), 0.01, 1.0) } else { 0.0 },
+        stunned: b.bodies.stun[i] > 0.0, burning: b.bodies.fire[i] > 0.0, frozen: b.bodies.cold[i] > 0.0,
+        ghost: b.bodies.ghost[i] > 0.0, raging: !foe && b.rage > 0.0,
+    }
+}

@@ -1,0 +1,271 @@
+/// Choosing whom to fight, and every kind of blow.
+namespace sim
+
+/// What a blow does to each body it lands on. Throws away from `from`.
+@derive(Copy)
+pub struct Hit {
+    from: Spot
+    damage: f32 = 0.0
+    force: f32 = 0.0
+    stun: f32 = 0.0
+    cold: f32 = 0.0
+    /// Seconds on fire, and the health it costs a second.
+    fire: f32 = 0.0
+    heat: f32 = 0.0
+}
+
+/// No shove is faster than this, in world units a second.
+pub const FASTEST: f32 = 7.0
+/// A shove this fast knocks a body down.
+const DOWN_AT: f32 = 1.2
+/// An orc's sweep strikes this many soldiers at most.
+const SWEEP: u32 = 6
+/// Everybody in the army is this much faster and stronger under rage.
+const RAGE_RATE: f32 = 1.8
+const RAGE_DAMAGE: f32 = 1.5
+/// Soldiers go no nearer to a gate than this, by the way they walk.
+const HOLD: f32 = 3.0
+/// Events other than deaths and base hits in one step.
+const MAX_FX: u64 = 1024
+
+pub fn swing_time(s: rules.Stats) -> f32 { clampf(s.interval, 0.1, 0.4) }
+
+fn Battle.show(mut b: Battle, e: Event) {
+    if b.events.len() < b.events.cap() - MAX_BODIES { b.events.push(e) }
+}
+
+/// Everybody looks, strikes, and says where they want to go.
+fn Battle.think(mut b: Battle) {
+    b.rage = fmax(b.rage - DT, 0.0)
+    b.haunt = fmax(b.haunt - DT, 0.0)
+    for i in 0..b.bodies.n {
+        b.crowd.wx[i] = 0.0
+        b.crowd.wy[i] = 0.0
+        b.crowd.firm[i] = false
+        if b.bodies.hp[i] <= 0.0 { continue }
+        b.bodies.swing[i] = fmax(b.bodies.swing[i] - DT, 0.0)
+        if b.bodies.ghost[i] > 0.0 {
+            b.bodies.ghost[i] -= DT
+            if b.bodies.ghost[i] <= 0.0 {
+                b.spend(i)
+                continue
+            }
+        }
+        if b.bodies.fire[i] > 0.0 {
+            b.bodies.fire[i] -= DT
+            b.hurt(i, Hit { from: Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, damage: b.bodies.heat[i] * DT })
+            if b.bodies.hp[i] <= 0.0 { continue }
+        }
+        if b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0 {
+            b.bodies.stun[i] = fmax(b.bodies.stun[i] - DT, 0.0)
+            b.bodies.cold[i] = fmax(b.bodies.cold[i] - DT, 0.0)
+            continue
+        }
+        b.act(i)
+    }
+}
+
+/// The enemy that body `i` is after, looked up afresh every fourth step or when the last one is gone.
+priv fn Battle.eye(mut b: Battle, i: u64, s: rules.Stats) -> Option<u64> {
+    let j = b.bodies.aim[i].to_u64()
+    let known = b.bodies.aim_id[i] != 0 && j < b.bodies.n && b.bodies.id[j] == b.bodies.aim_id[i] && b.bodies.hp[j] > 0.0
+    if known && (b.tick + b.bodies.id[i].to_u64()) % 4 != 0 { return .Some(j) }
+    let foe = b.bodies.foe[i]
+    let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+    b.bodies.aim_id[i] = 0
+    if b.grid.target(b.bodies, foe, me.x, me.y, s.aggro) is .Some(t) {
+        // A shot or a flame needs a clear line. The rest walk round, or throw over.
+        if s.attack is .Shot | .Cone && !b.ground.sees(me, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) { return .None }
+        b.bodies.aim[i] = t.to_u32()
+        b.bodies.aim_id[i] = b.bodies.id[t]
+        return .Some(t)
+    }
+    .None
+}
+
+priv fn Battle.act(mut b: Battle, i: u64) {
+    let foe = b.bodies.foe[i]
+    let s = b.stats[b.bodies.row[i].to_u64()]
+    let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+    let mad = !foe && b.rage > 0.0
+    let speed = if mad { s.speed * 1.3 } else { s.speed }
+    b.bodies.cool[i] = fmax(b.bodies.cool[i] - (if mad { DT * RAGE_RATE } else { DT }), -DT)
+    let walk = speed
+    if b.eye(i, s) is .Some(t) {
+        let dx = b.bodies.x[t] - me.x
+        let dy = b.bodies.y[t] - me.y
+        let d = fmax(std.f32.sqrt(dx * dx + dy * dy), 0.0001)
+        let gap = d - b.bodies.r[i] - b.bodies.r[t]
+        let reach = match s.attack {
+            .Melee => s.reach + 0.02
+            .Spin => s.reach + s.splash * 0.6
+            .Suicide => s.reach + 0.05
+            .Shot | .Lob | .Cone => s.aggro
+        }
+        b.face(i, dx / d, dy / d)
+        if gap <= reach {
+            let blows: u64 = 0
+            while b.bodies.cool[i] <= 0.0 && blows < 4 && b.bodies.hp[i] > 0.0 {
+                b.bodies.cool[i] += fmax(s.interval, 0.01)
+                b.bodies.swing[i] = swing_time(s)
+                b.strike(i, t, s, Spot { x: dx / d, y: dy / d }, if mad { s.damage * RAGE_DAMAGE } else { s.damage })
+                blows += 1
+            }
+            // Orcs that throw keep drifting on, or they would dam the flood behind them.
+            if !foe || gap < 1.0 {
+                b.crowd.firm[i] = !foe
+                return
+            }
+            walk = speed * 0.4
+        } else if d < 1.4 && b.ground.sees(me, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) {
+            if foe || b.up.cost[cell_at(me.x, me.y)] > HOLD {
+                b.crowd.wx[i] = dx / d * speed
+                b.crowd.wy[i] = dy / d * speed
+            }
+            return
+        }
+    }
+    b.stroll(i, me, foe, walk)
+}
+
+/// Follows the flow: orcs to the base, soldiers towards the gates until they are near enough.
+priv fn Battle.stroll(mut b: Battle, i: u64, me: Spot, foe: bool, speed: f32) {
+    if !foe && b.up.cost[cell_at(me.x, me.y)] <= HOLD { return }
+    let d = if foe { b.down.dir(b.ground, me.x, me.y) } else { b.up.dir(b.ground, me.x, me.y) }
+    if b.ground.roomy[cell_at(me.x, me.y)] {
+        // Everybody has a lean of their own, or they would all walk in one file.
+        let lean = ((b.bodies.id[i] % 17).to_f32() - 8.0) * 0.05
+        d = Spot { x: d.x - d.y * lean, y: d.y + d.x * lean }
+    }
+    b.crowd.wx[i] = d.x * speed
+    b.crowd.wy[i] = d.y * speed
+    b.face(i, d.x, d.y)
+}
+
+@inline
+priv fn Battle.face(mut b: Battle, i: u64, dx: f32, dy: f32) {
+    b.bodies.fx[i] += (dx - b.bodies.fx[i]) * 0.25
+    b.bodies.fy[i] += (dy - b.bodies.fy[i]) * 0.25
+}
+
+/// One blow of body `i` at body `t`, which lies towards `to`.
+priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, damage: f32) {
+    let foe = b.bodies.foe[i]
+    let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+    let it = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
+    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { 2.0 } else { 0.0 }, heat: damage }
+    match s.attack {
+        .Melee => {
+            b.hurt(t, hit)
+            if s.splash > 0.0 { let _ = b.sweep(it, s.splash, !foe, hit, if foe { SWEEP - 1 } else { 1000 }, t) }
+        }
+        .Spin => { let _ = b.sweep(me, b.bodies.r[i] + s.reach + s.splash, !foe, hit, if foe { SWEEP } else { 1000 }, i) }
+        .Shot => b.shoot(b.plan.troops[std.num.min(b.bodies.row[i].to_u64(), b.plan.troops.len() - 1)].kind, me, to, s, hit)
+        .Lob => b.lob(i, t, s, hit)
+        .Cone => b.flame(me, to, s, hit)
+        .Suicide => {
+            b.burst(me, s.splash, !foe, hit)
+            b.spend(i)
+        }
+    }
+}
+
+/// Everybody in front of `me` within the spread, as far as the flame reaches.
+priv fn Battle.flame(mut b: Battle, me: Spot, to: Spot, s: rules.Stats, hit: Hit) {
+    let edge = std.f32.cos(fmin(s.spread, 3.0))
+    let far = s.aggro + 0.3
+    for j in axis_y(fmax(me.y - far, 0.0))..axis_y(me.y + far) + 1 {
+        let run = b.grid.run(true, j * COLS + axis_x(fmax(me.x - far, 0.0)), j * COLS + axis_x(me.x + far) + 1)
+        for k in run.0..run.1 {
+            let t = b.grid.order[k].to_u64()
+            let dx = b.bodies.x[t] - me.x
+            let dy = b.bodies.y[t] - me.y
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d > s.aggro + b.bodies.r[t] || dx * to.x + dy * to.y < d * edge { continue }
+            b.hurt(t, hit)
+        }
+    }
+}
+
+/// `hit` on up to `most` bodies of a side that touch the circle, apart from body `but`. Returns how many.
+fn Battle.sweep(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit, most: u32, but: u64) -> u32 {
+    let n: u32 = 0
+    let far = radius + 0.35
+    for j in axis_y(fmax(at.y - far, 0.0))..axis_y(at.y + far) + 1 {
+        let run = b.grid.run(foes, j * COLS + axis_x(fmax(at.x - far, 0.0)), j * COLS + axis_x(at.x + far) + 1)
+        for k in run.0..run.1 {
+            let t = b.grid.order[k].to_u64()
+            if t == but || b.bodies.hp[t] <= 0.0 { continue }
+            let reach = radius + b.bodies.r[t]
+            if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
+            if n >= most { return n }
+            b.hurt(t, hit)
+            n += 1
+        }
+    }
+    n
+}
+
+/// A sweep that everyone sees and hears.
+fn Battle.burst(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit) {
+    let _ = b.sweep(at, radius, foes, Hit { from: at, ..hit }, 100000, MAX_BODIES)
+    b.show(.Blast { x: at.x, y: at.y, radius })
+}
+
+/// The one way to lose health. Orcs that are down or frozen take double.
+fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
+    if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 { return }
+    let helpless = b.bodies.foe[i] && (b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0)
+    b.bodies.hp[i] -= if helpless { h.damage * 2.0 } else { h.damage }
+    if h.force > 0.0 { b.shove(i, h.from, h.force) }
+    b.bodies.stun[i] = fmax(b.bodies.stun[i], h.stun)
+    b.bodies.cold[i] = fmax(b.bodies.cold[i], h.cold)
+    if h.fire > 0.0 {
+        b.bodies.heat[i] = if b.bodies.fire[i] > 0.0 { fmax(b.bodies.heat[i], h.heat) } else { h.heat }
+        b.bodies.fire[i] = fmax(b.bodies.fire[i], h.fire)
+    }
+    if b.bodies.hp[i] <= 0.0 { b.fall(i) }
+}
+
+/// Throws a body away from a point; the heavier, the less.
+priv fn Battle.shove(mut b: Battle, i: u64, from: Spot, force: f32) {
+    let dx = b.bodies.x[i] - from.x
+    let dy = b.bodies.y[i] - from.y
+    let d = std.f32.sqrt(dx * dx + dy * dy)
+    let k = fmin(force / b.bodies.m[i], FASTEST)
+    // Struck from its very middle, an orc goes back where it came from.
+    let ux: f32 = if d > 0.001 { dx / d } else { 0.0 }
+    let uy: f32 = if d > 0.001 { dy / d } else if b.bodies.foe[i] { -1.0 } else { 1.0 }
+    let kx = b.bodies.kx[i] + ux * k
+    let ky = b.bodies.ky[i] + uy * k
+    let speed = std.f32.sqrt(kx * kx + ky * ky)
+    let cut: f32 = if speed > FASTEST { FASTEST / speed } else { 1.0 }
+    b.bodies.kx[i] = kx * cut
+    b.bodies.ky[i] = ky * cut
+    if k >= DOWN_AT { b.bodies.stun[i] = fmax(b.bodies.stun[i], 0.25 + k * 0.08) }
+}
+
+priv fn Battle.fall(mut b: Battle, i: u64) {
+    let row = b.bodies.row[i].to_u64()
+    if b.bodies.foe[i] {
+        let band = b.plan.bands[row - b.plan.troops.len()]
+        b.foes -= 1
+        b.killed += 1
+        b.left -= 1
+        b.events.push(.Kill { kind: band.kind, gold: band.gold, x: b.bodies.x[i], y: b.bodies.y[i] })
+    } else if b.haunt > 0.0 {
+        b.bodies.hp[i] = b.stats[row].hp
+        b.bodies.ghost[i] = b.haunt
+        b.bodies.fire[i] = 0.0
+        b.bodies.stun[i] = 0.0
+    } else {
+        b.spend(i)
+    }
+}
+
+/// A soldier's end, whether by a blow, his own blast or the ghosts' hour running out.
+priv fn Battle.spend(mut b: Battle, i: u64) {
+    b.bodies.hp[i] = 0.0
+    b.soldiers -= 1
+    b.show(.Fallen { kind: b.plan.troops[b.bodies.row[i].to_u64()].kind, x: b.bodies.x[i], y: b.bodies.y[i] })
+}

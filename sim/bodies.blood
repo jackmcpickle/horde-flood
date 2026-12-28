@@ -1,0 +1,126 @@
+/// Every orc and soldier, one array per property. The living are packed at 0..n; an index holds only
+/// until the end of a step, an `id` for good.
+namespace sim
+
+/// At most this many soldiers and orcs at once.
+pub const MAX_SOLDIERS: u64 = 1200
+pub const MAX_FOES: u64 = 8800
+pub const MAX_BODIES: u64 = 10000
+
+pub struct Bodies {
+    n: u64 = 0
+    next_id: u32 = 1
+    id: Vec<u32>
+    foe: Vec<bool>
+    /// Row of `Battle.stats`.
+    row: Vec<u8>
+    x: Vec<f32>
+    y: Vec<f32>
+    /// Walking, and what blows have added on top.
+    vx: Vec<f32>
+    vy: Vec<f32>
+    kx: Vec<f32>
+    ky: Vec<f32>
+    r: Vec<f32>
+    m: Vec<f32>
+    hp: Vec<f32>
+    /// Seconds until the next blow, and left of being down, frozen, on fire and a ghost.
+    cool: Vec<f32>
+    stun: Vec<f32>
+    cold: Vec<f32>
+    fire: Vec<f32>
+    /// Health lost a second while on fire.
+    heat: Vec<f32>
+    /// A ghost can't be hurt, and is gone when this runs out. 0 for the living.
+    ghost: Vec<f32>
+    /// Seconds left of the blow being struck.
+    swing: Vec<f32>
+    stride: Vec<f32>
+    /// Where it looks; not always a unit vector.
+    fx: Vec<f32>
+    fy: Vec<f32>
+    /// Index and id of the enemy it is after. An id of 0 is nobody.
+    aim: Vec<u32>
+    aim_id: Vec<u32>
+    /// The last sweep that hit it, so that a log hits once.
+    swept: Vec<u32>
+}
+
+priv fn floats() -> Vec<f32> { Vec.with_capacity<f32>(MAX_BODIES) }
+priv fn words() -> Vec<u32> { Vec.with_capacity<u32>(MAX_BODIES) }
+
+pub fn Bodies.new() -> Bodies {
+    Bodies {
+        id: words(), foe: Vec.with_capacity<bool>(MAX_BODIES), row: Vec.with_capacity<u8>(MAX_BODIES),
+        x: floats(), y: floats(), vx: floats(), vy: floats(), kx: floats(), ky: floats(), r: floats(), m: floats(),
+        hp: floats(), cool: floats(), stun: floats(), cold: floats(), fire: floats(), heat: floats(), ghost: floats(),
+        swing: floats(), stride: floats(), fx: floats(), fy: floats(), aim: words(), aim_id: words(), swept: words(),
+    }
+}
+
+/// The caller sees to it that there is room and that the spot is open.
+pub fn Bodies.add(mut b: Bodies, foe: bool, row: u64, s: rules.Stats, at: Spot, stride: f32) {
+    b.id.push(b.next_id)
+    b.next_id += 1
+    b.foe.push(foe)
+    b.row.push(row.to_u8())
+    b.x.push(at.x)
+    b.y.push(at.y)
+    b.vx.push(0.0)
+    b.vy.push(0.0)
+    b.kx.push(0.0)
+    b.ky.push(0.0)
+    b.r.push(clampf(s.radius, 0.05, 0.35))
+    b.m.push(fmax(s.mass, 0.1))
+    b.hp.push(s.hp)
+    b.cool.push(s.interval * stride)
+    b.stun.push(0.0)
+    b.cold.push(0.0)
+    b.fire.push(0.0)
+    b.heat.push(0.0)
+    b.ghost.push(0.0)
+    b.swing.push(0.0)
+    b.stride.push(stride)
+    b.fx.push(0.0)
+    b.fy.push(if foe { 1.0 } else { -1.0 })
+    b.aim.push(0)
+    b.aim_id.push(0)
+    b.swept.push(0)
+    b.n += 1
+}
+
+priv fn drop_at<T: std.Copy>(mut v: Vec<T>, i: u64) {
+    let last = v.len() - 1
+    v.swap(i, last)
+    v.truncate(last)
+}
+
+/// Takes body `i` out; the last one moves into its place.
+pub fn Bodies.remove(mut b: Bodies, i: u64) {
+    drop_at(mut b.id, i)
+    drop_at(mut b.foe, i)
+    drop_at(mut b.row, i)
+    drop_at(mut b.x, i)
+    drop_at(mut b.y, i)
+    drop_at(mut b.vx, i)
+    drop_at(mut b.vy, i)
+    drop_at(mut b.kx, i)
+    drop_at(mut b.ky, i)
+    drop_at(mut b.r, i)
+    drop_at(mut b.m, i)
+    drop_at(mut b.hp, i)
+    drop_at(mut b.cool, i)
+    drop_at(mut b.stun, i)
+    drop_at(mut b.cold, i)
+    drop_at(mut b.fire, i)
+    drop_at(mut b.heat, i)
+    drop_at(mut b.ghost, i)
+    drop_at(mut b.swing, i)
+    drop_at(mut b.stride, i)
+    drop_at(mut b.fx, i)
+    drop_at(mut b.fy, i)
+    drop_at(mut b.aim, i)
+    drop_at(mut b.aim_id, i)
+    drop_at(mut b.swept, i)
+    b.n -= 1
+}

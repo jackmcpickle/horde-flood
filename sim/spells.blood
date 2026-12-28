@@ -1,0 +1,316 @@
+/// The player's own hand in a battle: skills and taps.
+namespace sim
+
+const MAX_CASTS: u64 = 64
+/// The middle of the field.
+const MIDDLE: Spot = Spot { x: 7.5, y: 10.0 }
+
+/// One skill at work. Those that strike in several places at once, such as static, are several casts.
+@derive(Copy)
+pub struct Cast {
+    spell: rules.Spell
+    /// Marks the bodies it has swept, so that it hits each once.
+    sweep: u32
+    /// Seconds since it began, less than 0 while it waits its turn.
+    age: f32 = 0.0
+    /// Which of the skill's several places this is.
+    part: u32 = 0
+    /// Seconds until the next strike, how often it strikes, and how many are left.
+    wait: f32 = 0.0
+    every: f32
+    beats: u32
+    /// Lasts until this age.
+    until: f32
+    at: Spot = Spot { x: 7.5, y: 10.0 }
+    /// Where it struck last; off the field at first.
+    last: Spot = Spot { x: -99.0, y: -99.0 }
+    dir: Spot = Spot { x: 0.0, y: -1.0 }
+    begun: bool = false
+}
+
+/// Whether there is something to see at `at`. The other skills show as their drops and bolts.
+pub fn Cast.shows(c: Cast) -> bool {
+    c.begun && c.spell.kind is .Airstrike | .Gale | .Log | .Static | .Domino | .GhostArmy | .Rage | .Dragon | .Freeze
+}
+
+/// Casts a skill now. The caller keeps the cooldown. It takes effect from the next step on, which also
+/// reports `Event.Cast`; once the battle is over it does nothing.
+///
+/// `seconds` is how long the skill goes on, except for missiles, where it is the time between two of them.
+/// `force` of 0 takes the skill's own; `radius` is the reach of each strike, and the full width of the log.
+pub fn Battle.cast(mut b: Battle, s: rules.Spell) {
+    if !(b.outcome is .Fighting) || b.casts.len() >= MAX_CASTS { return }
+    b.early.push(.Cast { kind: s.kind })
+    b.casts_made += 1
+    let n = std.num.clamp(s.count, 1, 60)
+    let long = clampf(s.seconds, 0.05, 60.0)
+    let one = Cast { spell: s, sweep: b.casts_made, every: long / n.to_f32(), beats: n, until: long }
+    match s.kind {
+        .Missiles => b.casts.push(Cast { every: long, until: long * n.to_f32() + 1.0, ..one })
+        .Static => b.scatter(Cast { every: 1.0, beats: 1000, ..one }, n)
+        .Domino => b.scatter(Cast { beats: 1, until: long + 1.0, ..one }, n)
+        .Gale => b.casts.push(Cast { every: 0.1, beats: 1000, ..one })
+        .Dragon => b.casts.push(Cast { every: 0.15, beats: 1000, ..one })
+        .Log | .Rage | .GhostArmy | .Freeze => b.casts.push(Cast { beats: 0, ..one })
+        .ArrowRain | .Airstrike | .Meteor | .Lightning | .Snowball | .Reinforcements => b.casts.push(one)
+    }
+}
+
+priv fn Battle.scatter(mut b: Battle, c: Cast, n: u32) {
+    for part in 0..n { if b.casts.len() < MAX_CASTS { b.casts.push(Cast { part, ..c }) } }
+}
+
+/// Strikes the orcs under the finger, in world units. False, and nothing happens, when the last tap that
+/// counted was less than `Plan.tap.gap` seconds ago or the battle is over. A tap that finds no orc still
+/// counts. Kills count at once; `Event.Tap` and `Event.Kill` are in `events` after the next step.
+pub fn Battle.tap(mut b: Battle, x: f32, y: f32) -> bool {
+    if !(b.outcome is .Fighting) || b.tick < b.tap_from || !std.f32.is_finite(x) || !std.f32.is_finite(y) { return false }
+    let t = b.plan.tap
+    b.tap_from = b.tick + std.f32.ceil(clampf(t.gap, 0.0, 60.0) / DT - 0.001).to_u64()
+    let at = Spot { x, y }
+    let told = b.events.len()
+    let hits: u32 = 0
+    // Nearest first, each one further than the last; of two just as far, the older.
+    let past: f32 = -1.0
+    let past_id: u32 = 0
+    while hits < t.max_hits {
+        let best: f32 = FAR
+        let found = MAX_BODIES
+        for i in 0..b.bodies.n {
+            if !b.bodies.foe[i] || b.bodies.hp[i] <= 0.0 { continue }
+            let d2 = near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })
+            let reach = t.radius + b.bodies.r[i]
+            if d2 > reach * reach || d2 > best { continue }
+            let id = b.bodies.id[i]
+            if d2 < past || (d2 == past && id <= past_id) || (d2 == best && id > b.bodies.id[found]) { continue }
+            best = d2
+            found = i
+        }
+        if found == MAX_BODIES { break }
+        past = best
+        past_id = b.bodies.id[found]
+        b.hurt(found, Hit { from: at, damage: t.damage, force: t.force })
+        hits += 1
+    }
+    b.early.push(.Tap { x, y, hits })
+    for k in told..b.events.len() { b.early.push(b.events[k]) }
+    b.events.truncate(told)
+    true
+}
+
+/// Runs every skill at work for one step.
+fn Battle.conjure(mut b: Battle) {
+    let k: u64 = 0
+    while k < b.casts.len() {
+        let c = b.casts[k]
+        if !c.begun {
+            c.begun = true
+            b.begin(mut c)
+        }
+        c.age += DT
+        b.keep_up(mut c)
+        c.wait -= DT
+        let blows: u64 = 0
+        while c.beats > 0 && c.wait <= 0.0 && blows < 8 {
+            c.wait += c.every
+            c.beats -= 1
+            blows += 1
+            b.beat(mut c)
+        }
+        b.casts[k] = c
+        if c.age < c.until {
+            k += 1
+        } else {
+            let last = b.casts.len() - 1
+            b.casts.swap(k, last)
+            b.casts.truncate(last)
+        }
+    }
+}
+
+/// The orc furthest along, or a gate when there is none.
+pub fn Battle.front(b: Battle) -> Spot {
+    let best: f32 = FAR
+    let at = if b.ground.gates.is_empty() { MIDDLE } else { centre(b.ground.gates[b.ground.gates.len() / 2].to_u64()) }
+    for i in 0..b.bodies.n {
+        if !b.bodies.foe[i] || b.bodies.hp[i] <= 0.0 { continue }
+        let far = b.down.cost[cell_at(b.bodies.x[i], b.bodies.y[i])]
+        if far < best {
+            best = far
+            at = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+        }
+    }
+    at
+}
+
+/// The thickest pack on the field, other places before the last one struck.
+priv fn Battle.pack(b: Battle, skip: Spot, skip_r: f32) -> Spot {
+    if b.grid.thickest(true, MIDDLE, 30.0, skip, skip_r) is .Some(c) { return centre(c) }
+    b.front()
+}
+
+/// Goes `metres` up the lane from `p`, by the way a soldier would walk, and returns the way it faces too.
+priv fn Battle.upstream(b: Battle, p: Spot, metres: f32) -> (Spot, Spot) {
+    let at = p
+    let left = metres
+    let way = Spot { x: 0.0, y: -1.0 }
+    while left > 0.0 {
+        let step = fmin(left, 0.2)
+        left -= 0.2
+        let d = b.up.dir(b.ground, at.x, at.y)
+        if d.x == 0.0 && d.y == 0.0 { break }
+        way = d
+        at = b.ground.settle(true, at, Spot { x: at.x + d.x * step, y: at.y + d.y * step }, 0.2)
+    }
+    (at, way)
+}
+
+/// Finds the place where a skill starts.
+fn Battle.begin(mut b: Battle, mut c: Cast) {
+    let r = c.spell.radius
+    match c.spell.kind {
+        .ArrowRain => c.at = b.pack(c.last, 0.0)
+        .Airstrike => {
+            // The run goes up the lane through the thickest pack.
+            let pack = b.pack(c.last, 0.0)
+            c.dir = b.upstream(pack, 0.2).1
+            let half = fmin(c.spell.count.to_f32() * 0.5, 5.0)
+            c.last = Spot { x: pack.x - c.dir.x * half, y: pack.y - c.dir.y * half }
+            c.at = c.last
+        }
+        .Static => {
+            let spot = b.pack(c.last, 0.0)
+            // Away from the parts of this cast that have a place already.
+            for o in b.casts {
+                if o.sweep == c.sweep && o.part + 1 == c.part { spot = b.pack(o.at, r * 1.5) }
+            }
+            c.at = spot
+        }
+        .Domino => {
+            let way = b.upstream(b.front(), c.part.to_f32() * r * 0.8)
+            c.at = way.0
+            c.dir = way.1
+            c.wait = (c.part + 1).to_f32() * c.every
+            c.until = c.wait + 0.05
+        }
+        .Log => c.at = if b.ground.base.is_empty() { MIDDLE } else { centre(b.ground.base[b.ground.base.len() / 4].to_u64()) }
+        .Gale | .Dragon => c.at = b.front()
+        .Rage => b.rage = fmax(b.rage, c.spell.seconds)
+        .GhostArmy => b.haunt = fmax(b.haunt, c.spell.seconds)
+        .Freeze => {
+            for i in 0..b.bodies.n { if b.bodies.foe[i] { b.hurt(i, Hit { from: MIDDLE, damage: c.spell.damage, cold: c.spell.seconds }) } }
+        }
+        .Meteor | .Lightning | .Missiles | .Snowball | .Reinforcements => {}
+    }
+}
+
+/// What a skill does all the time, between strikes.
+priv fn Battle.keep_up(mut b: Battle, mut c: Cast) {
+    let s = c.spell
+    match s.kind {
+        .Airstrike => {
+            let long = fmin(s.count.to_f32(), 10.0) * clampf(c.age / fmax(s.seconds, 0.05), 0.0, 1.0)
+            c.at = Spot { x: c.last.x + c.dir.x * long, y: c.last.y + c.dir.y * long }
+        }
+        .Gale => {
+            let way = b.upstream(c.at, 3.0 * DT)
+            c.at = way.0
+            c.dir = way.1
+            b.blow_back(c, if s.force > 0.0 { s.force } else { 4.5 })
+        }
+        .Dragon => {
+            let way = b.upstream(c.at, 2.2 * DT)
+            c.at = way.0
+            c.dir = way.1
+        }
+        .Log => {
+            let way = b.upstream(c.at, 4.0 * DT)
+            c.at = way.0
+            c.dir = way.1
+            b.roll(c)
+        }
+        _ => {}
+    }
+}
+
+/// The wind carries every orc in it up the lane, the heavy ones slower.
+priv fn Battle.blow_back(mut b: Battle, c: Cast, force: f32) {
+    for i in 0..b.bodies.n {
+        if !b.bodies.foe[i] || near2(c.at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) > c.spell.radius * c.spell.radius { continue }
+        let d = b.up.dir(b.ground, b.bodies.x[i], b.bodies.y[i])
+        let k = fmin(force / std.f32.sqrt(b.bodies.m[i]), FASTEST)
+        b.bodies.kx[i] = d.x * k
+        b.bodies.ky[i] = d.y * k
+    }
+}
+
+/// The log flattens whom it touches, once each.
+priv fn Battle.roll(mut b: Battle, c: Cast) {
+    let s = c.spell
+    for i in 0..b.bodies.n {
+        if !b.bodies.foe[i] || b.bodies.swept[i] == c.sweep { continue }
+        let dx = b.bodies.x[i] - c.at.x
+        let dy = b.bodies.y[i] - c.at.y
+        let along = dx * c.dir.x + dy * c.dir.y
+        let across = dy * c.dir.x - dx * c.dir.y
+        if along * along > 0.16 || across * across > s.radius * s.radius * 0.25 { continue }
+        b.bodies.swept[i] = c.sweep
+        let from = Spot { x: b.bodies.x[i] - c.dir.x, y: b.bodies.y[i] - c.dir.y }
+        b.hurt(i, Hit { from, damage: s.damage, force: if s.force > 0.0 { s.force } else { 5.0 }, stun: 0.5 })
+    }
+}
+
+/// One strike of a skill.
+priv fn Battle.beat(mut b: Battle, mut c: Cast) {
+    let s = c.spell
+    let r = s.radius
+    let look: Look = .Spell(s.kind)
+    let hard = Hit { from: c.at, damage: s.damage, force: if s.force > 0.0 { s.force } else { 5.0 } }
+    match s.kind {
+        .ArrowRain => {
+            let to = b.near_by(c.at, r)
+            b.throw(Drop { look, from: Spot { x: to.x - 1.0, y: to.y - 0.5 }, to, time: 0.3, high: 4.0, radius: 0.35, hit: Hit { force: 0.2, ..hard } })
+        }
+        .Airstrike => b.throw(Drop { look, from: c.at, to: c.at, time: 0.35, high: 2.5, radius: r, hit: hard })
+        .Meteor => {
+            c.last = b.pack(c.last, r)
+            let from = Spot { x: c.last.x + 3.0, y: c.last.y - 2.0 }
+            b.throw(Drop { look, from, to: c.last, time: 0.6, high: 7.0, radius: r, hit: Hit { fire: 2.0, heat: s.damage * 0.1, ..hard } })
+        }
+        .Lightning => {
+            c.last = b.pack(c.last, r)
+            b.show(.Bolt { x: c.last.x, y: c.last.y, radius: r })
+            let _ = b.sweep(c.last, r, true, Hit { from: c.last, damage: s.damage, stun: 1.5 }, 100000, MAX_BODIES)
+        }
+        .Missiles => {
+            c.last = b.pack(c.last, r)
+            let from = if b.ground.base.is_empty() { MIDDLE } else { centre(b.ground.base[b.rng.pick(b.ground.base.len())].to_u64()) }
+            let to = b.near_by(c.last, 0.4)
+            b.throw(Drop { look, from, to, time: 0.7, arc: 3.0, radius: r, hit: hard })
+        }
+        .Snowball => {
+            c.last = b.pack(c.last, r)
+            let from = Spot { x: c.last.x, y: c.last.y + 4.0 }
+            b.throw(Drop { look, from, to: c.last, time: 0.5, high: 2.0, arc: 1.5, radius: r, hit: Hit { force: 0.0, cold: 2.5, ..hard } })
+        }
+        .Static => { let _ = b.sweep(c.at, r, true, Hit { from: c.at, damage: s.damage, stun: 0.4 }, 100000, MAX_BODIES) }
+        .Domino => b.burst(c.at, r, true, Hit { stun: 1.0, ..hard })
+        .Gale => { let _ = b.sweep(c.at, r, true, Hit { from: c.at, damage: s.damage }, 100000, MAX_BODIES) }
+        .Dragon => { let _ = b.sweep(c.at, r, true, Hit { from: c.at, damage: s.damage, fire: 2.0, heat: s.damage }, 100000, MAX_BODIES) }
+        .Reinforcements => {
+            let to = b.near_by(b.front(), 1.0)
+            b.throw(Drop { look, from: to, to, time: 0.6, high: 6.0, radius: r, hit: hard, squad: true })
+        }
+        .Log | .GhostArmy | .Rage | .Freeze => {}
+    }
+}
+
+/// A spot of open ground within `r` of `p`, or `p` itself after a few tries.
+priv fn Battle.near_by(mut b: Battle, p: Spot, r: f32) -> Spot {
+    for _ in 0..6u64 {
+        let q = Spot { x: p.x + b.rng.span(-r, r), y: p.y + b.rng.span(-r, r) }
+        if near2(p, q) > r * r || q.x < 0.0 || q.y < 0.0 || q.x >= WIDE || q.y >= TALL { continue }
+        if !b.ground.shut(cell_at(q.x, q.y), false) { return q }
+    }
+    p
+}
