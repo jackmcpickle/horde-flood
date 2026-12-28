@@ -126,6 +126,11 @@ test "a chest holds 20 to 30 gems, or 14 times 30 seconds of income" {
         }
     }
     assert gems > 90 && gems < 150
+    // Without an income there is no cash to find.
+    for seed in 0..20u64 {
+        let p = Profile.new(seed, NOON)
+        assert p.open_chest()? is .Gems(_)
+    }
 }
 
 test "the Boost doubles the army for five minutes, up to 25" {

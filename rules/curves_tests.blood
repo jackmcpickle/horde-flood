@@ -89,6 +89,8 @@ test "levels cannot be bought past the last" {
     assert affordable(0, 1, 20.5, 10) == Quote { levels: 2, price: 20.5 }
 }
 
+test "1,200 soldiers fit the field, and the next level starts after 2 seconds" { assert ALIVE_CAP == 1200 && CLEAR_PAUSE == 2.0 }
+
 test "nothing overflows at the end of every scale" {
     for x in [orc_health(MAX_LEVEL, MAX_ZONE), orc_damage(MAX_LEVEL, MAX_ZONE), orc_speed(MAX_LEVEL), zone_gold(MAX_ZONE), kill_gold(MAX_LEVEL), level_price(9, MAX_UNIT_LEVEL), star_power(MAX_UNIT_LEVEL), crowns_for(MAX_CASH).to_f64()] {
         assert x > 0.0 && x <= MAX_CASH

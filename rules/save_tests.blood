@@ -97,6 +97,9 @@ test "a save that says impossible things names the line" {
         ("chests 0", "chests 11", "chests"), ("crowns 0", "crowns -1", "crowns"), ("cash 0", "cash f", "cash")
     ]
     for (from, to, key) in cases { assert refused(from, to) == .Some(.Invalid { key: key.clone() }) }
+    // One past the end of the skill and quest tables.
+    assert refused("slots -", "slots 15") == .Some(.Invalid { key: "slots" })
+    assert refused("quests 0:", "quests 16:") == .Some(.Invalid { key: "quests" })
     assert refused("day ", "week ") == .Some(.Invalid { key: "week" })
     assert refused("chest_wait 0000", "chest_wait 7ff0") == .Some(.Invalid { key: "chest_wait" })
     assert refused("boost 0000", "boost 40f0") == .Some(.Invalid { key: "boost" })

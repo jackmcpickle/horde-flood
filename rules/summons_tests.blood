@@ -23,6 +23,13 @@ test "the first of a kind teaches a skill, and each later one is a copy" {
     }
 }
 
+test "luck moves on, so two pulls differ" {
+    let p = funded(0.0, 0, 1800)
+    p.summons = 300
+    let first = p.summon(.Ten)?
+    assert p.summon(.Ten)? != first
+}
+
 test "the summoner levels after 5, 15, 30, 45, 65, 90, 125, 180 and 270 summons" {
     let marks: [u64; 9] = [5, 15, 30, 45, 65, 90, 125, 180, 270]
     for i in 0..marks.len() {

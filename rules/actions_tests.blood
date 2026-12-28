@@ -208,12 +208,16 @@ test "travel needs an open zone, and pays like a prestige" {
     win(mut p, 3)
     assert p.travel(1)? == 0
     assert p.zone() == 1 && p.level() == 1 && p.crowns() == 120
+    quest_of(mut p, .Prestige)
+    p.killed(.Orc, 5.0)
+    // Too early to pay, so no prestige for the quest; and the last kills stay behind.
+    assert p.travel(2)? == 0 && progress(p) == 0.0 && p.fresh_gold == 0.0
 }
 
 test "levels 5, 10, 15 and 20 pay 25, 25, 50 and 100 gems" {
     let p = player()
     for level in 1..=22u32 { assert p.level_cleared().gems == (match level { 5 => 25, 10 => 25, 15 => 50, 20 => 100, _ => 0 }) }
-    assert p.zones_open() == 2 && p.cleared_in(2) == 0
+    assert p.zones_open() == 2 && p.cleared_in(2) == 0 && p.cleared_in(3) == 0
 }
 
 test "milestones pay gems the first time in each zone" {
