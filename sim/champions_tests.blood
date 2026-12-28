@@ -56,7 +56,7 @@ const STURDY: f32 = 10000.0
 priv fn target_range(move heroes: Vec<rules.Champion>, move towers: Vec<rules.Turret>) -> Battle {
     let p = plan(RANGE, 1)
     for f in mut p.bands { f.stats = rules.Stats { hp: STURDY, speed: 0.0, aggro: 0.0, ..f.stats } }
-    Battle.new(rules.Plan { pour: 0.0, troops: all_troops(0.0), heroes: move heroes, towers: move towers, ..p })
+    field_battle(rules.Plan { pour: 0.0, troops: all_troops(0.0), heroes: move heroes, towers: move towers, ..p })
 }
 
 /// Hero `kind` at (7, 10) on the open range, who only stands there and uses his ability, once. A hit of it is

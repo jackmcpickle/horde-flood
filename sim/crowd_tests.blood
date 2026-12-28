@@ -15,7 +15,7 @@ priv fn breadth(b: Battle, top: f32, end: f32) -> f32 {
 
 test "the horde squeezes through a pass and spreads out after it" {
     // The hourglass: its neck is row 20, five units wide, and its lower hall opens out below that.
-    let b = Battle.new(rules.Plan { pour: 45.0, troops: [], base_hp: 1.0e6, ..plan(5, 1) })
+    let b = field_battle(rules.Plan { pour: 45.0, troops: [], base_hp: 1.0e6, ..plan(5, 1) })
     run(mut b, 480)
     let neck = breadth(b, 10.0, 10.5)
     let hall = breadth(b, 13.0, 16.0)
@@ -24,7 +24,7 @@ test "the horde squeezes through a pass and spreads out after it" {
 }
 
 test "the horde parts round a rock and uses both sides" {
-    let b = Battle.new(rules.Plan { pour: 40.0, troops: [], base_hp: 1.0e6, ..plan(6, 1) })
+    let b = field_battle(rules.Plan { pour: 40.0, troops: [], base_hp: 1.0e6, ..plan(6, 1) })
     run(mut b, 330)
     let left: u32 = 0
     let right: u32 = 0
@@ -82,7 +82,7 @@ test "orcs pile up against a line that holds" {
     men[0].stats.hp = 1.0e9
     men[0].stats.damage = 0.0
     men[0].stats.mass = 50.0
-    let b = Battle.new(rules.Plan { pour: 30.0, troops: move men, ..plan(FUNNEL, 1) })
+    let b = field_battle(rules.Plan { pour: 30.0, troops: move men, ..plan(FUNNEL, 1) })
     // Across the neck, which is six cells wide from row 24 on.
     for k in 0..24u64 { let _ = put_man(mut b, 0, 6.15 + (k % 12).to_f32() * 0.245, 13.0 + (k / 12).to_f32() * 0.27) }
     run(mut b, 520)

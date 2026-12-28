@@ -216,7 +216,7 @@ test "a tap shoves orcs away from the finger" {
 }
 
 test "nothing counts once the battle is over" {
-    let b = Battle.new(rules.Plan { budget: 1, pour: 0.0, troops: [], ..plan(RANGE, 1) })
+    let b = field_battle(rules.Plan { budget: 1, pour: 0.0, troops: [], ..plan(RANGE, 1) })
     let _ = put_foe(mut b, 0, 7.0, 9.0)
     assert b.tap(7.0, 9.0) && b.killed == 1
     b.step()

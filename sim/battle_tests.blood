@@ -2,7 +2,7 @@
 namespace sim
 
 test "orcs pour in at the plan's rate until the budget has come" {
-    let b = Battle.new(rules.Plan { budget: 100, pour: 20.0, troops: [], ..plan(FUNNEL, 1) })
+    let b = field_battle(rules.Plan { budget: 100, pour: 20.0, troops: [], ..plan(FUNNEL, 1) })
     run(mut b, 90)
     assert b.poured >= 58 && b.poured <= 60
     run(mut b, 90)
@@ -10,7 +10,7 @@ test "orcs pour in at the plan's rate until the budget has come" {
 }
 
 test "a jam at the gates makes orcs wait, not vanish" {
-    let b = Battle.new(rules.Plan { budget: 5000, pour: 2000.0, troops: [], ..plan(FUNNEL, 1) })
+    let b = field_battle(rules.Plan { budget: 5000, pour: 2000.0, troops: [], ..plan(FUNNEL, 1) })
     run(mut b, 60)
     assert b.poured < 1500 && b.poured > 150
     assert b.foes == b.poured && b.left == 5000
@@ -21,7 +21,7 @@ test "each troop marches out at its own rate, up to 1,200 in all" {
     two.truncate(2)
     two[0].rate = 6.0
     two[1].rate = 2.0
-    let b = Battle.new(rules.Plan { pour: 0.0, troops: move two, ..plan(RANGE, 1) })
+    let b = field_battle(rules.Plan { pour: 0.0, troops: move two, ..plan(RANGE, 1) })
     run(mut b, 150)
     let archers: u64 = 0
     for r in b.bodies.row { if r.to_u64() == b.troop_row(1) { archers += 1 } }
@@ -42,7 +42,7 @@ test "a soldier who is due marches out at once" {
 test "killing the whole budget clears the level, and every kill pays its gold" {
     let army = all_troops(6.0)
     army.truncate(2)
-    let b = Battle.new(rules.Plan { budget: 40, pour: 40.0, troops: move army, base_hp: 1000.0, ..plan(FUNNEL, 1) })
+    let b = field_battle(rules.Plan { budget: 40, pour: 40.0, troops: move army, base_hp: 1000.0, ..plan(FUNNEL, 1) })
     let gold: f64 = 0.0
     let kills: u32 = 0
     for _ in 0..1500u64 {
@@ -61,7 +61,7 @@ test "killing the whole budget clears the level, and every kill pays its gold" {
 }
 
 test "an orc that gets through costs the base its damage; at 0 the level is lost" {
-    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], base_hp: 6.0, ..plan(FUNNEL, 1) })
+    let b = field_battle(rules.Plan { pour: 0.0, troops: [], base_hp: 6.0, ..plan(FUNNEL, 1) })
     let _ = put_foe(mut b, 0, 7.5, 18.4)
     run(mut b, 45)
     assert b.base_hp == 5.0 && b.leaked == 1 && b.outcome is .Fighting
@@ -82,7 +82,7 @@ test "an undefended lane lets every orc through to the base" {
     for map in [0u32, 1, 4, 8, 14] {
         let bands = all_bands()
         for s in mut bands { s.stats.speed = 2.4 }
-        let b = Battle.new(rules.Plan { pour: 60.0, budget: 24, base_hp: 1000.0, troops: [], bands: move bands, ..plan(map, 2) })
+        let b = field_battle(rules.Plan { pour: 60.0, budget: 24, base_hp: 1000.0, troops: [], bands: move bands, ..plan(map, 2) })
         for _ in 0..24u64 { if b.left > 0 { run(mut b, 50) } }
         std.test.assert_eq("through ${rules.map_name(map)}", b.leaked, 24)
         assert b.outcome is .Cleared
@@ -90,7 +90,7 @@ test "an undefended lane lets every orc through to the base" {
 }
 
 test "marks run from far to near and show everybody alive" {
-    let b = Battle.new(plan(RANGE, 3))
+    let b = field_battle(plan(RANGE, 3))
     let rng = Rng.new(3)
     crowd(mut b, mut rng, 60, 150)
     b.cast(spell(.Static, 1.0))
@@ -115,7 +115,7 @@ test "nor does one with heroes and towers" {
     for trio in 0..5u64 {
         let p = siege(RANGE, 0, 0).plan.clone()
         let heroes = [rules.Champion { cooldown: 0.5, ..hero(trio * 3 + k, .Third, 40.0, 1.0e6) } for k in 0..3u64]
-        let b = Battle.new(rules.Plan { heroes: move heroes, towers: [turret(trio * 3 + k, k.to_u32(), 1.0) for k in 0..3u64], ..p })
+        let b = field_battle(rules.Plan { heroes: move heroes, towers: [turret(trio * 3 + k, k.to_u32(), 1.0) for k in 0..3u64], ..p })
         let r = Rng.new(3)
         crowd(mut b, mut r, 150, 500)
         for g in mut b.guns { g.clock = 5.0 }

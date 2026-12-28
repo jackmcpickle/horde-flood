@@ -129,11 +129,14 @@ priv fn shares(f: Fork, left: u64, right: u64) -> bool {
     l > 0 && r > 0 && b.leaked == 0
 }
 
-test "fork defenders never crowd one road and leave another attack unanswered" {
-    verify.property(.{ seed: 85, trials: 32, shrink_replays: 3 }) { mut t =>
+priv fn all_share(seed: u64) needs { std.test.Asserts } {
+    verify.property(.{ seed, trials: 16, shrink_replays: 3 }) { mut t =>
         shares(draw_fork(mut t), 1 + t.pick(8), 1 + t.pick(8))
     }
 }
+
+test "fork defenders never crowd one road and leave another attack unanswered" { all_share(85) }
+test "fork defenders never crowd one road, on other forks" { all_share(89) }
 
 /// Measure real sideways travel, ignoring jostling of less than a cell.
 @derive(Copy)

@@ -5,7 +5,7 @@ namespace sim
 priv fn dummies(hp: f32) -> Battle {
     let p = plan(RANGE, 1)
     for f in mut p.bands { f.stats = rules.Stats { hp, speed: 0.0, aggro: 0.0, ..f.stats } }
-    Battle.new(rules.Plan { pour: 0.0, troops: all_troops(0.0), ..p })
+    field_battle(rules.Plan { pour: 0.0, troops: all_troops(0.0), ..p })
 }
 
 /// What orc `id` has lost so far.
@@ -268,7 +268,7 @@ test "the air holds only so many shots and grenades, and more are left out" {
 
 test "a soldier doesn't go for an orc behind a long wall, however near it is" {
     // The first bar of the zigzag: three rows thick, open from x 10 on.
-    let b = still(1)
+    let b = still(BARS)
     let _ = put_foe(mut b, 0, 9.25, 4.25)
     for (x, sees) in [(9.25f32, false), (9.75, true)] {
         b.grid.sort(b.bodies)

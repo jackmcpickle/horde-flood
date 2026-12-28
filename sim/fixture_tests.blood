@@ -38,11 +38,7 @@ priv fn plan(map: u32, seed: u64) -> rules.Plan {
 }
 
 /// A battle where nobody comes unless a test puts them there. Orcs are still due, so it doesn't end.
-priv fn still(map: u32) -> Battle { Battle.new(rules.Plan { pour: 0.0, troops: all_troops(0.0), ..plan(map, 1) }) }
-
-/// The maps with these names in mind: a long road, and the widest field.
-const FUNNEL: u32 = 3
-const RANGE: u32 = 14
+priv fn still(map: u32) -> Battle { field_battle(rules.Plan { pour: 0.0, troops: all_troops(0.0), ..plan(map, 1) }) }
 
 priv fn put_foe(mut b: Battle, band: u64, x: f32, y: f32) -> u32 {
     b.bodies.add(true, band, b.stats[band], Spot { x, y }, 0.5)
@@ -97,15 +93,14 @@ priv fn siege_of(map: u32, men: u32, foes: u32, led: bool) -> Battle {
         // Asha's and Wick's lines, Merrin's hawk and darts; the orb's and the cannon's lines, the rift's pull.
         let heroes = [rules.Champion { cooldown: 2.0, ..hero(k, .Third, 40.0, 1.0e9) } for k in [13u64, 1, 4]]
         let p = b.plan.clone()
-        b = Battle.new(rules.Plan { heroes: move heroes, towers: [turret(3, 0, 40.0), turret(10, 1, 40.0), turret(13, 2, 40.0)], ..p })
+        b = field_battle(rules.Plan { heroes: move heroes, towers: [turret(3, 0, 40.0), turret(10, 1, 40.0), turret(13, 2, 40.0)], ..p })
     }
     let r = Rng.new(3)
     crowd(mut b, mut r, men, foes)
     move b
 }
 
-/// The hourglass, and the row its neck begins at.
-const GLASS: u32 = 5
+/// The row at which the neck of `GLASS` begins.
 const NECK: u64 = 20
 
 /// The same fight with every orc above the neck and every soldier in it or below, too heavy to be pushed out.
@@ -126,5 +121,5 @@ priv fn endless(map: u32, heft: f32) -> Battle {
     for f in mut p.bands { f.stats.hp = 1.0e12 }
     let kinds = p.troops
     kinds.truncate(9)
-    Battle.new(rules.Plan { base_hp: 1.0e12, budget: 4000000000, pour: 0.0, troops: move kinds, ..p })
+    field_battle(rules.Plan { base_hp: 1.0e12, budget: 4000000000, pour: 0.0, troops: move kinds, ..p })
 }

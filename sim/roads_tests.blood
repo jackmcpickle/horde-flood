@@ -37,7 +37,7 @@ priv fn covered(map: u32, row: u64, roads: [Spot]) -> bool {
     p.troops[0].rate = 4.0
     p.bands[0].stats.speed = 0.0
     p.bands[0].stats.hp = 1.0
-    let b = Battle.new(move p)
+    let b = field_battle(move p)
     for at in roads {
         if axis_y(at.y) == row { let _ = put_foe(mut b, 0, at.x, at.y) }
     }
@@ -49,10 +49,10 @@ priv fn covered(map: u32, row: u64, roads: [Spot]) -> bool {
     b.killed == b.poured
 }
 
-/// Split the maps across three test workers so even the long winding roads fit the test timeout.
+/// Split the maps across nine tests so even the long winding roads fit the test timeout.
 priv fn check_roads(group: u32) needs { std.test.Asserts } {
     for map in 0..rules.MAPS {
-        if map % 3 != group { continue }
+        if map % 9 != group { continue }
         let roads = crossings(map)
         for row in SECTIONS {
             std.test.assert_eq("${rules.map_name(map)}, row $row", covered(map, row, roads), true)
@@ -60,6 +60,12 @@ priv fn check_roads(group: u32) needs { std.test.Asserts } {
     }
 }
 
-test "warriors reach each road used by a wave from every gate, maps 1, 4, 7 and onward" { check_roads(0) }
-test "warriors reach each road used by a wave from every gate, maps 2, 5, 8 and onward" { check_roads(1) }
-test "warriors reach each road used by a wave from every gate, maps 3, 6, 9 and onward" { check_roads(2) }
+test "warriors reach each road used by a wave from every gate, maps 1 and 10" { check_roads(0) }
+test "warriors reach each road used by a wave from every gate, maps 2 and 11" { check_roads(1) }
+test "warriors reach each road used by a wave from every gate, maps 3 and 12" { check_roads(2) }
+test "warriors reach each road used by a wave from every gate, maps 4 and 13" { check_roads(3) }
+test "warriors reach each road used by a wave from every gate, maps 5 and 14" { check_roads(4) }
+test "warriors reach each road used by a wave from every gate, maps 6 and 15" { check_roads(5) }
+test "warriors reach each road used by a wave from every gate, maps 7 and 16" { check_roads(6) }
+test "warriors reach each road used by a wave from every gate, maps 8 and 17" { check_roads(7) }
+test "warriors reach each road used by a wave from every gate, maps 9 and 18" { check_roads(8) }

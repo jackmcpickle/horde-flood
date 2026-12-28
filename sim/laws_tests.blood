@@ -64,7 +64,7 @@ priv fn start(r: Ride) -> Battle {
     // Champions of a weak army, so that the horde lasts. The heroes' cooldowns are short, to see more of them.
     let heroes = [rules.Champion { cooldown: 1.0, ..hero(h.0, FORMS[h.1], 0.5, 20.0) } for h in r.heroes]
     let towers = [turret(r.towers[k], k.to_u32(), 0.1) for k in 0..r.towers.len()]
-    let b = Battle.new(rules.Plan { troops: move army, heroes: move heroes, towers: move towers, breakthrough: 3, ..plan(r.map, r.seed) })
+    let b = field_battle(rules.Plan { troops: move army, heroes: move heroes, towers: move towers, breakthrough: 3, ..plan(r.map, r.seed) })
     to_the_front(mut b)
     let rng = Rng.new(r.seed)
     crowd_in(mut b, mut rng, r.van, 0, 1, 3)
@@ -252,7 +252,7 @@ test "the same plan, seed, casts and taps give the same battle" {
 test "the same plan and seed give identical marks after 600 steps, and another seed does not" {
     let ends: Vec<u64> = []
     for seed in [5u64, 5, 6] {
-        let b = Battle.new(rules.Plan { pour: 5.0, ..plan(7, seed) })
+        let b = field_battle(rules.Plan { pour: 5.0, ..plan(7, seed) })
         run(mut b, 600)
         let marks: Vec<Mark> = []
         ends.push(digest(b, mut marks))

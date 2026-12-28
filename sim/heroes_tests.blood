@@ -2,7 +2,7 @@
 namespace sim
 
 test "heroes leave the base first, all three, and don't count as soldiers" {
-    let b = Battle.new(rules.Plan { pour: 0.0, heroes: [hero(0, .First, 40.0, 100.0), hero(1, .First, 40.0, 100.0), hero(2, .First, 40.0, 100.0)], ..plan(FUNNEL, 1) })
+    let b = field_battle(rules.Plan { pour: 0.0, heroes: [hero(0, .First, 40.0, 100.0), hero(1, .First, 40.0, 100.0), hero(2, .First, 40.0, 100.0)], ..plan(FUNNEL, 1) })
     b.step()
     assert b.bodies.n == 3 && b.soldiers == 0
     let marks: Vec<Mark> = []
@@ -16,7 +16,7 @@ test "heroes leave the base first, all three, and don't count as soldiers" {
 test "a hero walks up to the gates, stays there, and never wins the battle by leaving" {
     let c = hero(0, .First, 40.0, 100.0)
     c.stats.speed = 5.0
-    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], heroes: [c], breakthrough: 1, ..plan(FUNNEL, 1) })
+    let b = field_battle(rules.Plan { pour: 0.0, troops: [], heroes: [c], breakthrough: 1, ..plan(FUNNEL, 1) })
     run(mut b, 300)
     let .Some(i) = b.leader(0) else { return assert false }
     assert b.bodies.y[i] < 3.0 && b.bodies.y[i] > 0.5
@@ -43,7 +43,7 @@ test "a hero is hurt like anybody but never thrown, and once fallen stays away, 
 
 test "a hero's fall is told once, and his kills pay like any other" {
     let c = hero(0, .First, 40.0, 1.0)
-    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], heroes: [c], ..plan(RANGE, 1) })
+    let b = field_battle(rules.Plan { pour: 0.0, troops: [], heroes: [c], ..plan(RANGE, 1) })
     b.step()
     b.bodies.x[0] = 7.0
     b.bodies.y[0] = 10.0

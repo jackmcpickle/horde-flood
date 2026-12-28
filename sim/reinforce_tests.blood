@@ -39,7 +39,7 @@ priv fn shares_of(b: Battle) -> Close {
 priv fn few(count: u64, rate: f32) -> Battle {
     let army = all_troops(rate)
     army.truncate(count)
-    let b = Battle.new(rules.Plan { troops: move army, ..plan(RANGE, 5) })
+    let b = field_battle(rules.Plan { troops: move army, ..plan(RANGE, 5) })
     let r = Rng.new(5)
     crowd(mut b, mut r, 40, 150)
     run(mut b, 40)

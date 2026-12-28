@@ -57,7 +57,7 @@ test "a tower with nobody in reach waits, and orcs walk by without hurting it" {
 }
 
 test "a tower's kills pay and count" {
-    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], towers: [turret(4, 2, 100.0)], ..plan(RANGE, 1) })
+    let b = field_battle(rules.Plan { pour: 0.0, troops: [], towers: [turret(4, 2, 100.0)], ..plan(RANGE, 1) })
     for s in mut b.stats { s.speed = 0.0 }
     let _ = block(mut b, 7.5, 9.0, 3, 3)
     let gold: f64 = 0.0

@@ -385,6 +385,8 @@ priv fn all_face(l: Layout, bug: bool) -> bool {
         let off = std.f32.abs(looks - std.f32.atan2(b.bodies.y[t] - b.bodies.y[i], b.bodies.x[t] - b.bodies.x[i]))
         let off = fmin(off, std.f32.abs(6.2831855 - off))
         let far = b.stats[b.bodies.row[i].to_u64()].attack is .Shot | .Lob | .Cone
+        // A thrower walks on as it throws, and has turned back to its road by now.
+        if b.bodies.foe[i] && far { continue }
         if off * 57.29578 > (if far { 14.05 } else { 65.05 }) { return false }
     }
     true
