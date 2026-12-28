@@ -116,22 +116,6 @@ pub fn Grid.look(mut g: Grid, ways: [u16], foe_eyes: bool) {
     }
 }
 
-/// The way from a cell to the nearest enemy that a soldier there knows of, if that enemy is nearer to the
-/// base: the horde has slipped past him. `home` is how far each cell is from the base.
-pub fn Grid.behind(g: Grid, ways: [u16], home: [f32], c: u64) -> Option<Spot> {
-    if g.near[c] == NONE || g.steps[c] == 0 || home[g.near[c].to_u64()] >= home[c] { return .None }
-    for d in 0..8u64 {
-        let w = ways[c * 8 + d]
-        if w != NONE && g.steps[w.to_u64()] < g.steps[c] {
-            let a = centre(c)
-            let b = centre(w.to_u64())
-            let far = std.f32.sqrt(near2(a, b))
-            return .Some(Spot { x: (b.x - a.x) / far, y: (b.y - a.y) / far })
-        }
-    }
-    .None
-}
-
 /// The enemy that a body at (x, y) goes for: the closest in the 3 by 3 cells round the nearest cell with one.
 pub fn Grid.target(g: Grid, b: Bodies, foe: bool, x: f32, y: f32, aggro: f32) -> Option<u64> {
     let c = cell_at(x, y) + if foe { CELLS } else { 0 }

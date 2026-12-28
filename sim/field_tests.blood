@@ -24,8 +24,13 @@ priv fn field_in(t: Terrain, piece: u64) -> Field {
 /// Shortens every way by every step until nothing gets shorter.
 priv fn cost_twin(t: Terrain) -> Vec<f32> {
     let g = Ground.new(rules.map_rows(t.map))
-    let w = slow_cells(t.salt)
-    let cost: Vec<f32> = [if g.cells[c] == BASE { 0.0f32 } else { FAR } for c in 0..CELLS]
+    let start: Vec<f32> = [if g.cells[c] == BASE { 0.0f32 } else { FAR } for c in 0..CELLS]
+    let flat = Vec.filled<f32>(CELLS, 0.0)
+    relaxed(g, slow_cells(t.salt), move start, flat, 1.0)
+}
+
+/// From cells that cost `cost` to begin with. A step to a lower `height` costs `down` times as much.
+priv fn relaxed(g: Ground, w: [f32], move cost: Vec<f32>, height: [f32], down: f32) -> Vec<f32> {
     let changed = true
     while changed {
         changed = false
@@ -39,7 +44,8 @@ priv fn cost_twin(t: Terrain) -> Vec<f32> {
                         // Both cells beside a diagonal have to be open.
                         if g.cells[n] == WALL || g.cells[y * COLS + i] == WALL || g.cells[j * COLS + x] == WALL { continue }
                         let half: f32 = if i != x && j != y { 0.35355338 } else { 0.25 }
-                        let far = cost[n] + half * (w[n] + w[c])
+                        let slope: f32 = if height[n] < height[c] { down } else { 1.0 }
+                        let far = cost[n] + half * (w[n] + w[c]) * slope
                         if far < cost[c] {
                             cost[c] = far
                             changed = true
@@ -68,4 +74,47 @@ priv fn all_of(f: Field) -> Vec<u32> {
 
 test "a field worked out in pieces is the same as one worked out at once" {
     verify.compare<Terrain, Vec<u32>>(.{ name: "pieces", seed: 8, trials: 15 }, { mut t: std.Tape => draw_terrain(mut t) }, { t: Terrain => all_of(field_in(t, t.piece)) }, { t: Terrain => all_of(field_in(t, CELLS * 2)) })
+}
+
+/// Orcs in up to twelve places, some named twice, and heights of any kind.
+priv fn draw_prey(mut t: std.Tape, g: Ground) -> (Vec<u32>, Vec<f32>) {
+    let (goals, extra): (Vec<u32>, Vec<f32>) = ([], [])
+    for _ in 0..t.pick(13) {
+        let c = t.pick(CELLS)
+        if g.cells[c] == WALL { continue }
+        for _ in 0..1 + t.pick(2) {
+            goals.push(c.to_u32())
+            extra.push(t.pick(40).to_f32() * 0.25)
+        }
+    }
+    (goals, extra)
+}
+
+/// `Field.begin_from` and `advance_uphill` against the twin. `level` plants the mistake of forgetting the slopes.
+priv fn hunts_well(mut t: std.Tape, level: bool) -> bool {
+    let g = Ground.new(rules.map_rows(t.pick(rules.MAPS.to_u64()).to_u32()))
+    let salt = t.pick(1000)
+    let w = slow_cells(salt)
+    let r = Rng.new(salt + 1)
+    let height: Vec<f32> = [r.pick(6).to_f32() for _ in 0..CELLS]
+    let (goals, extra) = draw_prey(mut t, g)
+    let piece = 1 + t.pick(400)
+    let f = Field.new(g)
+    f.begin_from(goals, extra)
+    while !f.advance_uphill(w, height, if level { 1.0 } else { 4.0 }, piece) {}
+    let start = Vec.filled<f32>(CELLS, FAR)
+    for k in 0..goals.len() { start[goals[k].to_u64()] = fmin(start[goals[k].to_u64()], extra[k]) }
+    let twin = relaxed(g, w, move start, height, 4.0)
+    for c in 0..CELLS {
+        if std.f32.abs(f.cost[c] - twin[c]) > 0.01 + twin[c] * 0.0001 { return false }
+        // A direction is a unit vector, or nothing at all.
+        let long = f.dx[c] * f.dx[c] + f.dy[c] * f.dy[c]
+        if !std.f32.is_finite(long) || (long != 0.0 && std.f32.abs(long - 1.0) > 0.01) { return false }
+    }
+    true
+}
+
+test "the way to the orcs is the cheapest from everywhere, slopes and all, and always leads somewhere" {
+    verify.property(seed: 41, trials: 12) { mut t => hunts_well(mut t, false) }
+    verify.breaks("slopes forgotten", verify.check(.{ seed: 41, trials: 12 }) { mut t => hunts_well(mut t, true) }, .{}).assert_caught()
 }

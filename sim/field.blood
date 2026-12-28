@@ -100,9 +100,24 @@ pub fn Field.begin(mut f: Field, goals: [u32]) {
     }
 }
 
+/// The same from goals that are not all as good: `extra[k]`, never negative, is what goal `k` costs by
+/// itself. Of a goal named twice the cheaper counts.
+pub fn Field.begin_from(mut f: Field, goals: [u32], extra: [f32]) requires extra.len == goals.len {
+    f.begin([])
+    for k in 0..goals.len {
+        let c = goals[k].to_u64()
+        if extra[k] >= f.next[c] { continue }
+        f.next[c] = extra[k]
+        f.push(extra[k], goals[k])
+    }
+}
+
 /// Visits up to `visits` more cells. True once the new field is complete and in use.
 /// `weight` is how slow each cell is to cross, 1 for even ground.
-pub fn Field.advance(mut f: Field, weight: [f32], visits: u64) -> bool {
+pub fn Field.advance(mut f: Field, weight: [f32], visits: u64) -> bool { f.advance_uphill(weight, [], 1.0, visits) }
+
+/// The same, where a step to a lower `height` costs `down` times as much. No heights are even ground.
+pub fn Field.advance_uphill(mut f: Field, weight: [f32], height: [f32], down: f32, visits: u64) -> bool {
     let left = visits
     while left > 0 {
         if f.keys.len() == 0 {
@@ -119,7 +134,9 @@ pub fn Field.advance(mut f: Field, weight: [f32], visits: u64) -> bool {
             if w == NOWHERE { continue }
             let n = w.to_u64()
             if f.done[n] { continue }
-            let far = here + pace(d) * (weight[c] + weight[n])
+            // The walker comes from `n` to `c`.
+            let slope: f32 = if height.len > 0 && height[c] < height[n] { down } else { 1.0 }
+            let far = here + pace(d) * (weight[c] + weight[n]) * slope
             if far < f.next[n] {
                 f.next[n] = far
                 f.push(far, n.to_u32())
@@ -156,6 +173,8 @@ priv fn Field.finish(mut f: Field) {
             sx += STEP_X[d].to_f32() * UNIT[d] * fall
             sy += STEP_Y[d].to_f32() * UNIT[d] * fall
         }
+        // A goal that costs something, with no better one beside it: nowhere to go from here.
+        if best == 0.0 { continue }
         let n = std.f32.sqrt(sx * sx + sy * sy)
         // Where the ways round a rock part, their sum points at the rock: take one of them.
         if n < best * 1.05 {

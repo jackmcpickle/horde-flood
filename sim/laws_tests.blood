@@ -261,8 +261,8 @@ test "the same plan and seed give identical marks after 600 steps, and another s
     assert ends[0] != ends[2]
 }
 
-priv fn law_with(bug: Bug) -> verify.Proof<()> {
-    verify.check(.{ name: "$bug", seed: 13, trials: 12, shrink_replays: 8 }) { mut t => ride(draw_ride(mut t, 25), bug).is_empty() }
+priv fn law_with(bug: Bug, trials: u64 = 12) -> verify.Proof<()> {
+    verify.check(.{ name: "$bug", seed: 13, trials, shrink_replays: 8 }) { mut t => ride(draw_ride(mut t, 25), bug).is_empty() }
 }
 
 test "a planted bug in a battle breaks a law" {
@@ -278,8 +278,9 @@ test "a planted bug in a battle breaks a law" {
         verify.breaks("a purchase that heals", law_with(.FreeHealing), .{})
         verify.breaks("a soldier who stays in a gate", law_with(.Loiterer), .{})
         verify.breaks("a soldier counted out twice", law_with(.OutTwice), .{})
-        verify.breaks("a breakthrough paid twice", law_with(.PaidTwice), .{})
-        verify.breaks("a breakthrough paid short", law_with(.ShortPaid), .{})
+        // Few of these short battles get as far as a breakthrough.
+        verify.breaks("a breakthrough paid twice", law_with(.PaidTwice, 60), .{})
+        verify.breaks("a breakthrough paid short", law_with(.ShortPaid, 60), .{})
         verify.breaks("a hero counted as a soldier", law_with(.HeroDrafted), .{})
         verify.breaks("a hero thrown like a soldier", law_with(.HeroThrown), .{})
         verify.breaks("a hero mistaken for another body", law_with(.HeroLost), .{})

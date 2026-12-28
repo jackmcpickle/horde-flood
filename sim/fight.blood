@@ -138,17 +138,13 @@ priv fn Battle.act(mut b: Battle, i: u64) {
     b.stroll(i, me, foe, walk)
 }
 
-/// Follows the flow: orcs to the base, soldiers out through the gates, unless orcs have slipped past them.
+/// Follows the flow: orcs to the base, soldiers to the orcs, or out through the gates when there are none to reach.
 priv fn Battle.stroll(mut b: Battle, i: u64, me: Spot, foe: bool, speed: f32) {
-    if !foe && b.grid.behind(b.down.ways, b.home, cell_at(me.x, me.y)) is .Some(back) {
-        b.crowd.wx[i] = back.x * speed
-        b.crowd.wy[i] = back.y * speed
-        b.face(i, back.x, back.y)
-        return
-    }
     // A hero holds the gate rather than leave by it.
     if b.up.cost[cell_at(me.x, me.y)] < DOORSTEP && b.hero_of(i) is .Some(_) { return }
-    let d = if foe { b.down.dir(b.ground, me.x, me.y) } else { b.up.dir(b.ground, me.x, me.y) }
+    let d = if foe { b.down.dir(b.ground, me.x, me.y) }
+    else if b.hunt.cost[cell_at(me.x, me.y)] < FAR { b.hunt.dir(b.ground, me.x, me.y) }
+    else { b.up.dir(b.ground, me.x, me.y) }
     if b.ground.roomy[cell_at(me.x, me.y)] {
         // Everybody has a lean of their own, or they would all walk in one file.
         let lean = ((b.bodies.id[i] % 17).to_f32() - 8.0) * 0.05

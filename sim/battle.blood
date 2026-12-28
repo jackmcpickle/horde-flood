@@ -154,6 +154,14 @@ pub struct Battle {
     /// The way to the base, round the crowd, and the way to the gates.
     down: Field
     up: Field
+    /// Where soldiers walk while there are orcs: towards them, by the road that needs them most. It leads nowhere,
+    /// and `up` counts, when there are none to reach.
+    hunt: Field
+    /// One look at the field, for the whole of one `hunt`: the cells with orcs, what each costs by itself, and how
+    /// slow every cell is to cross for a soldier.
+    prey: Vec<u32>
+    want: Vec<f32>
+    march: Vec<f32>
     /// How slow each cell is to cross, for `down`.
     load: Vec<f32>
     even: Vec<f32>
@@ -212,6 +220,10 @@ fn Battle.on_ground(move plan: rules.Plan, move ground: Ground) -> Battle {
     down.begin(ground.base)
     let _ = down.advance(even, CELLS + 1)
     let home = down.cost.clone()
+    let hunt = Field.new(ground)
+    hunt.begin([])
+    let _ = hunt.advance(even, 1)
+    hunt.begin([])
     down.begin(ground.base)
     let stats: Vec<rules.Stats> = []
     for f in plan.bands { stats.push(f.stats) }
@@ -222,6 +234,7 @@ fn Battle.on_ground(move plan: rules.Plan, move ground: Ground) -> Battle {
     Battle {
         rng: Rng.new(plan.seed), due: Vec.filled<f32>(plan.troops.len(), 0.0),
         plan: move plan, base_hp, left, ground: move ground, down: move down, up: move up,
+        hunt: move hunt, prey: Vec.with_capacity<u32>(CELLS), want: Vec.with_capacity<f32>(CELLS), march: Vec.filled<f32>(CELLS, 1.0),
         load: Vec.filled<f32>(CELLS, 1.0), even: move even, home: move home,
         events: Vec.with_capacity<Event>(MAX_BODIES * 2), early: Vec.with_capacity<Event>(MAX_FX * 2),
         bodies: Bodies.new(), grid: Grid.new(), crowd: Crowd.new(), stats: move stats,
@@ -292,6 +305,37 @@ priv fn Battle.reroute(mut b: Battle) {
         b.load[c] += (now - b.load[c]) * 0.1
     }
     if b.down.advance(b.load, VISITS) { b.down.begin(b.ground.base) }
+    if b.hunt.advance_uphill(b.march, b.home, YIELD, VISITS) { b.track() }
+}
+
+/// What a soldier already on a road adds to its length, in the eyes of the next. He counts in the 3 by 3 cells round
+/// him, so nobody saves it by walking beside him.
+const HELD: f32 = 0.45
+/// The most that soldiers can slow a cell.
+const HELD_MOST: f32 = 4.0
+/// A lone orc is worth this many metres less of a walk than a pack.
+const LONE: f32 = 1.0
+/// Of two packs as far away, the one nearer to the base comes first: by this much a metre.
+const URGENT: f32 = 0.15
+
+/// Walking back towards the base counts this many times over: whoever has orcs ahead on his own road stays there, unless
+/// the need behind him is much nearer.
+const YIELD: f32 = 4.0
+
+/// Looks where the orcs and the soldiers are, and starts working out who should go where. The roads that soldiers
+/// hold already seem longer, so the next ones take the others; roads without orcs lead nowhere.
+priv fn Battle.track(mut b: Battle) {
+    b.prey.clear()
+    b.want.clear()
+    for c in 0..CELLS {
+        if b.ground.cells[c] == WALL { continue }
+        let edge: f32 = if b.ground.roomy[c] { 1.0 } else { 1.3 }
+        b.march[c] = edge + fmin(b.grid.thick[c].to_f32() * HELD, HELD_MOST)
+        if b.grid.count(true, c) == 0 || b.home[c] >= FAR { continue }
+        b.prey.push(c.to_u32())
+        b.want.push(LONE / fmax(b.grid.thick[CELLS + c].to_f32(), 1.0) + b.home[c] * URGENT)
+    }
+    b.hunt.begin_from(b.prey.view_of(), b.want.view_of())
 }
 
 /// The dead leave, orcs at the base count as through and soldiers at a gate as out, and the battle may be over.
