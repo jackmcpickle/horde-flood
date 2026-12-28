@@ -119,3 +119,17 @@ test "nobody hears a game that is out of sight or that they can't listen to" {
         s.close()
     }
 }
+
+test "nothing is asked of the sound before the first picture, and nothing is lost by waiting" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+        let s = Session.open(.Some(HOUSE), rules.SHIPPED)
+        s.app.director.news(.Tab)
+        s.listen(true)
+        watch_on(mut s, 50)
+        // Still waiting to be sent.
+        assert !s.app.director.out.is_empty()
+        watch_on(mut s, 50)
+        assert s.app.director.out.is_empty()
+        s.close()
+    }
+}

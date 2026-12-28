@@ -178,7 +178,8 @@ priv fn Bot.cast(mut me: Bot) {
         return
     }
     for i in 0..me.p.skill_slots().len() {
-        if me.p.skill_slots()[i] is .Some(s) { me.run.cast(mut me.p, s) catch { _ => () } }
+        // What isn't ready waits for the next time.
+        if me.p.skill_slots()[i] is .Some(s) && me.run.wait(s) <= 0.0 { let _ = try me.run.cast(mut me.p, s) }
     }
 }
 

@@ -10,6 +10,8 @@ pub linear struct Session {
     priv home: Option<str>
     /// The player can't listen now.
     priv deaf: bool = false
+    /// The first picture has had its turn. Making the sounds takes a while, so nothing is asked of them before.
+    priv pictured: bool = false
 }
 
 /// Reads the save in `dir`, pays the player for the time since, and starts the sound. Without `dir`, or if the save
@@ -21,12 +23,14 @@ pub fn Session.open(dir: Option<str>, flags: rules.Flags) -> Session needs { std
 }
 
 /// The host woke, perhaps because the display `ticked`. Lets the time pass, passes on the sound, and saves when it
-/// is time. Returns the seconds to show in a new picture, or nothing if none is due.
+/// is time. Returns the seconds to show in a new picture, or nothing if none is due. The sounds of the first turn
+/// go out with the second.
 pub fn Session.turn(mut s: Session, ticked: bool) -> Option<f32> needs { std.sys.Fs, std.sys.Clock } {
     let at = now()
     let turn = s.watch.turn(ticked, at)
     if turn.seconds is .Some(seconds) { s.app.pass(seconds, today()) }
     s.pass_sound()
+    s.pictured = true
     if turn.save || s.app.save_now { s.keep(at) }
     if turn.seconds is .Some(seconds) { .Some(std.f64.min(seconds, AWAY).to_f32()) } else { .None }
 }
@@ -44,7 +48,8 @@ pub fn Session.listen(mut s: Session, on: bool) {
 priv fn Session.pass_sound(mut s: Session) {
     let hush = s.deaf || !s.watch.seen
     if s.app.director.air.hush != hush { s.app.director.hush(hush) }
-    s.wire.send(mut s.app.director)
+    // Silence never waits.
+    if s.pictured || hush { s.wire.send(mut s.app.director) }
 }
 
 priv fn Session.keep(mut s: Session, at: Instant) needs { std.sys.Fs, std.sys.Clock } {
