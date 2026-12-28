@@ -86,4 +86,4 @@ pub fn Field.level(f: Field) -> u32 { f.battle.plan.level }
 pub fn Field.orcs_here(f: Field) -> u32 { f.battle.foes }
 pub fn Field.orcs_left(f: Field) -> u32 { f.battle.left }
 pub fn Field.base_hp(f: Field) -> f32 { f.battle.base_hp }
-pub fn Field.base_full(f: Field) -> f32 { f.battle.plan.base_hp }
+pub fn Field.base_full(f: Field) -> f32 { f.battle.plan().base_hp }

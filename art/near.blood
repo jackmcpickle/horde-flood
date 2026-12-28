@@ -1,0 +1,108 @@
+/// Sprites at the size the camera asks for. 1x sprites are always there; larger ones are drawn when first
+/// seen, a few in each paint, and until then the 1x picture stands in at the larger size.
+namespace art
+
+/// Sizes that sprites are drawn at. Between them a sprite keeps its sharp pixels and is at most an
+/// eleventh too big or too small.
+const SIZES: [f32; 9] = [1.0, 1.19, 1.41, 1.68, 2.0, 2.38, 2.83, 3.36, 4.0]
+
+/// What the zoomed sprites may use, in bytes. When full they start again.
+pub const NEAR_ROOM: u64 = 40 << 20
+const FAR_ROOM: u64 = 9 << 20
+/// New sprite pixels in one paint, in bytes.
+const BAKE_A_PAINT: u64 = 110 * 1024
+
+pub struct Near {
+    pub far: Atlas
+    pub close: Atlas
+    /// 0 when the 1x sprites serve.
+    pub size: u64 = 0
+    zoom: f32 = 1.0
+    pen: Pen
+    baker: Baker
+    /// Bytes of sprites drawn in this paint.
+    pub spent: u64 = 0
+    /// Figures shown scaled in this paint.
+    pub stand_ins: u64 = 0
+    row: Vec<u8>
+}
+
+/// With no sprite drawn yet: each is made when first seen. Quick to open, for tests.
+pub fn Near.empty() -> Near {
+    Near { far: Atlas.new(FAR_ROOM, 180000), close: Atlas.new(NEAR_ROOM, 240000), pen: Pen.new(), baker: Baker.new(), row: Vec.filled(GROWN_MAX * 4, 0u8) }
+}
+
+/// With every 1x sprite drawn.
+pub fn Near.new() -> Near {
+    let n = Near.empty()
+    n.far.fill(mut n.pen, mut n.baker)
+    n
+}
+
+/// The size to draw at for `zoom`: the nearest by ratio.
+fn size_for(zoom: f32) -> u64 {
+    for i in 1..SIZES.len() { if zoom * zoom < SIZES[i - 1] * SIZES[i] { return i - 1 } }
+    SIZES.len() - 1
+}
+
+/// Gets ready for one paint at `zoom`.
+pub fn Near.begin(mut n: Near, zoom: f32) {
+    // While the zoom moves, the figures that stand in cost more, so fewer are drawn sharp.
+    n.spent = if zoom == n.zoom { 0 } else { BAKE_A_PAINT * 2 / 3 }
+    n.zoom = zoom
+    n.stand_ins = 0
+    let size = size_for(zoom)
+    if size != n.size {
+        n.size = size
+        if size > 0 { n.close.resize(SIZES[size]) }
+    }
+}
+
+/// Draws one figure with its middle at (`x`, `y`).
+pub fn Near.figure(
+    mut n: Near, mut dst: Vec<u8>, clip: Clip, kind: u64, facing: f32, walk: f32, strike: f32, x: i64, y: i64, t: Tint
+) {
+    if n.size == 0 {
+        blit(mut dst, clip, n.far.store, n.far_cel(kind, facing, walk, strike), x, y, t)
+        return
+    }
+    let id = n.close.id(kind, facing, walk, strike)
+    if !n.close.ready(id) {
+        if n.spent > BAKE_A_PAINT {
+            n.stand_ins += 1
+            let cel = n.far_cel(kind, facing, walk, strike)
+            blit_grown(mut dst, clip, n.far.store, cel, x, y, t, SIZES[n.size], mut n.row)
+            return
+        }
+        n.make(id)
+    }
+    blit(mut dst, clip, n.close.store, n.close.cels[id], x, y, t)
+}
+
+@inline
+fn Near.far_cel(mut n: Near, kind: u64, facing: f32, walk: f32, strike: f32) -> Cel {
+    let id = n.far.id(kind, facing, walk, strike)
+    if !n.far.ready(id) { n.far.make(id, mut n.pen, mut n.baker) }
+    n.far.cels[id]
+}
+
+fn Near.make(mut n: Near, id: u64) {
+    let before = n.close.store.bytes.len()
+    n.close.make(id, mut n.pen, mut n.baker)
+    let after = n.close.store.bytes.len()
+    n.spent += if after > before { after - before } else { after }
+}
+
+/// Draws one splash of blood: four shapes, four ways round, the same ones at every size.
+pub fn Near.blot(mut n: Near, mut dst: Vec<u8>, clip: Clip, seed: u32, x: i64, y: i64, small: bool) {
+    let turn = ((seed >> 3) & 3).to_f32() * std.f32.HALF_PI
+    let t = Tint {}
+    if small || n.size == 0 {
+        // The 1x set has four shapes.
+        blit(mut dst, clip, n.far.store, n.far_cel(SPLAT, turn, (seed & 3).to_f32() * 0.25, 0.0), x, y, t)
+        return
+    }
+    let id = n.close.id(SPLAT, turn, (seed & 3).to_f32() * 0.25, 0.0)
+    if !n.close.ready(id) { n.make(id) }
+    blit(mut dst, clip, n.close.store, n.close.cels[id], x, y, t)
+}

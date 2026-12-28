@@ -1,0 +1,117 @@
+/// What flies, and what is left behind: missiles, splashes of blood, puffs of dust.
+namespace art
+
+/// A soldier's missile, looking along +x. Those who strike by hand have none, and get a small spark.
+pub fn shot(mut p: Pen, kind: rules.Soldier, m: Pose) {
+    let spin = m.walk * std.f32.TAU
+    match kind {
+        .Archer => {
+            p.rod(-1.0, 0.0, 0.8, 0.0, 0.1, IVORY)
+            p.spike(0.7, 1.35, 0.0, 0.26, STEEL)
+            p.bar(-1.05, 0.0, -0.7, 0.0, 0.24, 0.1, 0xe2483c)
+        }
+        .Wizard => orb(mut p, spin, 0x4fc8ff, 0xb9a4ff)
+        .Shocker => {
+            orb(mut p, spin, 0x38e8f0, 0x9cfff4)
+            p.paint()
+            for i in 0..3u64 {
+                let (s, c) = std.f32.sin_cos(spin + i.to_f32() * 2.1)
+                p.rod(c * 0.3, s * 0.3, c * 1.0 - s * 0.2, s * 1.0 + c * 0.2, 0.08, 0xf2ffff)
+            }
+        }
+        .Grenadier => {
+            p.turn(0.0, 0.0, spin)
+            p.gloss = 1.2
+            p.dot(0.0, 0.0, 0.75, 0x363b4c)
+            p.gloss = 0.0
+            p.paint()
+            p.rod(-0.2, -0.68, -0.2, 0.68, 0.13, 0xff8a2a)
+            p.coat = .Haze
+            p.dot(0.95, 0.0, 0.8, 0xffb040)
+            p.paint()
+            p.dot(0.9, 0.0, 0.22, 0xfff4c0)
+        }
+        .Flamer => {
+            p.coat = .Haze
+            let g = 1.0 + std.f32.sin(spin) * 0.18
+            p.alpha = 0.75
+            p.bar(-0.9, 0.0, 0.5, 0.0, 0.7 * g, 1.35 * g, 0xf2541a)
+            p.alpha = 0.9
+            p.bar(-0.4, 0.2 * (g - 1.0), 0.5, 0.0, 0.5, 0.95 * g, 0xffa52a)
+            p.dot(0.45, 0.0, 0.6 * g, 0xfff0a0)
+        }
+        .Ninja => {
+            p.gloss = 0.8
+            for i in 0..4u64 {
+                p.turn(0.0, 0.0, spin * 0.25 + i.to_f32() * 1.5708)
+                p.quad([0.0, -0.3, 1.0, 0.0, 0.3, 0.3, 0.0, 0.3], 0xe8f0fa)
+            }
+            p.gloss = 0.0
+            p.home()
+            p.paint()
+            p.dot(0.0, 0.0, 0.2, 0x3a3f50)
+        }
+        .Minigunner => {
+            p.coat = .Haze
+            p.bar(-1.6, 0.0, 0.4, 0.0, 0.2, 0.55, 0xffb43c)
+            p.paint()
+            p.bar(-0.9, 0.0, 0.5, 0.0, 0.05, 0.18, 0xfff6cc)
+        }
+        .Warrior | .Valkyrie | .Sapper => orb(mut p, spin, 0xffd070, 0xfff2c8)
+    }
+    p.solid()
+}
+
+fn orb(mut p: Pen, spin: f32, color: u32, light: u32) {
+    p.coat = .Haze
+    p.alpha = 0.85
+    p.dot(0.0, 0.0, 1.5, color)
+    p.bar(-1.4, 0.0, 0.0, 0.0, 0.3, 0.9, color)
+    p.paint()
+    p.dot(0.0, 0.0, 0.52, light)
+    let (s, c) = std.f32.sin_cos(spin)
+    p.dot(c * 0.14, s * 0.14, 0.26, 0xffffff)
+}
+
+/// A number that looks random but depends only on what it is given.
+@overflow(wrap)
+pub fn scramble(n: u32) -> u32 {
+    let h = n * 0x9e3779b1
+    h = (h ^ (h >> 15)) * 0x85ebca77
+    h = (h ^ (h >> 13)) * 0xc2b2ae3d
+    h ^ (h >> 16)
+}
+
+/// 0 to 1, from the same numbers.
+pub fn chance(n: u32) -> f32 { (scramble(n) & 0xffff).to_f32() / 65536.0 }
+
+/// Blood on the ground: a pool and drops thrown forward. Every `variant` is a different splash.
+pub fn splat(mut p: Pen, variant: u32) {
+    p.paint()
+    for i in 0..5u32 {
+        let k = variant * 64 + i
+        let (x, y) = (chance(k) * 0.9 - 0.45, chance(k + 100) * 0.9 - 0.45)
+        p.dot(x, y, 0.3 + chance(k + 200) * 0.32, 0x5c1418)
+    }
+    for i in 0..9u32 {
+        let k = variant * 64 + 20 + i
+        let (s, c) = std.f32.sin_cos((chance(k) - 0.5) * 2.4)
+        let r = 0.8 + chance(k + 300) * 1.3
+        let size = 0.2 - r * 0.055
+        p.bar(c * r * 0.86, s * r * 0.86, c * r, s * r, size * 0.6, size, 0x641619)
+    }
+    p.solid()
+}
+
+/// The puff where a body was: `t` runs 0 to 1 as it opens and thins.
+pub fn puff(mut p: Pen, t: f32) {
+    p.coat = .Haze
+    p.alpha = 0.6 * (1.0 - t)
+    for i in 0..7u32 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.8976 + 0.3)
+        let r = 0.35 + t * (0.75 + chance(i) * 0.5)
+        p.dot(c * r, s * r, 0.75 - t * 0.25 + chance(i + 9) * 0.2, if i % 2 == 0 { 0x9aa27c } else { 0x7c8468 })
+    }
+    p.dot(0.0, 0.0, 0.9 * (1.0 - t) + 0.1, 0xe6e4c4)
+    p.solid()
+}

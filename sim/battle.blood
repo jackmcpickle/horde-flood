@@ -53,7 +53,9 @@ pub struct Mark {
 }
 
 pub struct Battle {
-    pub plan: rules.Plan
+    /// Read it with `Battle.plan`. The bodies, `stats` and `due` all go by it, so nobody outside may change it:
+    /// a purchase during a battle goes through `reinforce`.
+    priv plan: rules.Plan
     pub outcome: Outcome = .Fighting
     pub base_hp: f32
     pub killed: u32 = 0
@@ -84,7 +86,7 @@ pub struct Battle {
     bodies: Bodies
     grid: Grid
     crowd: Crowd
-    /// The plan's troops, then its bands.
+    /// The plan's bands, then its troops, whose list may grow. A body's `row` points in here.
     stats: Vec<rules.Stats>
     shots: Vec<Shot>
     drops: Vec<Drop>
@@ -120,8 +122,8 @@ pub fn Battle.new(move plan: rules.Plan) -> Battle {
     let _ = down.advance(even, CELLS + 1)
     down.begin(ground.base)
     let stats: Vec<rules.Stats> = []
-    for t in plan.troops { stats.push(t.stats) }
     for f in plan.bands { stats.push(f.stats) }
+    for t in plan.troops { stats.push(t.stats) }
     Battle {
         rng: Rng.new(plan.seed), due: Vec.filled<f32>(plan.troops.len(), 0.0),
         plan: move plan, base_hp, left, ground: move ground, down: move down, up: move up,
@@ -133,6 +135,15 @@ pub fn Battle.new(move plan: rules.Plan) -> Battle {
     }
 }
 
+/// What the battle is fought by, with every purchase since it began.
+pub fn Battle.plan(b: Battle) -> view rules.Plan { b.plan }
+
+/// The row of `stats` for troop `t` of the plan. The orcs' bands come first, so that a new troop moves nobody.
+fn Battle.troop_row(b: Battle, t: u64) -> u64 { b.plan.bands.len() + t }
+
+/// What kind of soldier body `i`, which must be one, is.
+fn Battle.kind_of(b: Battle, i: u64) -> rules.Soldier { b.plan.troops[b.bodies.row[i].to_u64() - b.plan.bands.len()].kind }
+
 pub fn Battle.step(mut b: Battle) {
     b.events.clear()
     for e in b.early { b.events.push(e) }
@@ -142,18 +153,18 @@ pub fn Battle.step(mut b: Battle) {
     if b.outcome is .Fighting {
         b.pour()
         b.muster()
-        b.grid.sort(b.bodies)
-        b.grid.look(b.down.ways, false)
-        b.grid.look(b.down.ways, true)
-        b.think()
-        b.fly()
-        b.land()
-        b.conjure()
     } else {
-        // The dust settles, and nobody strikes any more.
-        b.crowd.halt(b.bodies.n)
-        b.grid.sort(b.bodies)
+        // Whoever is still in the air stays there.
+        b.squads.clear()
     }
+    b.grid.sort(b.bodies)
+    b.grid.look(b.down.ways, false)
+    b.grid.look(b.down.ways, true)
+    // Once it is over nobody strikes and nobody can be hurt, but shots, skills and flames run their course.
+    b.think()
+    b.fly()
+    b.land()
+    b.conjure()
     b.crowd.jostle(mut b.bodies, b.grid, b.ground)
     b.bury()
     b.reroute()
@@ -181,7 +192,7 @@ priv fn Battle.bury(mut b: Battle) {
         i -= 1
         if b.bodies.hp[i] > 0.0 {
             if !fighting || !b.bodies.foe[i] || b.ground.cells[cell_at(b.bodies.x[i], b.bodies.y[i])] != BASE { continue }
-            let band = b.plan.bands[b.bodies.row[i].to_u64() - b.plan.troops.len()]
+            let band = b.plan.bands[b.bodies.row[i].to_u64()]
             b.foes -= 1
             b.leaked += 1
             b.left -= 1

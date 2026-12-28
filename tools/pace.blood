@@ -1,0 +1,78 @@
+/// `blood run --release tools.pace.main`: how long 6,000 marks take at each zoom, and through a pinch. To compare
+/// two versions, build both and run them in turn.
+namespace tools.pace
+
+priv fn ms(ns: u64) -> str { "${ns / 1000000}.${ns / 100000 % 10}${ns / 10000 % 10}" }
+
+/// The best tenth and the median of 200 paints, in nanoseconds.
+priv fn steady(mut p: art.Painter, crowd: [sim.Mark]) -> (u64, u64) {
+    let times: Vec<u64> = []
+    for _ in 0..200 {
+        let t = std.perf.now_ns()
+        p.draw(tools.scene.CANYON, crowd, [], 0.016)
+        times.push(std.perf.now_ns() - t)
+    }
+    times.sort()
+    (times[20], times[100])
+}
+
+/// The best tenth and the median of 100 paints with a wide blast, twenty kills and a tap in every one.
+priv fn storm(mut p: art.Painter, crowd: [sim.Mark]) -> (u64, u64) {
+    let times: Vec<u64> = []
+    let events: Vec<sim.Event> = []
+    for i in 0..100u32 {
+        events.clear()
+        events.push(.Blast { x: 3.0 + art.chance(i) * 9.0, y: 7.0 + art.chance(i + 200) * 8.0, radius: 1.5 })
+        for k in 0..20u32 { events.push(.Kill { kind: .Orc, gold: 1.0, x: 3.0 + art.chance(i * 20 + k) * 9.0, y: 11.0 }) }
+        events.push(.Tap { x: 7.0, y: 11.0, hits: 5 })
+        let t = std.perf.now_ns()
+        p.draw(tools.scene.CANYON, crowd, events, 0.016)
+        times.push(std.perf.now_ns() - t)
+    }
+    times.sort()
+    (times[10], times[50])
+}
+
+/// From 1x to 4x in 30 paints, then 60 more while everyone walks. The best of seven runs for each paint, since
+/// other work on the machine can only make one slower; then the median and the worst of those.
+priv fn pinch(mut p: art.Painter, crowd: [sim.Mark]) -> (u64, u64) {
+    let best = Vec.filled(90, u64.MAX)
+    for _ in 0..7 {
+        let v = art.View {}
+        p.look(v)
+        p.draw(tools.scene.CANYON, crowd, [], 0.016)
+        let walkers = crowd.to_vec()
+        for i in 0..90u64 {
+            if i < 30 { v = v.zoom_at(280.0, 480.0, 1.0473) }
+            for m in mut walkers { m.stride = (m.stride + 0.04) - (m.stride + 0.04).floor() }
+            p.look(v)
+            let t = std.perf.now_ns()
+            p.draw(tools.scene.CANYON, walkers, [], 0.016)
+            best[i] = std.num.min(best[i], std.perf.now_ns() - t)
+        }
+    }
+    best.sort()
+    (best[45], best[89])
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let p = art.Painter.new()
+        let crowd = tools.scene.crowd(6000)
+        let line = ""
+        for z in 1..5u64 {
+            p.look(art.View { x: 7.0, y: 11.5, zoom: z.to_f32() })
+            for _ in 0..90 { p.draw(tools.scene.CANYON, crowd, [], 0.016) }
+            let (best, mid) = steady(mut p, crowd)
+            line.push("${z}x ${ms(best)}/${ms(mid)}  ")
+        }
+        for z in [1u64, 4] {
+            p.look(art.View { x: 7.0, y: 11.5, zoom: z.to_f32() })
+            for _ in 0..90 { p.draw(tools.scene.CANYON, crowd, [], 0.016) }
+            let (best, mid) = storm(mut p, crowd)
+            line.push("storm ${z}x ${ms(best)}/${ms(mid)}  ")
+        }
+        let (mid, worst) = pinch(mut p, crowd)
+        std.sys.Stdio.write_out("${line}pinch ${ms(mid)}/${ms(worst)}\n")?
+    }
+}

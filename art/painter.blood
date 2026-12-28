@@ -5,12 +5,172 @@ namespace art
 pub const WIDTH: u64 = 600
 pub const HEIGHT: u64 = 800
 
+/// Scars one paint may add; more would not be seen, and would cost.
+const SCARS_A_PAINT: u32 = 64
+
 pub struct Painter {
     /// Straight-alpha sRGB RGBA8, WIDTH by HEIGHT.
     pub pixels: Vec<u8>
+    view: View = View {}
+    field: Field
+    ground: Ground
+    near: Near
+    effects: Effects
+    marks: Vec<sim.Mark>
+    /// The skills among the marks of this paint.
+    spells: Vec<sim.Mark>
+    /// Which map is drawn, by its text.
+    map: u64 = 0
+    /// The battle time of the last events taken.
+    seen: f32 = -1.0
+    scars: u32 = 0
 }
 
-pub fn Painter.new() -> Painter { Painter { pixels: Vec.filled(WIDTH * HEIGHT * 4, 0u8) } }
+/// Draws every 1x sprite, which takes a tenth of a second.
+pub fn Painter.new() -> Painter { Painter.over(Near.new()) }
+
+fn Painter.over(move near: Near) -> Painter {
+    Painter {
+        pixels: Vec.filled(WIDTH * HEIGHT * 4, 0u8), field: Field.new(), ground: Ground.new(), near: move near
+        effects: Effects.new(), marks: Vec.with_capacity<sim.Mark>(16384), spells: Vec.with_capacity<sim.Mark>(SPELLS)
+    }
+}
+
+/// Points the camera for the next paint.
+pub fn Painter.look(mut p: Painter, view: View) { p.view = view.clamped() }
+
+/// Takes in what happened in the last step. `paint` does this itself; a game that runs several steps
+/// between paints calls it after each, so that nothing is missed. The same step counts once.
+pub fn Painter.notice(mut p: Painter, b: sim.Battle) {
+    if b.time < p.seen { p.clear() }
+    if b.time == p.seen { return }
+    p.seen = b.time
+    for e in b.events { p.on(e) }
+}
+
+/// A clean field: a new battle.
+pub fn Painter.clear(mut p: Painter) {
+    p.ground.clean()
+    p.effects.clear()
+}
 
 /// Draws the battle as it stands. `seconds` is wall time since the last call, for effects that fade.
-pub fn Painter.paint(mut _p: Painter, _b: sim.Battle, _seconds: f32) {}
+pub fn Painter.paint(mut p: Painter, b: sim.Battle, seconds: f32) {
+    p.use_map(rules.map_rows(b.plan().map))
+    p.notice(b)
+    let marks = std.mem.take(mut p.marks)
+    b.marks(mut marks)
+    p.draw(rules.map_rows(b.plan().map), marks, [], seconds)
+    p.marks = move marks
+}
+
+/// Draws a new map, if this is one.
+fn Painter.use_map(mut p: Painter, rows: str) {
+    let h: u64 = 0xcbf29ce484222325
+    let text: [u8] = rows
+    for c in text { h = (h ^ c.to_u64()).wrapping_mul(0x100000001b3) }
+    if h == p.map { return }
+    p.map = h
+    p.field.read(rows)
+    p.ground.rebuild(p.field)
+    p.effects.clear()
+}
+
+/// The core of `paint`, on plain values: a map's rows, what to draw, and what just happened.
+pub fn Painter.draw(mut p: Painter, rows: str, marks: [sim.Mark], events: [sim.Event], seconds: f32) {
+    p.use_map(rows)
+    let dt = if seconds > 0.0 { seconds.min(1.0) } else { 0.0 }
+    p.ground.heal(dt)
+    p.effects.pass(dt)
+    for e in events { p.on(e) }
+    let scale = p.view.scale()
+    let (ox, oy) = ((p.view.x * scale - 299.5).floor().max(0.0), (p.view.y * scale - 399.5).floor().max(0.0))
+    p.near.begin(p.view.zoom)
+    p.ground.show(mut p.pixels, p.field, mut p.near, ox.to_i64(), oy.to_i64(), p.view.zoom)
+    let lens = Lens { scale, ox, oy }
+    p.spells.clear()
+    for m in marks { if m.look is .Spell(_) && p.spells.len() < SPELLS { p.spells.push(m) } }
+    p.spells_below(lens)
+    p.bodies(marks, lens, false)
+    p.bodies(marks, lens, true)
+    p.spells_above(lens)
+    p.effects.draw(mut p.pixels, lens, p.field, mut p.near)
+    p.scars = 0
+}
+
+/// Draws the marks that walk, or those that fly.
+fn Painter.bodies(mut p: Painter, marks: [sim.Mark], l: Lens, flying: bool) {
+    let flashing = p.effects.flashing()
+    let clip = whole_clip()
+    let tick = (p.effects.clock * 16.0).to_u32()
+    // The longest reach from a body's middle to the end of its weapon and shadow.
+    let margin = l.scale * 0.95
+    for i in 0..marks.len() {
+        let m = marks[i]
+        let (x, y) = l.at(m.x, m.y)
+        // Written so that a position that is not a number is left out too.
+        if !(x > -margin && y > -margin && x < 600.0 + margin && y < 800.0 + margin) { continue }
+        let kind = kind_of(m.look)
+        if kind >= SPELL || flies(kind) != flying { continue }
+        let (px, py) = ((x + 0.5).floor().to_i64(), (y + 0.5).floor().to_i64())
+        if flying {
+            // Missiles spin and flicker by themselves.
+            let (facing, turn) = in_flight(m.look, m.facing, ((tick + i.to_u32()) & 7).to_f32() * 0.125)
+            if m.lift > 0.05 { p.shade(m, kind, l) }
+            let up = (std.f32.clamp(m.lift, 0.0, 8.0) * l.scale * 0.2).to_i64()
+            p.near.figure(mut p.pixels, clip, kind, facing, turn, 0.0, px, py - up, Tint {})
+            continue
+        }
+        let t = p.field.light_at((m.x * UNIT).max(0.0), (m.y * UNIT).max(0.0))
+        if m.burning { t = t.burning(scramble(tick + i.to_u32()) & 63) }
+        if m.raging { t = t.raging() }
+        if m.frozen { t = t.frozen() } else if m.stunned { t = t.stunned() }
+        if m.ghost { t = t.ghost() }
+        if flashing {
+            let white = p.effects.flash_at(m.x, m.y)
+            if white > 0 { t = t.towards(0xffffff, white) }
+        }
+        p.near.figure(mut p.pixels, clip, kind, m.facing, m.stride, m.strike, px, py, t)
+    }
+}
+
+/// The facing and the turn that a missile needs a picture for. An arrow does not spin and a star has no front,
+/// so few pictures are enough, and the sharp ones are soon there.
+fn in_flight(look: sim.Look, facing: f32, turn: f32) -> (f32, f32) {
+    match look {
+        .Shot(.Ninja) | .Shot(.Grenadier) => (0.0, turn)
+        .Shot(.Wizard) | .Shot(.Shocker) | .Shot(.Flamer) => (facing, if turn < 0.5 { 0.0 } else { 0.5 })
+        _ => (facing, 0.0)
+    }
+}
+
+/// What an event looks like. A new `sim.Event` needs one arm here.
+fn Painter.on(mut p: Painter, e: sim.Event) {
+    match e {
+        .Kill { x, y, .. } => {
+            let seed = p.effects.puff(x, y)
+            p.scar(x, y, 0.0, seed)
+        }
+        .BaseHit { damage } => { p.effects.pulse = (p.effects.pulse + 0.5 + damage * 0.05).min(1.0) }
+        .Blast { x, y, radius } => {
+            let seed = p.effects.blast(x, y, radius)
+            p.scar(x, y, std.f32.clamp(radius, 0.1, 6.0) * UNIT * 0.8, seed)
+        }
+        .Bolt { x, y, radius } => {
+            let seed = p.effects.bolt(x, y, radius)
+            p.scar(x, y, std.f32.clamp(radius, 0.1, 6.0) * UNIT * 0.35, seed)
+        }
+        .Fallen { x, y, .. } => p.effects.fallen(x, y)
+        .Tap { x, y, hits } => p.effects.tap(x, y, hits)
+        // What a skill does shows by itself; this only says that the player's cast was heard.
+        .Cast { kind } => p.effects.heard(plate_of(kind).1)
+    }
+}
+
+/// Marks the ground, but not the rock.
+fn Painter.scar(mut p: Painter, x: f32, y: f32, radius: f32, seed: u32) {
+    if p.scars >= SCARS_A_PAINT || !(x >= 0.0 && x < FIELD_W && y >= 0.0 && y < FIELD_H) { return }
+    if p.field.depth((x * 2560.0).to_i32(), (y * 2560.0).to_i32()) > 128 { return }
+    p.scars += 1
+    p.ground.scar(x * UNIT, y * UNIT, radius, seed, mut p.near)
+}

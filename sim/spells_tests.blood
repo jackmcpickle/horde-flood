@@ -97,7 +97,7 @@ test "the log strikes each orc once on its way" {
 test "freeze holds every orc, and frozen orcs take double" {
     let b = still(RANGE)
     let id = put_foe(mut b, 0, 7.0, 6.0)
-    b.stats[10].hp = 1000.0
+    b.stats[0].hp = 1000.0
     b.bodies.hp[0] = 1000.0
     b.cast(spell(.Freeze, 0.0))
     run(mut b, 2)
@@ -226,4 +226,43 @@ test "nothing counts once the battle is over" {
     b.cast(spell(.Meteor, 10.0))
     b.step()
     assert b.events.is_empty() && b.casts.is_empty()
+}
+
+test "when the battle is over, shots, flames and skills run out, and nobody is hurt any more" {
+    let b = packed(50.0)
+    let _ = put_man(mut b, 1, 7.0, 10.6)
+    for kind in ALL_SKILLS { b.cast(rules.Spell { seconds: fmin(spell(kind, 5.0).seconds, 1.0), ..spell(kind, 5.0) }) }
+    run(mut b, 6)
+    b.hurt(0, Hit { from: MIDDLE, fire: 2.0, heat: 5.0 })
+    b.shots.push(Shot { kind: .Archer, at: Spot { x: 7.0, y: 10.4 }, vel: Spot { x: 0.0, y: -10.0 }, life: 0.45, pierce: 9, hit: Hit { from: MIDDLE, damage: 500.0 } })
+    assert !b.casts.is_empty() && !b.drops.is_empty()
+    b.outcome = .Cleared
+    let killed = b.killed
+    let foes = b.foes
+    let health = harm(b, 50.0)
+    let y = b.shots[0].at.y
+    b.step()
+    // The arrow flies on.
+    assert b.shots.is_empty() || b.shots[0].at.y < y
+    for _ in 0..250u64 {
+        b.step()
+        for e in b.events { assert !(e is .Kill { .. } | .BaseHit { .. }) }
+    }
+    assert b.shots.is_empty() && b.drops.is_empty() && b.casts.is_empty()
+    assert b.killed == killed && b.foes == foes && harm(b, 50.0) == health
+    for i in 0..b.bodies.n { assert b.bodies.fire[i] <= 0.0 && b.bodies.cold[i] <= 0.0 && b.bodies.stun[i] <= 0.0 }
+    assert b.rage == 0.0 && b.haunt == 0.0 && b.outcome is .Cleared
+}
+
+test "snowballs fly up from the base's side, and freeze where they land" {
+    let b = packed(1000.0)
+    b.cast(spell(.Snowball, 1.0))
+    run(mut b, 2)
+    assert b.drops.len() == 1
+    let d = b.drops[0]
+    assert d.from.y > d.to.y + 3.0 && d.from.y < d.to.y + 5.0
+    run(mut b, 18)
+    let icy: u64 = 0
+    for c in b.bodies.cold { if c > 0.0 { icy += 1 } }
+    assert icy > 20
 }

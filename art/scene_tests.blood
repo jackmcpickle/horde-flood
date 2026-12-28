@@ -1,0 +1,54 @@
+/// A small canyon and a crowd for the tests, and the painter's own speed test.
+namespace art
+
+/// Rock down both sides and one boulder; gates above, base below.
+fn canyon() -> str {
+    let s = ""
+    for y in 0..rules.MAP_H {
+        for x in 0..rules.MAP_W {
+            let edge = 3 + (y / 5) % 3
+            let c = if x < edge || x >= rules.MAP_W - edge { "#" }
+            else if y == 0 { "S" }
+            else if y > 36 { "B" }
+            else if y / 4 == 4 && x / 4 == 4 { "#" }
+            else { "." }
+            s.push(c)
+        }
+        if y + 1 < rules.MAP_H { s.push("\n") }
+    }
+    s
+}
+
+fn mark(look: sim.Look, x: f32, y: f32) -> sim.Mark {
+    sim.Mark { look, x, y, facing: 1.3, stride: 0.3, strike: 0.0, stunned: false, burning: false }
+}
+
+/// `n` bodies of every kind all over the field, some in trouble.
+fn crowd(n: u32) -> Vec<sim.Mark> {
+    let out: Vec<sim.Mark> = []
+    for i in 0..n {
+        let k = scramble(i)
+        let look: sim.Look = if k % 3 == 0 { .Soldier(SOLDIERS[(k / 8 % 10).to_u64()]) }
+        else if k % 50 == 1 { .Shot(SOLDIERS[(k / 8 % 10).to_u64()]) }
+        else { .Foe(if k % 8 < 7 { rules.Foe.Orc } else { FOES[(k / 8 % 7).to_u64()] }) }
+        out.push(sim.Mark {
+            look, x: chance(i * 4) * 15.0, y: i.to_f32() * 20.0 / n.to_f32()
+            facing: chance(i * 4 + 1) * 6.0, stride: chance(i * 4 + 2), strike: if k % 5 == 0 { chance(i * 4 + 3) } else { 0.0 }
+            stunned: k % 23 == 0, burning: k % 19 == 0
+        })
+    }
+    out
+}
+
+fn paint_at(mut b: std.perf.Bencher, zoom: f32) -> u64 {
+    let p = Painter.new()
+    let (rows, marks) = (canyon(), crowd(6000))
+    p.look(View { zoom, ..View {} })
+    for _ in 0..80 { p.draw(rows, marks, [], 0.016) }
+    while b.step() { p.draw(rows, marks, [], 0.016) }
+    p.pixels.len().black_box()
+}
+
+pub fn bench_paint_6000_at_1x(mut b: std.perf.Bencher) -> u64 { paint_at(mut b, 1.0) }
+pub fn bench_paint_6000_at_2x(mut b: std.perf.Bencher) -> u64 { paint_at(mut b, 2.0) }
+pub fn bench_paint_6000_at_4x(mut b: std.perf.Bencher) -> u64 { paint_at(mut b, 4.0) }

@@ -1,0 +1,25 @@
+/// Fingerprints of whole pictures. They hold on every machine, because nothing in `art` uses maths that
+/// machines round differently. When a picture changes on purpose, look at it (`tools.shots`, `tools.sheet`),
+/// then put the number the failure prints here.
+namespace art
+
+fn same(what: str, got: u64, want: u64) needs { std.test.Asserts } {
+    if got != want { std.test.fail_msg("$what is now $got") }
+}
+
+test "golden: the busy field at 1x and at 3x" {
+    let p = fresh()
+    let (rows, marks) = (canyon(), crowd(300))
+    busy(mut p, rows, marks, 6)
+    same("1x", print_of(p.pixels), 18262957970226042681)
+    p.look(View { x: 6.0, y: 10.5, zoom: 3.0 })
+    busy(mut p, rows, marks, 6)
+    same("3x", print_of(p.pixels), 15490946881603427405)
+}
+
+test "golden: the icons" {
+    let all: Vec<u8> = []
+    for s in SOLDIERS { all.append_copy(icon(s, 40)) }
+    for s in [rules.Skill.Meteor, .Dragon, .Freeze, .Rage] { all.append_copy(skill_icon(s, 40)) }
+    same("icons", print_of(all), 10512892624780901122)
+}

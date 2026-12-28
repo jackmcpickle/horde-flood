@@ -1,0 +1,130 @@
+/// The three soldiers who carry machines: the Minigunner, the Shocker and the Sapper.
+namespace art
+
+/// Broad and square, behind a gun of many barrels, with a drum of shells on the back.
+fn minigunner(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.5, BOOT)
+    p.gloss = 0.4
+    p.dot(-0.72, 0.0, 0.52, 0x7e8fa8)
+    p.gloss = 0.0
+    p.paint()
+    p.dot(-0.72, 0.0, 0.3, 0xffc94a)
+    if m.fine {
+        for i in 0..6u64 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 1.0472)
+            p.dot(-0.72 + c * 0.4, s * 0.4, 0.06, 0x4d5b70)
+        }
+    }
+    p.solid()
+    chest(mut p, m, 0.62, 0.5, 0xb9cbe4)
+    p.home()
+    // Belt of shells from drum to gun.
+    p.rod(-0.5, 0.42, 0.3, 0.62, 0.11, GOLD)
+    let kick = if m.strike > 0.0 { std.f32.sin(m.strike * 25.0) * 0.08 } else { 0.0 }
+    arm(mut p, m, 0.1, -0.75, 0.85 + kick, -0.1, 0.25, 0xb9cbe4, SKIN)
+    arm(mut p, m, 0.1, 0.78, 0.4 + kick, 0.6, 0.25, 0xb9cbe4, SKIN)
+    p.turn(0.45 + kick, 0.32, -0.08)
+    p.block(-0.2, -0.32, 0.5, 0.32, 0x5b6880)
+    p.gloss = 0.7
+    for i in 0..3u64 {
+        let y = (i.to_f32() - 1.0) * 0.21
+        p.rod(0.5, y, 1.65, y, 0.105, 0x9aa8be)
+    }
+    p.gloss = 0.0
+    p.rod(1.3, -0.32, 1.3, 0.32, 0.09, 0x4d5b70)
+    if m.strike > 0.0 {
+        p.coat = .Haze
+        p.dot(1.95, 0.0, 0.62, 0xffc24a)
+        p.paint()
+        p.dot(1.85, 0.0, 0.2, 0xfff8d0)
+        p.solid()
+    }
+    // Square helmet with a visor.
+    p.home()
+    p.block(-0.36, -0.38, 0.34, 0.38, 0xdfe9f7)
+    p.paint()
+    p.rod(0.22, -0.25, 0.22, 0.25, 0.08, 0x2c4a78)
+    if m.fine { p.rod(0.2, -0.2, 0.2, -0.05, 0.03, 0xaee0ff) }
+    p.solid()
+}
+
+/// Teal coat, brass goggles, and a two-pronged coil with a spark between its tips.
+fn shocker(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.36, BOOT)
+    p.block(-0.95, -0.36, -0.35, 0.36, GOLD)
+    p.paint()
+    for i in 0..3u64 { p.rod(-0.82 + i.to_f32() * 0.18, -0.34, -0.82 + i.to_f32() * 0.18, 0.34, 0.05, 0xa8702c) }
+    p.solid()
+    chest(mut p, m, 0.42, 0.48, 0x9fe6dc)
+    p.home()
+    let t = m.thrust() * 0.3
+    arm(mut p, m, 0.1, -0.55, 0.7 + t, -0.22, 0.19, 0x9fe6dc, IVORY)
+    arm(mut p, m, 0.1, 0.55, 0.7 + t, 0.22, 0.19, 0x9fe6dc, IVORY)
+    p.turn(0.75 + t, 0.0, 0.0)
+    p.rod(-0.2, 0.0, 0.3, 0.0, 0.16, 0xa8702c)
+    p.bar(0.3, 0.0, 0.6, -0.5, 0.12, 0.11, GOLD)
+    p.bar(0.6, -0.5, 1.1, -0.42, 0.11, 0.1, GOLD)
+    p.bar(0.3, 0.0, 0.6, 0.5, 0.12, 0.11, GOLD)
+    p.bar(0.6, 0.5, 1.1, 0.42, 0.11, 0.1, GOLD)
+    p.coat = .Haze
+    p.dot(1.05, 0.0, if m.strike > 0.0 { 1.0 } else { 0.7 }, 0x58f0ff)
+    p.paint()
+    let wag = if m.step() > 0.0 { 0.16f32 } else { -0.16f32 }
+    p.rod(1.1, -0.42, 1.1 + wag, -0.12, 0.07, 0xf2ffff)
+    p.rod(1.1 + wag, -0.12, 1.1 - wag, 0.14, 0.07, 0xf2ffff)
+    p.rod(1.1 - wag, 0.14, 1.1, 0.42, 0.07, 0xf2ffff)
+    p.solid()
+    p.home()
+    // Wild white hair and goggles.
+    for i in 0..5u64 {
+        let (s, c) = std.f32.sin_cos(2.0 + i.to_f32() * 0.57)
+        p.bar(c * 0.2, s * 0.2, c * 0.6, s * 0.6, 0.2, 0.08, 0xf8fbff)
+    }
+    p.dot(0.02, 0.0, 0.36, 0xf8fbff)
+    p.paint()
+    p.rod(0.2, -0.24, 0.2, 0.24, 0.1, 0xa8702c)
+    p.dot(0.24, -0.15, 0.1, 0x3fe0e8)
+    p.dot(0.24, 0.15, 0.1, 0x3fe0e8)
+    if m.fine {
+        p.dot(0.21, -0.18, 0.035, 0xffffff)
+        p.dot(0.21, 0.12, 0.035, 0xffffff)
+    }
+    p.solid()
+}
+
+/// Runs bent double under a powder keg bigger than he is, its fuse alight.
+fn sapper(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.5, LEATHER)
+    p.home()
+    arm(mut p, m, 0.5, -0.4, -0.1, -0.85, 0.2, IVORY, SKIN)
+    arm(mut p, m, 0.5, 0.4, -0.1, 0.85, 0.2, IVORY, SKIN)
+    p.dot(0.62, 0.0, 0.42, 0xffe2b8)
+    p.paint()
+    p.rod(0.5, -0.36, 0.5, 0.36, 0.13, 0xe2483c)
+    p.solid()
+    if m.fine { eyes(mut p, 0.86, 0.14, 0.07, 0xffffff) }
+    // The keg lies across his back.
+    p.turn(-0.32, 0.0, m.step() * 0.07)
+    p.bar(0.0, -0.62, 0.0, 0.62, 0.56, 0.56, 0xc27a3a)
+    p.block(-0.56, -0.92, 0.56, 0.92, 0xc27a3a)
+    p.paint()
+    p.block(-0.6, -0.62, 0.6, -0.44, 0x59627a)
+    p.block(-0.6, 0.44, 0.6, 0.62, 0x59627a)
+    p.dot(0.0, 0.0, 0.28, 0xffe08a)
+    p.dot(0.0, 0.0, 0.15, 0xd23a2c)
+    if m.fine {
+        for i in 0..4u64 {
+            let x = -0.4 + i.to_f32() * 0.27
+            p.rod(x, -0.85, x, 0.85, 0.022, 0x8a5224)
+        }
+    }
+    p.solid()
+    p.rod(-0.3, 0.85, -0.55, 1.15, 0.06, 0xf0e2b8)
+    p.coat = .Haze
+    // About to go off: the whole keg glows.
+    if m.strike > 0.0 { p.dot(-0.32, 0.0, 0.9 + m.strike, 0xffd870) }
+    p.dot(-0.6, 1.22, 0.52 + m.strike * 0.6, 0xffb040)
+    p.paint()
+    p.dot(-0.6, 1.22, 0.15, 0xfff4c0)
+    p.solid()
+}

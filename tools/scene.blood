@@ -1,0 +1,106 @@
+/// A made-up busy moment, for pictures: a canyon, a flood of orcs, a line of soldiers, blasts and blood.
+namespace tools.scene
+
+/// Our own canyon, only for looking at.
+pub const CANYON: str = r#"#######SSSSSSSSSSSSSSSS#######
+#######SSSSSSSSSSSSSSSS#######
+#######................#######
+######..................######
+#####....................#####
+####......................####
+###........................###
+###.........####...........###
+##..........####............##
+##..........####............##
+#............##..............#
+#.............................
+#.............................
+##.....................##....#
+###...................####...#
+####..................####..##
+#####.................###...##
+######......................##
+######.....................###
+#####......................###
+####..........##..........####
+###..........####........#####
+##...........####.......######
+##............##........######
+#........................#####
+#.........................####
+#..........................###
+##.........................###
+###....##..................###
+###...####................####
+####...##.................####
+####.....................#####
+#####....................#####
+#####....................#####
+######..................######
+######..................######
+#######................#######
+####BBBBBBBBBBBBBBBBBBBBBB####
+####BBBBBBBBBBBBBBBBBBBBBB####
+####BBBBBBBBBBBBBBBBBBBBBB####"#
+
+pub const SOLDIERS: [rules.Soldier; 10] = [
+    .Warrior, .Archer, .Wizard, .Grenadier, .Flamer, .Ninja, .Valkyrie, .Minigunner, .Shocker, .Sapper
+]
+const BIG: [rules.Foe; 6] = [.Horned, .Club, .Brute, .Spear, .Thrower, .Elite]
+
+pub fn open(x: f32, y: f32) -> bool {
+    let (cx, cy) = ((x * 2.0).to_u64(), (y * 2.0).to_u64())
+    x > 0.2 && x < 14.8 && y >= 0.0 && y < 18.4 && CANYON.byte(cy * 31 + cx) != 35
+}
+
+/// `n` bodies, two in three of them orcs pressing on a front that sags in the middle.
+pub fn crowd(n: u64) -> Vec<sim.Mark> {
+    let out = Vec.with_capacity<sim.Mark>(n + 64)
+    let i: u32 = 0
+    while out.len() < n {
+        i += 1
+        let (x, y) = (art.chance(i * 5) * 15.0, art.chance(i * 5 + 1) * 18.4)
+        if !open(x, y) { continue }
+        let front = 12.6 - (x - 7.5) * (x - 7.5) * 0.05 + art.chance(i * 5 + 2) * 0.7
+        let k = art.scramble(i * 5 + 3)
+        let near = (y - front).abs()
+        let strike: f32 = if near < 0.9 { art.chance(i * 5 + 4) } else { 0.0 }
+        let stride = art.chance(i * 7 + 2)
+        if y < front {
+            let foe = if k % 100 < 88 { rules.Foe.Orc } else { BIG[(k / 128 % 6).to_u64()] }
+            // Few warlords.
+            if foe == .Elite && k % 3 != 0 { continue }
+            let facing = 1.57 + (art.chance(i * 3) - 0.5) * 0.9
+            out.push(sim.Mark { look: .Foe(foe), x, y, facing, stride, strike, stunned: k % 41 == 0 && y > 9.0, burning: k % 29 == 0 && y > 9.0 })
+        } else {
+            if k % 100 > 45 { continue }
+            let facing = -1.57 + (art.chance(i * 3) - 0.5) * 0.8
+            let who = SOLDIERS[(k / 256 % 10).to_u64()]
+            out.push(sim.Mark { look: .Soldier(who), x, y, facing, stride, strike, stunned: false, burning: false })
+        }
+    }
+    // Far to near, as `sim` gives them.
+    out.sort_by { a, b => (a.y * 1000.0).to_i64().cmp((b.y * 1000.0).to_i64()) }
+    for s in 0..60u32 {
+        let (x, y) = (2.0 + art.chance(s * 11) * 11.0, 9.0 + art.chance(s * 11 + 1) * 4.0)
+        let facing = -1.57 + (art.chance(s * 11 + 2) - 0.5)
+        out.push(sim.Mark { look: .Shot(SOLDIERS[(1 + s % 8).to_u64()]), x, y, facing, stride: 0.0, strike: 0.0, stunned: false, burning: false })
+    }
+    out
+}
+
+/// Two seconds of war, so that the ground has a history, ending with blasts at three ages.
+pub fn war(mut p: art.Painter, crowd: [sim.Mark]) {
+    for f in 0..60u32 {
+        let events: Vec<sim.Event> = []
+        for i in 0..3u32 {
+            let k = f * 40 + i * 5
+            let x = 1.5 + art.chance(k) * 12.0
+            events.push(.Kill { kind: .Orc, gold: 1.0, x, y: 10.6 + art.chance(k + 1) * 2.6 - (x - 7.5) * (x - 7.5) * 0.05 })
+        }
+        if f % 14 == 3 || f == 50 || f == 55 || f == 58 {
+            events.push(.Blast { x: 3.0 + art.chance(f * 9) * 9.0, y: 8.0 + art.chance(f * 9 + 1) * 3.5, radius: 0.6 + art.chance(f * 9 + 2) * 0.9 })
+        }
+        p.draw(CANYON, crowd, events, 0.033)
+    }
+}

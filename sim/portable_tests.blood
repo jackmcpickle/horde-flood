@@ -1,0 +1,26 @@
+/// The same battle on every machine, to the last bit.
+namespace sim
+
+/// What the battle below looks like after 600 steps, on macOS and on Linux.
+///
+/// It changes with any change to how a battle plays or to the plan in fixture_tests.blood. If that was meant, run
+/// `blood test sim -k portable`, copy the number after `now` from the failure to here, and run
+/// `mise run docker` to see that Linux agrees. If it wasn't meant, or the two systems differ, don't: something
+/// that should not have changed has, or a sum depends on the machine.
+const PORTABLE: u64 = 3589862329873064658
+
+test "a portable battle: one plan, seed and script give one checksum everywhere" {
+    let b = Battle.new(rules.Plan { pour: 12.0, base_hp: 500.0, ..plan(8, 2024) })
+    let marks: Vec<Mark> = []
+    let sum: u64 = 0
+    for k in 0..600u64 {
+        // Every skill once, and a tap that wanders down the lane.
+        if k % 40 == 20 { b.cast(spell(ALL_SKILLS[k / 40], 6.0)) }
+        if k % 7 == 0 { let _ = b.tap(3.0 + (k % 91).to_f32() * 0.1, 2.0 + (k % 130).to_f32() * 0.1) }
+        b.step()
+        // Now and then on the way too, so that a difference can't heal unseen.
+        if k % 50 == 49 { sum = (sum << 7 | sum >> 57) ^ digest(b, mut marks) }
+    }
+    assert b.outcome is .Fighting && b.killed > 20
+    std.test.assert_eq("now $sum; checksum", sum, PORTABLE)
+}
