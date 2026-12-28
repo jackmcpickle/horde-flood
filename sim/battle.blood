@@ -199,10 +199,11 @@ pub struct Battle {
 /// Cells of the crowd's flow field worked out in one step.
 const VISITS: u64 = 200
 
-pub fn Battle.new(move plan: rules.Plan) -> Battle {
+pub fn Battle.new(move plan: rules.Plan) -> Battle { let ground = Ground.new(rules.map_rows(plan.map)); Battle.on_ground(move plan, move ground) }
+
+fn Battle.on_ground(move plan: rules.Plan, move ground: Ground) -> Battle {
     let base_hp = plan.base_hp
     let left = plan.budget
-    let ground = Ground.new(rules.map_rows(plan.map))
     let even = Vec.filled<f32>(CELLS, 1.0)
     let up = Field.new(ground)
     up.begin(ground.gates)
