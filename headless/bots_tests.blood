@@ -70,3 +70,16 @@ test "tables line up" {
     assert row("a", [tenths(1.25), percent(0.5)]) == "a                     1.3      50%\n"
     assert clock(65.0) == "1:05" && hundredths(2.049) == "2.05" && tenths(-3.0) == "0.0"
 }
+
+test "a bot that plays as the game ships fields its first hero and tower, and raises the hero" {
+    let p = rules.Profile.new(7, START)
+    p.set_flags(rules.SHIPPED)
+    assert spend_medals(mut p) == (0, 0)
+    // Clearing a zone opens both, and pays 125 medals on the way.
+    while p.cleared_in(1) < rules.ZONE_LEVELS { let _ = p.level_cleared() }
+    let (towers, raised) = spend_medals(mut p)
+    assert towers == 1 && raised > 3
+    assert p.hero_slots()[0] is .Some(_) && p.tower_slots()[0] is .Some(_)
+    // What is left buys nothing more.
+    assert spend_medals(mut p) == (0, 0)
+}
