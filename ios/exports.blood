@@ -1,0 +1,47 @@
+/// What the Objective-C in `native` may call, all from the main thread. A phone is a number to it: 0 is none.
+/// The clocks come in as numbers, so that a test can play an hour in a second and get the same picture twice.
+namespace ios
+
+/// The moment of a call, as the native side read it.
+layer Told(at: game.Instant, zone: i64): std.sys.Clock {
+    fn now() -> u64 { at.steady }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: at.wall } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { zone }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+/// `dir` is the save's folder in UTF-8, `steady` a clock that only goes forward and `wall` the time since 1970,
+/// both in nanoseconds, and `zone` how many seconds the player's clock is ahead of UTC.
+@export("hf_open")
+pub fn hf_open(dir: [u8], steady: u64, wall: i64, zone: i64) -> u64 {
+    let path = std.text.from_utf8_slice(dir) ?? ""
+    if !std.path.is_abs(path) { return 0 }
+    provide { std.sys.SystemFs, Told(game.Instant { steady, wall }, zone) } { std.hot.box_new<Phone>(Phone.open(path)) }
+}
+
+/// A `ui.engine.HostEvent`: positions and sizes in sixteenths of a point. True while a finger holds something
+/// that moves with it, so that the panel under it must not scroll.
+@export("hf_event")
+pub fn hf_event(phone: u64, kind: u32, mods: u32, a: i32, b: i32, steady: u64, wall: i64, zone: i64) -> bool {
+    provide { ui.WindowHost, std.sys.SystemFs, Told(game.Instant { steady, wall }, zone) } {
+        std.hot.with_box_mut<Phone, bool>(phone, { mut p => p.event(phone, ui.engine.HostEvent { kind, mods, a, b, t_ns: steady }) })
+    }
+}
+
+@export("hf_pinch")
+pub fn hf_pinch(phone: u64, x: f32, y: f32, factor: f32) {
+    std.hot.with_box_mut<Phone, ()>(phone, { mut p => p.pinch(x, y, factor) })
+}
+
+@export("hf_leave")
+pub fn hf_leave(phone: u64, steady: u64, wall: i64, zone: i64) {
+    provide { std.sys.SystemFs, Told(game.Instant { steady, wall }, zone) } {
+        std.hot.with_box_mut<Phone, ()>(phone, { mut p => p.leave() })
+    }
+}
+
+@export("hf_slim")
+pub fn hf_slim(phone: u64) { std.hot.with_box_mut<Phone, ()>(phone, { mut p => p.slim() }) }
+
+@export("hf_close")
+pub fn hf_close(phone: u64) { std.hot.box_drop<Phone>(phone) }
