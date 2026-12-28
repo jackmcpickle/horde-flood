@@ -1,0 +1,110 @@
+/// Which picture belongs to which look, how big it is, and how it is drawn. The atlas keeps one row of
+/// pictures for each kind.
+namespace art
+
+/// Ten soldiers, seven orcs, ten missiles, the javelin, the blood splash, the puff, fifteen skills, the plane;
+/// then fifteen each of heroes, heroes in the pose of their ability, tower bases, tower heads, tower heads half a
+/// step on, what abilities send, heroes' shots, and what towers send; and the pip over a hero.
+pub const KINDS: u64 = 167
+const SHOTS: u64 = 17
+const JAVELIN: u64 = 27
+pub const SPLAT: u64 = 28
+pub const PUFF: u64 = 29
+pub const SPELL: u64 = 30
+pub const PLANE: u64 = 45
+pub const HERO: u64 = 46
+pub const ACT: u64 = 61
+pub const BASE: u64 = 76
+pub const HEAD: u64 = 91
+/// Towers turn slowly and are big, so they have twice as many facings as bodies.
+pub const HALF: u64 = 106
+pub const CRAFT: u64 = 121
+pub const HERO_SHOT: u64 = 136
+pub const VOLLEY: u64 = 151
+pub const PIP: u64 = 166
+
+/// The picture for a look. A new `sim.Look` needs one line here, and a drawing in `draw_kind`.
+pub fn kind_of(look: sim.Look) -> u64 {
+    match look {
+        .Soldier(s) => soldier_index(s)
+        .Foe(f) => 10 + foe_index(f)
+        .Shot(s) => SHOTS + soldier_index(s)
+        .Javelin => JAVELIN
+        .Spell(s) => SPELL + skill_index(s)
+        .Hero(h) => HERO + h.ix()
+        .Tower(t) => BASE + t.ix()
+        .Craft(h) => CRAFT + h.ix()
+        .Volley(t) => VOLLEY + t.ix()
+    }
+}
+
+/// Missiles are drawn after the bodies, and carry their own light.
+pub fn flies(kind: u64) -> bool { kind >= SHOTS }
+
+/// Whether it has pictures of a blow.
+fn strikes(kind: u64) -> bool { kind < SHOTS || (kind >= HERO && kind < ACT) || (kind >= HEAD && kind < CRAFT) }
+
+/// Whether its shadow lies at its foot. What is in the air has its shadow drawn apart, further off.
+fn grounded(kind: u64) -> bool {
+    kind < SPELL || kind == SPELL + 5 || kind == SPELL + 9 || (kind >= HERO && kind < CRAFT)
+        || kind == CRAFT + rules.Hero.Dunmore.ix() || kind == CRAFT + rules.Hero.Umbo.ix()
+}
+
+const SOLDIERS: [rules.Soldier; 10] = [
+    .Warrior, .Archer, .Wizard, .Grenadier, .Flamer, .Ninja, .Valkyrie, .Minigunner, .Shocker, .Sapper
+]
+const FOES: [rules.Foe; 7] = [.Orc, .Thrower, .Spear, .Horned, .Club, .Brute, .Elite]
+
+fn soldier_index(s: rules.Soldier) -> u64 {
+    match s {
+        .Warrior => 0, .Archer => 1, .Wizard => 2, .Grenadier => 3, .Flamer => 4
+        .Ninja => 5, .Valkyrie => 6, .Minigunner => 7, .Shocker => 8, .Sapper => 9
+    }
+}
+
+fn foe_index(f: rules.Foe) -> u64 {
+    match f { .Orc => 0, .Thrower => 1, .Spear => 2, .Horned => 3, .Club => 4, .Brute => 5, .Elite => 6 }
+}
+
+const SMALL_GIRTHS: [f32; 46] = [
+    0.165, 0.155, 0.16, 0.16, 0.165, 0.155, 0.175, 0.18, 0.16, 0.165
+    0.17, 0.17, 0.215, 0.22, 0.215, 0.22, 0.34
+    0.1, 0.13, 0.12, 0.12, 0.13, 0.11, 0.1, 0.12, 0.12, 0.1
+    0.17, 0.2, 0.24
+    0.14, 0.24, 0.3, 0.2, 0.2, 1.2, 0.2, 0.36, 0.2, 0.5, 0.2, 0.2, 0.62, 0.2, 0.5, 0.62
+]
+const HERO_GIRTHS: [f32; 15] = [0.3, 0.29, 0.31, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.31, 0.35, 0.31, 0.31]
+const CRAFT_GIRTHS: [f32; 15] = [0.1, 0.24, 0.3, 0.1, 0.5, 0.5, 0.1, 0.22, 0.1, 0.42, 0.2, 0.34, 0.1, 0.24, 0.4]
+const HERO_SHOT_GIRTHS: [f32; 15] = [0.1, 0.16, 0.17, 0.1, 0.15, 0.17, 0.1, 0.15, 0.16, 0.1, 0.16, 0.15, 0.1, 0.13, 0.17]
+const VOLLEY_GIRTHS: [f32; 15] = [0.1, 0.23, 0.28, 0.2, 0.2, 0.13, 0.11, 0.34, 0.14, 0.14, 0.34, 0.1, 0.2, 0.1, 0.95]
+
+/// World units to a body unit. A little more than the body's radius in `docs/balance.md`: a crowd
+/// overlaps, and reads as one.
+pub fn girth(kind: u64) -> f32 {
+    if kind < HERO { SMALL_GIRTHS[kind] }
+    else if kind < BASE { HERO_GIRTHS[(kind - HERO) % 15] }
+    else if kind < CRAFT { 0.5 }
+    else if kind < HERO_SHOT { CRAFT_GIRTHS[kind - CRAFT] }
+    else if kind < VOLLEY { HERO_SHOT_GIRTHS[kind - HERO_SHOT] }
+    else if kind < PIP { VOLLEY_GIRTHS[kind - VOLLEY] }
+    else { 0.11 }
+}
+
+pub fn draw_kind(mut p: Pen, kind: u64, m: Pose) {
+    if kind < 10 { soldier(mut p, SOLDIERS[kind], m) }
+    else if kind < SHOTS { foe(mut p, FOES[kind - 10], m) }
+    else if kind < JAVELIN { shot(mut p, SOLDIERS[kind - SHOTS], m) }
+    else if kind == JAVELIN { javelin(mut p, m) }
+    else if kind == SPLAT { splat(mut p, (m.walk * 8.0 + 0.5).to_u32()) }
+    else if kind == PUFF { puff(mut p, m.walk) }
+    else if kind < PLANE { prop(mut p, SKILLS[kind - SPELL], m) }
+    else if kind == PLANE { plane(mut p, m) }
+    else if kind < ACT { hero(mut p, rules.HEROES[kind - HERO], m) }
+    else if kind < BASE { hero(mut p, rules.HEROES[kind - ACT], Pose { act: true, ..m }) }
+    else if kind < HEAD { tower_base(mut p, rules.TOWERS[kind - BASE], m, true) }
+    else if kind < CRAFT { tower_head(mut p, rules.TOWERS[(kind - HEAD) % 15], m) }
+    else if kind < HERO_SHOT { craft_shapes(mut p, rules.HEROES[kind - CRAFT], m) }
+    else if kind < VOLLEY { hero_shot(mut p, rules.HEROES[kind - HERO_SHOT], m) }
+    else if kind < PIP { volley_shapes(mut p, rules.TOWERS[kind - VOLLEY], m) }
+    else { hero_pip(mut p) }
+}

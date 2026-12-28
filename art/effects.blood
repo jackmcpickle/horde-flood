@@ -5,21 +5,27 @@ namespace art
 const PUFFS: u64 = 192
 const BLASTS: u64 = 24
 const TAPS: u64 = 8
+const SIGNS: u64 = 8
 /// Pixels that blasts may touch in one paint; later ones lose their smoke first.
 const GLOW_BUDGET: u64 = 400000
 const BLAST_LIFE: f32 = 0.75
 const PUFF_LIFE: f32 = 0.34
 const TAP_LIFE: f32 = 0.38
 
-/// Something at world point (`x`, `y`), `age` seconds old. `size` is a blast's radius or a tap's hits.
+/// Something at world point (`x`, `y`), `age` seconds old. `size` is a blast's radius or a tap's hits,
+/// `cool` the colour of a blast that is no fire.
 @derive(Copy)
-struct Flare { x: f32 = 0.0, y: f32 = 0.0, size: f32 = 0.0, age: f32 = 100.0, seed: u32 = 0 }
+struct Flare { x: f32 = 0.0, y: f32 = 0.0, size: f32 = 0.0, age: f32 = 100.0, seed: u32 = 0, cool: u32 = 0 }
 
 pub struct Effects {
     puffs: Vec<Flare>
     blasts: Vec<Flare>
     taps: Vec<Flare>
     bolts: Vec<Flare>
+    /// Deeds of heroes and towers; `seed` is the colour.
+    signs: Vec<Flare>
+    /// Seconds since each hero last used his ability.
+    poses: [f32; 15] = [100.0; 15]
     count: u32 = 0
     pub pulse: f32 = 0.0
     pub clock: f32 = 0.0
@@ -37,6 +43,7 @@ pub fn Effects.new() -> Effects {
         puffs: Vec.filled(PUFFS, Flare {}), blasts: Vec.filled(BLASTS, Flare {})
         taps: Vec.filled(TAPS, Flare {})
         bolts: Vec.filled(TAPS, Flare {})
+        signs: Vec.filled(SIGNS, Flare {})
     }
 }
 
@@ -45,6 +52,8 @@ pub fn Effects.clear(mut e: Effects) {
     for f in mut e.blasts { f.age = 100.0 }
     for f in mut e.taps { f.age = 100.0 }
     for f in mut e.bolts { f.age = 100.0 }
+    for f in mut e.signs { f.age = 100.0 }
+    for t in mut e.poses { t = 100.0 }
     e.pulse = 0.0
     e.cast = 0.0
 }
@@ -55,6 +64,8 @@ pub fn Effects.pass(mut e: Effects, seconds: f32) {
     for f in mut e.blasts { f.age += seconds }
     for f in mut e.taps { f.age += seconds }
     for f in mut e.bolts { f.age += seconds }
+    for f in mut e.signs { f.age += seconds }
+    for t in mut e.poses { t += seconds }
     e.cast = (e.cast - seconds * 2.5).max(0.0)
     e.edge = 0.0
     e.pulse = (e.pulse - seconds * 1.7).max(0.0)
@@ -97,6 +108,30 @@ pub fn Effects.bolt(mut e: Effects, x: f32, y: f32, radius: f32) -> u32 {
 pub fn Effects.fallen(mut e: Effects, x: f32, y: f32) {
     e.count = e.count.wrapping_add(1)
     add(mut e.puffs, Flare { x, y, size: 1.0, age: 0.0, seed: scramble(e.count) })
+}
+
+/// A hero uses his ability: he takes its pose, and a ring of his colour runs out.
+pub fn Effects.hero_acts(mut e: Effects, kind: rules.Hero, x: f32, y: f32) {
+    e.poses[kind.ix()] = 0.0
+    add(mut e.signs, Flare { x, y, age: 0.0, seed: hero_color(kind) })
+}
+
+/// A hero's end is not to be missed: his light goes up, among pale puffs.
+pub fn Effects.hero_falls(mut e: Effects, color: u32, x: f32, y: f32) {
+    add(mut e.signs, Flare { x, y, size: 2.0, age: 0.0, seed: color })
+    for i in 0..5u32 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 1.2566)
+        e.fallen(x + c * 0.35, y + s * 0.35)
+    }
+}
+
+pub fn Effects.tower_fires(mut e: Effects, color: u32, x: f32, y: f32) {
+    add(mut e.signs, Flare { x, y, size: 1.0, age: 0.0, seed: color })
+}
+
+/// Turns the fire of a new blast near (`x`, `y`) into light of another colour: a wave or a drum has struck there.
+pub fn Effects.douse(mut e: Effects, x: f32, y: f32, color: u32) {
+    for f in mut e.blasts { if f.age < 0.2 && (f.x - x).abs() + (f.y - y).abs() < 0.3 { f.cool = color } }
 }
 
 /// A short glow round the edge.
@@ -156,6 +191,7 @@ pub fn Effects.draw(mut e: Effects, mut dst: Vec<u8>, l: Lens, f: Field, mut nea
         let turn = (p.seed & 15).to_f32() * 0.3927
         near.figure(mut dst, whole_clip(), PUFF, turn, t, 0.0, x.to_i64(), y.to_i64(), if p.size > 0.0 { Tint {}.towards(0xf0f4ff, 170) } else { Tint {} })
     }
+    for i in 0..e.signs.len() { e.draw_sign(mut dst, l, e.signs[i]) }
     for i in 0..e.blasts.len() { e.draw_blast(mut dst, l, e.blasts[i]) }
     for i in 0..e.taps.len() { e.draw_tap(mut dst, l, e.taps[i]) }
     for i in 0..e.bolts.len() { e.draw_bolt(mut dst, l, e.bolts[i]) }

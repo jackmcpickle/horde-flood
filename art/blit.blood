@@ -31,11 +31,17 @@ pub fn Tint.towards(t: Tint, color: u32, part: u32) -> Tint {
 /// On fire: orange, more or less from moment to moment with `flicker` (0 to 63).
 pub fn Tint.burning(t: Tint, flicker: u32) -> Tint { t.towards(0xff7a1c, 100 + flicker) }
 
-/// Stunned: washed with pale blue.
-pub fn Tint.stunned(t: Tint) -> Tint { t.towards(0x7ad8ff, 115) }
+/// Stunned: cold and blue, with its lines still dark.
+pub fn Tint.stunned(t: Tint) -> Tint { t.through(116, 236, 256).towards(0x70e4ff, 74) }
 
-/// Frozen stiff: nearly white with frost.
-pub fn Tint.frozen(t: Tint) -> Tint { t.towards(0xc4efff, 135) }
+/// Frozen stiff: pale with frost, its lines still there.
+pub fn Tint.frozen(t: Tint) -> Tint { t.through(196, 226, 236).towards(0xc4f0ff, 74) }
+
+/// Stronger than usual: a little gold, and a glint now and then.
+pub fn Tint.strong(t: Tint, glint: bool) -> Tint { t.towards(0xffe9a0, if glint { 72 } else { 24 }) }
+
+/// Seen through coloured glass: each channel of the sprite keeps so much, out of 256.
+fn Tint.through(t: Tint, r: u32, g: u32, b: u32) -> Tint { Tint { mr: t.mr * r >> 8, mg: t.mg * g >> 8, mb: t.mb * b >> 8, ..t } }
 
 /// Fighting on after death: pale violet, and seen through.
 pub fn Tint.ghost(t: Tint) -> Tint { Tint { fade: 150, ..t.towards(0xc0b4ff, 150) } }
