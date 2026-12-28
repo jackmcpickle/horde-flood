@@ -10,7 +10,7 @@ const SIZES: [f32; 9] = [1.0, 1.19, 1.41, 1.68, 2.0, 2.38, 2.83, 3.36, 4.0]
 pub const NEAR_ROOM: u64 = 40 << 20
 const FAR_ROOM: u64 = 5 << 20
 /// New sprite pixels in one paint, in bytes.
-const BAKE_A_PAINT: u64 = 150 * 1024
+const BAKE_A_PAINT: u64 = 110 * 1024
 
 pub struct Near {
     pub far: Atlas

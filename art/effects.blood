@@ -6,7 +6,7 @@ const PUFFS: u64 = 192
 const BLASTS: u64 = 24
 const TAPS: u64 = 8
 /// Pixels that blasts may touch in one paint; later ones lose their smoke first.
-const GLOW_BUDGET: u64 = 500000
+const GLOW_BUDGET: u64 = 400000
 const BLAST_LIFE: f32 = 0.75
 const PUFF_LIFE: f32 = 0.34
 const TAP_LIFE: f32 = 0.38

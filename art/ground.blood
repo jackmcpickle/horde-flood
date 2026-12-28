@@ -12,7 +12,7 @@ const SCARS: u64 = 1536
 /// Seconds after which a mark has as good as gone.
 const HEALED: f64 = 28.0
 /// Sharp tiles made in one paint.
-const TILES_A_PAINT: u64 = 6
+const TILES_A_PAINT: u64 = 5
 
 /// One mark on the ground, in 1x pixels. `radius` is 0 for blood.
 @derive(Copy)
@@ -76,7 +76,7 @@ pub fn Ground.show(mut g: Ground, mut out: Vec<u8>, f: Field, mut near: Near, ox
         return
     } else {
         for _ in 0..TILES_A_PAINT {
-            if !g.sharpen(f, mut near, ox, oy) { break }
+            if near.spent > BAKE_A_PAINT || !g.sharpen(f, mut near, ox, oy) { break }
             // A tile takes as long as this much of a sprite, and they share one budget.
             near.spent += 14 * 1024
         }

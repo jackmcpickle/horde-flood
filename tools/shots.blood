@@ -1,5 +1,5 @@
 /// `blood run --release tools.shots.main -- shots`: one busy moment at 1x, 2x and 4x, a tap that hits and one
-/// that misses, and the time each took.
+/// that misses, the alarm, and the bare ground.
 namespace tools.shots
 
 priv fn save(p: art.Painter, path: str) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
@@ -7,50 +7,12 @@ priv fn save(p: art.Painter, path: str) needs { std.sys.Fs } fails { std.sys.IoE
     std.sys.Fs.write(path, image.png_encode(pic)?)?
 }
 
-/// Milliseconds of the best tenth and the median of `n` paints.
-priv fn pace(mut p: art.Painter, crowd: [sim.Mark], n: u64) -> (f64, f64) {
-    let times: Vec<u64> = []
-    for _ in 0..n {
-        let t = std.perf.now_ns()
-        p.draw(tools.scene.CANYON, crowd, [], 0.016)
-        times.push(std.perf.now_ns() - t)
-    }
-    times.sort()
-    (times[n / 10].to_f64() / 1.0e6, times[n / 2].to_f64() / 1.0e6)
-}
-
-/// Zooms from 1x to 4x in 30 paints, then holds while everyone walks. Prints the best of five runs for each
-/// paint, in tenths of a millisecond: other work on the machine cannot make a paint faster.
-priv fn pinch(mut p: art.Painter, crowd: [sim.Mark]) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let best = Vec.filled(90, u64.MAX)
-    for _ in 0..5 {
-        let v = art.View {}
-        p.look(v)
-        p.draw(tools.scene.CANYON, crowd, [], 0.016)
-        let walkers = crowd.to_vec()
-        for i in 0..90u64 {
-            if i < 30 { v = v.zoom_at(280.0, 480.0, 1.0473) }
-            for m in mut walkers { m.stride = (m.stride + 0.04) - (m.stride + 0.04).floor() }
-            p.look(v)
-            let t = std.perf.now_ns()
-            p.draw(tools.scene.CANYON, walkers, [], 0.016)
-            best[i] = std.num.min(best[i], std.perf.now_ns() - t)
-        }
-    }
-    let line = "pinch, tenths of a ms:"
-    for b in best { line.push(" ${b / 100000}") }
-    std.sys.Stdio.write_out("$line\n")?
-}
-
 pub fn main() fails { std.sys.IoError, image.Error } {
     provide { std.sys.Host } {
         let args = std.os.args()
         let dir = if args.len() > 0 { args[0].clone() } else { "shots" }
         std.sys.Fs.make_dir_all(dir)?
-        let t = std.perf.now_ns()
         let p = art.Painter.new()
-        std.sys.Stdio.write_out("new ${(std.perf.now_ns() - t) / 1000000} ms\n")?
-        let crowd = tools.scene.crowd(6000)
         let some = tools.scene.crowd(2200)
         let views = [
             ("1x", art.View {}), ("2x", art.View { x: 7.0, y: 11.5, zoom: 2.0 })
@@ -61,13 +23,10 @@ pub fn main() fails { std.sys.IoError, image.Error } {
             p.clear()
             tools.scene.war(mut p, some)
             save(p, "$dir/battle-${v.0}.png")?
-            let (best, mid) = pace(mut p, crowd, 200)
-            std.sys.Stdio.write_out("${v.0}: best tenth $best ms, median $mid ms\n")?
         }
         p.look(art.View {})
         p.draw(tools.scene.CANYON, some, [.BaseHit { damage: 5.0 }], 0.0)
         save(p, "$dir/alarm-1x.png")?
-        pinch(mut p, crowd)?
         for v in [("1x", art.View {}), ("4x", art.View { x: 4.0, y: 13.0, zoom: 4.0 })] {
             p.look(v.1)
             p.clear()

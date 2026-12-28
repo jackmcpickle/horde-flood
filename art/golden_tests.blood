@@ -14,7 +14,7 @@ test "golden: the busy field at 1x and at 3x" {
     same("1x", print_of(p.pixels), 6569560865776353128)
     p.look(View { x: 6.0, y: 10.5, zoom: 3.0 })
     busy(mut p, rows, marks, 6)
-    same("3x", print_of(p.pixels), 17732435828643158131)
+    same("3x", print_of(p.pixels), 16057064181332675125)
 }
 
 test "golden: the icons" {
