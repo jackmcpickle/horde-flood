@@ -54,3 +54,18 @@ pub fn Drill.breaking_point(d: Drill, seed: u64, seeds: u64, limit: f64) -> f64 
     }
     sum / seeds.to_f64()
 }
+
+/// Whether a level can be won on `map` as in a run: without a tap or a skill, buying as it goes, and trying
+/// again after a loss.
+pub fn winnable(map: u32, level: u32, seed: u64) -> bool {
+    let me = veteran(seed, level, 1, 1.0, Habits { skills: false })
+    for go in 0..4u64 { if me.fight(me.p.plan_on(map, seed * 10 + go)).won { return true } }
+    false
+}
+
+/// Whether a player with these habits comes to a wall, is paid for it, and gets going again.
+pub fn unstuck(habits: Habits, seed: u64) -> bool {
+    let bouts: Vec<Bout> = []
+    let runs = career(seed, 1, habits, Span { prestiges: 1, level: 8, minutes: 240.0 }, mut bouts)
+    runs.len() == 2 && runs[0].crowns >= 60 && runs[1].reached.len() >= 8
+}

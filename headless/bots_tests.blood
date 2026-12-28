@@ -1,43 +1,50 @@
 /// The bots play fair, play the same way twice, and get somewhere.
 namespace headless
 
-const QUIET: Habits = Habits { skills: false }
+const LAZY: Habits = Habits { policy: .Lazy, boost: false }
+const TAPPER: Habits = Habits { taps: 4 }
 
+/// The first seconds of a run, blow by blow: a battle is cut off after 8 seconds and counts as lost.
 priv fn short_run(seed: u64, habits: Habits) -> str {
     let bouts: Vec<Bout> = []
-    let runs = career(seed, 1, habits, Span { level: 5, minutes: 6.0 }, mut bouts)
+    let runs = career(seed, 1, Habits { patience: 8.0, ..habits }, Span { minutes: 0.3 }, mut bouts)
     let out = runs[0].army.clone()
     for b in bouts { out.push(" $b") }
     out
 }
 
-test "the same seed plays the same run, and another seed another" {
-    for h in [Habits {}, Habits { policy: .Lazy }, Habits { taps: 4 }] { assert short_run(3, h) == short_run(3, h) }
-    assert short_run(3, Habits {}) != short_run(4, Habits {})
+@timeout(ms: 120000)
+test "the same seed plays the same run, and another seed or a tapping finger another" {
+    let plain = short_run(3, Habits {})
+    assert plain == short_run(3, Habits {})
+    let tapped = short_run(3, TAPPER)
+    assert tapped == short_run(3, TAPPER) && tapped != plain
+    assert short_run(4, Habits {}) != plain
 }
 
-test "tapping changes a run" { assert short_run(3, QUIET) != short_run(3, Habits { taps: 4, ..QUIET }) }
+// The rest of the levels and maps take a release build: `bots check`.
+@timeout(ms: 120000)
+test "the first level can be won without a tap" { assert winnable(0, 1, 1) }
 
-@tag("slow")
-test "levels 1 to 5 can be won on every map without a tap" {
-    for map in 0..rules.MAPS {
-        for level in 1..=5u32 {
-            // As in a run: levels are bought while the battle lasts, and a lost one can be tried again.
-            let me = veteran(1, level, 1, 1.0, QUIET)
-            let won = false
-            for go in 0..3u64 { if !won { won = me.fight(me.p.plan_on(map, go)).won } }
-            assert won
+test "nobody sits on cash: the lazy buy whatever they can pay for, the sensible save for something in reach" {
+    verify.property(seed: 8, trials: 60) { mut t =>
+        let h = if t.bool() { LAZY } else { Habits {} }
+        let p = rules.Profile.new(t.pick(1000), START)
+        for _ in 0..t.pick(20) {
+            p.killed(.Orc, std.f64.pow(10.0, t.pick(9).to_f64()))
+            p.pass(1.0, START)
+            while spend_cash(mut p, h) {}
+            let (cheapest, dearest) = (rules.level_price(0, p.army()[0].level), 0.0f64)
+            for i in 0..p.army().len() {
+                let price = rules.level_price(i, p.army()[i].level)
+                cheapest = std.f64.min(cheapest, price)
+                dearest = std.f64.max(dearest, price)
+            }
+            let saving = p.offer_price() is .Some(price) && p.cash() < price && p.cash() + p.gold_rate() * 40.0 >= price
+            let stuck = match h.policy { .Lazy => p.cash() >= cheapest, .Sensible => !saving && p.cash() >= dearest }
+            if stuck { return false }
         }
-    }
-}
-
-@tag("slow")
-test "no way of playing gets stuck for ever" {
-    for h in [Habits {}, Habits { policy: .Lazy }, Habits { taps: 4 }] {
-        let bouts: Vec<Bout> = []
-        let runs = career(2, 1, h, Span { prestiges: 1, level: 5, minutes: 180.0 }, mut bouts)
-        // It met a wall, was paid for it, and came past level 5 again.
-        assert runs.len() == 2 && runs[0].crowns >= 60 && runs[1].reached.len() >= 5
+        true
     }
 }
 

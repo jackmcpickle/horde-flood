@@ -1,12 +1,14 @@
 /// Plays without a window, as bots, and prints how it went.
 namespace headless
 
-priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune] [options]
+priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune|check] [options]
   runs     whole runs: when each level was reached, and where the wall was
   maps     the same army at one level on every map
   units    how strong the orcs may get before Warriors with one other unit fail
   skills   the same for an army with one skill
   tune     how strong the orcs of each map may get before the same army fails
+  check    whether levels 1 to 5 can be won on every map without a tap or a skill, and whether every
+           policy gets past its wall; exits 1 if not
 options
   --policy sensible|lazy|tapper   tapper is sensible with 4 taps a second
   --taps N        taps a second
@@ -21,7 +23,7 @@ options
   --wealth X      not runs: the army's worth, in what the levels before pay (1)
   --scale X       multiplies the health and damage of all orcs (1)
   --shop          not runs: buys during the battle too, instead of fighting with the same army to the end
-  --boost         keeps the free Boost running
+  --no-boost      never presses the free Boost, as the lazy policy doesn't either
   --chests        opens every chest
   --no-skills     casts nothing
   --bouts         runs: prints every battle
@@ -31,7 +33,7 @@ options
 priv const LANES: u64 = 3
 
 @derive(Copy, Eq)
-enum Mode { Runs, Maps, Units, Skills, Tune }
+enum Mode { Runs, Maps, Units, Skills, Tune, Check }
 
 @derive(Copy)
 struct Options {
@@ -78,8 +80,9 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
             "units" => { o.mode = .Units }
             "skills" => { o.mode = .Skills }
             "tune" => { o.mode = .Tune }
+            "check" => { o.mode = .Check }
             "--shop" => { o.shop = true }
-            "--boost" => { o.habits.boost = true }
+            "--no-boost" => { o.habits.boost = false }
             "--chests" => { o.habits.chests = true }
             "--no-skills" => { o.habits.skills = false }
             "--bouts" => { o.bouts = true }
@@ -90,7 +93,10 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
                 match name {
                     "--policy" => match value {
                         "sensible" => { o.habits.policy = .Sensible }
-                        "lazy" => { o.habits.policy = .Lazy }
+                        "lazy" => {
+                            o.habits.policy = .Lazy
+                            o.habits.boost = false
+                        }
                         "tapper" => {
                             o.habits.policy = .Sensible
                             o.habits.taps = 4
@@ -141,7 +147,7 @@ priv fn bout_line(b: Bout) -> str {
 }
 
 priv fn Options.drill(o: Options, map: u32) -> Drill {
-    Drill { map, level: o.level ?? 10, zone: o.zone, wealth: o.wealth, habits: Habits { shops: o.shop, ..o.habits } }
+    Drill { map, level: o.level ?? 10, zone: o.zone, wealth: o.wealth, habits: Habits { shops: o.shop, boost: false, ..o.habits } }
 }
 
 priv fn score_cells(s: Score) -> Vec<str> { [percent(s.won), percent(s.broke), tenths(s.seconds), percent(s.hurt), percent(s.killed)] }
@@ -150,6 +156,7 @@ priv fn score_cells(s: Score) -> Vec<str> { [percent(s.won), percent(s.broke), t
 priv fn line(o: Options, job: u64) -> str {
     match o.mode {
         .Runs => runs_table(o, o.seed + job)
+        .Check => check_line(o, job)
         .Maps => {
             let map = o.map ?? job.to_u32()
             let cells: Vec<str> = [hundredths(rules.map_flow(map))]
@@ -187,6 +194,22 @@ priv fn line(o: Options, job: u64) -> str {
 
 priv fn Options.tune_levels(o: Options) -> Vec<u32> { if o.level is .Some(l) { [l] } else { [5, 8] } }
 
+priv const FAILED: str = "FAILS"
+
+priv fn passed(ok: bool) -> str { if ok { "ok" } else { FAILED } }
+
+priv fn check_line(o: Options, job: u64) -> str {
+    if job < rules.MAPS.to_u64() {
+        return row(rules.map_name(job.to_u32()), [passed(winnable(job.to_u32(), l, o.seed)) for l in 1..=5u32])
+    }
+    let (name, habits) = match job - rules.MAPS.to_u64() {
+        0 => ("sensible", Habits {})
+        1 => ("tapper", Habits { taps: 4 })
+        _ => ("lazy", Habits { policy: .Lazy, boost: false })
+    }
+    row("$name goes on", [passed(unstuck(habits, o.seed))])
+}
+
 /// Narrow, wide and in between.
 priv const SAMPLE: [u32; 3] = [4, 7, 14]
 
@@ -212,6 +235,7 @@ priv fn heading(o: Options) -> str {
             for c in ["peak", "played", "won/lost", "broke", "crowns"] { cells.push(c.clone()) }
             row("seed", cells)
         }
+        .Check => row("", ["level $l" for l in 1..=5u32])
         .Maps => row("map", ["flow", "won", "broke", "seconds", "hurt", "killed"])
         .Units | .Skills => {
             let cells: Vec<str> = if o.map is .Some(m) { ["map $m"] } else { ["map $m" for m in SAMPLE] }
@@ -231,6 +255,7 @@ priv fn jobs(o: Options) -> u64 {
     match o.mode {
         .Runs => o.seeds
         .Maps | .Tune => if o.map is .Some(_) { 1 } else { rules.MAPS.to_u64() }
+        .Check => rules.MAPS.to_u64() + 3
         .Units => rules.SOLDIERS.len()
         .Skills => rules.SKILLS.len() + 1
     }
@@ -262,6 +287,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
             return 2
         }
     }
-    provide { std.tasks.PoolTasks } { std.sys.Stdio.write_out(table(o))? }
-    0
+    let out = ""
+    provide { std.tasks.PoolTasks } { out = table(o) }
+    std.sys.Stdio.write_out(out)?
+    if out.contains(FAILED) { 1 } else { 0 }
 }

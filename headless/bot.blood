@@ -13,8 +13,9 @@ pub struct Habits {
     /// Taps a second.
     taps: u32 = 0
     skills: bool = true
-    /// Keeps the free Boost running, and opens the chest whenever it comes.
-    boost: bool = false
+    /// Keeps the free Boost running.
+    boost: bool = true
+    /// Opens the chest whenever it comes.
     chests: bool = false
     shops: bool = true
     /// Multiplies the health and the damage of the orcs, on top of the map's own factor.
