@@ -126,3 +126,67 @@ test "the save laws catch the mistakes planted for them" {
     }
     verify.breaks("believes every line", gullible, .{}).assert_caught()
 }
+
+/// A player in the middle of things, with something on every line.
+priv fn halfway() -> Profile {
+    let p = funded(1234.5, 678, 90)
+    p.run_gold = 5000.25
+    p.rate = 12.5
+    p.fresh_gold = 1.5
+    p.away = 100.0
+    p.level = 6
+    p.peak = 8
+    p.zone = 2
+    p.cleared = [21, 7]
+    p.army = [Row { kind: .Warrior, level: 30 }, Row { kind: .Ninja, level: 4 }]
+    p.offer = .Two { a: .Shocker, b: .Wizard, reroll: false }
+    p.revealed = 5
+    p.ranks = [0, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    p.paths[0] = .Open(4)
+    p.paths[5] = .Open(0)
+    p.skills[5] = .Known { level: 2, copies: 1 }
+    p.summons = 4
+    p.slots = [.Some(.Log), .None]
+    p.quests = [.{ goal: .Login, progress: .Claimed }, .{ goal: .Playtime, progress: .Running(60.5) }, .{ goal: .Prestige }, .{ goal: .GemsSpent }, .{ goal: .BoostActivated, progress: .Running(1.0) }]
+    p.chests = 3
+    p.chest_wait = 30.0
+    p.boost = 299.5
+    p.luck = 42
+    p
+}
+
+/// If this has to change, old saves stop loading: raise `SAVE_VERSION` and keep reading version 1.
+test "a save written by version 1 reads the same for ever" {
+    let lines: Vec<str> = [
+        "horde-flood 1"
+        "cash 40934a0000000000"
+        "run_gold 40b3884000000000"
+        "rate 4029000000000000"
+        "fresh_gold 3ff8000000000000"
+        "away 4059000000000000"
+        "crowns 678"
+        "gems 90"
+        "level 6"
+        "peak 8"
+        "zone 2"
+        "cleared 21 7"
+        "army Warrior:30 Ninja:4"
+        "offer rerolled Shocker Wizard"
+        "revealed 5"
+        "ranks 0 3 2 1 0 0 0 0 0 0 0 0"
+        "paths 4 - - - - 0 - - - -"
+        "skills - - - - - 2:1 - - - - - - - - -"
+        "summons 4"
+        "slots 5 -"
+        "quests 0:claimed 1:404e400000000000 13:0000000000000000 14:0000000000000000 15:3ff0000000000000"
+        "day 20000"
+        "chests 3"
+        "chest_wait 403e000000000000"
+        "boost 4072b80000000000"
+        "seen 1728043200"
+        "luck 42"
+        "sum 5e299996afbb7f32"
+    ]
+    let save = "${std.text.join(lines, "\n")}\n"
+    assert Profile.decode(save)? == halfway() && halfway().encode() == save
+}

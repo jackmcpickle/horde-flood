@@ -88,6 +88,8 @@ test "kills pay the gold they carry, and nonsense pays nothing" {
     p.killed(.Orc, -1.0)
     p.killed(.Orc, std.f64.NAN)
     assert p.cash() == 2.5 && p.run_gold() == 2.5
+    p.killed(.Orc, 0.5)
+    assert p.cash() == 3.0
     p.killed(.Orc, std.f64.INFINITY)
     assert p.cash() == MAX_CASH && impossible(p) == .None
 }

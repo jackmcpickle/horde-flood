@@ -23,7 +23,6 @@ pub const STAR_LEVELS: u32 = 25
 priv const POUR_CAP: f64 = 45.0
 priv const MAX_BUDGET: f64 = 50000.0
 priv const KILL_GOLD: f64 = 0.667
-priv const MAX_SPEED: f64 = 3.0
 
 /// `base` to the power of a whole number.
 priv fn power(base: f64, n: u32) -> f64 { std.f64.pow(base, n.to_f64()) }
@@ -49,8 +48,7 @@ priv fn stretch(level: u32, early: f64, mid: f64, steep: f64, late: f64) -> f64 
 
 pub fn orc_health(level: u32, zone: u32) -> f64 { std.f64.min(stretch(level, 1.3, 1.402, 1.73, 1.36781) * power(3.0, zone - 1), MAX_POWER) }
 pub fn orc_damage(level: u32, zone: u32) -> f64 { std.f64.min(stretch(level, 1.22, 1.293, 1.52, 1.27031) * power(2.3, zone - 1), MAX_POWER) }
-/// Stops at three times the first level's speed, which a run reaches around level 134.
-pub fn orc_speed(level: u32) -> f64 { std.f64.min(1.0 + 0.015 * (level - 1).to_f64(), MAX_SPEED) }
+pub fn orc_speed(level: u32) -> f64 { 1.0 + 0.015 * (level - 1).to_f64() }
 /// Which of the ten places a zone is, from 1: they repeat, ever harder.
 pub fn place(zone: u32) -> u32 { (zone - 1) % 10 + 1 }
 pub fn zone_gold(zone: u32) -> f64 { std.f64.min(power(2.4, zone - 1), MAX_CASH) }

@@ -70,6 +70,9 @@ test "every level holds more gold than the one before by the promised growth" {
     assert near(level_gold(1), 270.0 * 0.667, 1.0e-12) && near(kill_gold(1), 0.667, 1.0e-12)
     assert near(level_gold(2), 413.0 * 0.667 * 1.25, 1.0e-12)
     for level in 2..=100u32 { assert level_gold(level) >= level_gold(level - 1) * (if level < 14 { 1.65 } else { 1.3313 }) * 0.999999999 }
+    // A level with new, richer orcs pays by the kill: level 4 is where the three big ones come.
+    assert near(level_gold(4), budget(4).to_f64() * (12.0 + 5.4) / 12.9 * 0.667 * 1.75, 1.0e-12)
+    assert near(level_gold(13) / level_gold(12), 1.65, 1.0e-9) && near(level_gold(14) / level_gold(13), 1.3313, 1.0e-9)
     // Past the point where the pour stops growing, the growth is exactly that.
     assert near(level_gold(41) / level_gold(40), 1.3313, 1.0e-9)
     assert kill_gold(41) > kill_gold(40)
@@ -80,6 +83,12 @@ test "every 25 unit levels are a star worth 1.3 times the strength" {
     assert star_power(24) == 1.0 && star_power(25) == 1.3 && near(star_power(50), 1.69, 1.0e-12)
 }
 
+test "levels cannot be bought past the last" {
+    assert affordable(0, MAX_UNIT_LEVEL - 3, MAX_CASH, 10).levels == 3 && affordable(0, MAX_UNIT_LEVEL, MAX_CASH, 10).levels == 0
+    // Cash for exactly two levels buys two.
+    assert affordable(0, 1, 20.5, 10) == Quote { levels: 2, price: 20.5 }
+}
+
 test "nothing overflows at the end of every scale" {
     for x in [orc_health(MAX_LEVEL, MAX_ZONE), orc_damage(MAX_LEVEL, MAX_ZONE), orc_speed(MAX_LEVEL), zone_gold(MAX_ZONE), kill_gold(MAX_LEVEL), level_price(9, MAX_UNIT_LEVEL), star_power(MAX_UNIT_LEVEL), crowns_for(MAX_CASH).to_f64()] {
         assert x > 0.0 && x <= MAX_CASH
@@ -87,7 +96,7 @@ test "nothing overflows at the end of every scale" {
 }
 
 test "cash reads short, and never as more than there is" {
-    let cases: [(f64, str); 14] = [(0.0, "0"), (9.99, "9"), (999.9, "999"), (1000.0, "1K"), (1710.0, "1.71K"), (6.13e6, "6.13M"), (1.2e9, "1.2B"), (1.05e12, "1.05T"), (3.0e15, "3q"), (1.0e18, "1aa"), (2.5e21, "2.5ab"), (1.0e96, "1ba"), (999999.0, "999.99K"), (-5.0, "0")]
+    let cases: [(f64, str); 17] = [(0.7, "0"), (1.0, "1"), (1100.0, "1.1K"), (0.0, "0"), (9.99, "9"), (999.9, "999"), (1000.0, "1K"), (1710.0, "1.71K"), (6.13e6, "6.13M"), (1.2e9, "1.2B"), (1.05e12, "1.05T"), (3.0e15, "3q"), (1.0e18, "1aa"), (2.5e21, "2.5ab"), (1.0e96, "1ba"), (999999.0, "999.99K"), (-5.0, "0")]
     for (x, text) in cases { assert fmt_cash(x) == text }
     assert fmt_cash(std.f64.INFINITY).len() > 0 && fmt_cash(std.f64.NAN) == "0"
 }
@@ -100,5 +109,6 @@ test "a price never reads as less than it is" {
 test "counts, rates and times read well" {
     assert fmt_count(1200) == "1.2K" && fmt_number(2.552) == "2.55" && fmt_number(0.05) == "0.05" && fmt_number(1.0) == "1"
     assert fmt_time(45.9) == "45s" && fmt_time(245.0) == "4m 05s" && fmt_time(12000.0) == "3h 20m" && fmt_time(-1.0) == "0s"
+    assert fmt_time(60.0) == "1m 00s" && fmt_time(70.0) == "1m 10s" && fmt_time(3600.0) == "1h 00m" && fmt_time(36000.0) == "10h 00m" && fmt_number(1000.0) == "1K"
     assert Upgrade.UnitSlots.effect(2) == "+2" && Upgrade.CashMultiplier.effect(1) == "x1.25" && Upgrade.OfflineDuration.effect(1) == "+15m 00s"
 }

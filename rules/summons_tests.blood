@@ -13,6 +13,16 @@ test "the first summon is free, then one costs 100 gems and ten cost 900" {
     assert p.gems() == 0 && p.summoner() == SummonerLevel { level: 2, done: 7 }
 }
 
+test "the first of a kind teaches a skill, and each later one is a copy" {
+    let p = funded(0.0, 0, 900)
+    let got: [u32; 15] = [0; 15]
+    for s in p.summon(.Ten)? { got[s.ix()] += 1 }
+    for s in SKILLS {
+        let n = got[s.ix()]
+        assert p.mastery(s) == (if n == 0 { .Unknown } else { .Known { level: 1, copies: n - 1 } })
+    }
+}
+
 test "the summoner levels after 5, 15, 30, 45, 65, 90, 125, 180 and 270 summons" {
     let marks: [u64; 9] = [5, 15, 30, 45, 65, 90, 125, 180, 270]
     for i in 0..marks.len() {
@@ -37,6 +47,9 @@ test "a skill's next level takes as many copies as the level it has" {
     p.skills[Skill.Log.ix()] = .Known { level: 1, copies: 2 }
     p.level_skill(.Log)?
     assert p.mastery(.Log) == .Known { level: 2, copies: 1 }
+    p.skills[Skill.Rage.ix()] = .Known { level: 2, copies: 2 }
+    p.level_skill(.Rage)?
+    assert p.mastery(.Rage) == .Known { level: 3, copies: 0 }
     assert (try p.level_skill(.Log)) == .Err(.NotEnoughCopies)
     p.skills[Skill.Log.ix()] = .Known { level: MAX_SKILL_LEVEL, copies: MAX_COPIES }
     assert (try p.level_skill(.Log)) == .Err(.Maxed)

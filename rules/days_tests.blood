@@ -9,7 +9,18 @@ test "a quest pays once it is done, and only once" {
     p.killed(.Elite, 1.0)
     assert p.claim_quest(1)? == 5 && p.gems() == 5
     assert (try p.claim_quest(1)) == .Err(.QuestClaimed) && (try p.claim_quest(5)) == .Err(.NoSuchQuest)
-    assert p.gems() == 5
+    assert p.gems() == 5 && !p.quests()[1].ready()
+}
+
+/// The number a quest's text asks for, with K for thousands; 1 when it names none.
+priv fn asked(text: str) -> f64 {
+    let n: u64 = 0
+    for c in text.chars() { if c >= 48 && c < 58 { n = n * 10 + (c - 48).to_u64() } }
+    if n == 0 { 1.0 } else if text.contains("K ") { n.to_f64() * 1000.0 } else { n.to_f64() }
+}
+
+test "a quest's words ask for what it counts" {
+    for g in GOALS { assert asked(g.text()) * (if g is .Playtime { 60.0 } else { 1.0 }) == g.target() }
 }
 
 test "all quests of a day pay 25 gems more" {
@@ -26,7 +37,12 @@ test "a new day brings login and four other quests, and the chests back" {
     p.pass(1.0, NOON + DAY_SECONDS / 2 - 1)
     assert p.chest() == .Gone && p.quests()[0].progress == .Claimed
     p.pass(1.0, NOON + DAY_SECONDS / 2)
-    assert p.chest() is .Ready && p.quests()[0].ready() && impossible(p) == .None
+    assert p.chest() is .Ready && p.chests == 0 && p.quests()[0].ready() && impossible(p) == .None
+    // The rest of the day changes nothing more.
+    p.open_chest()?
+    p.claim_quest(0)?
+    p.pass(1.0, NOON + DAY_SECONDS / 2 + 1)
+    assert p.chests == 1 && p.quests()[0].progress == .Claimed
 }
 
 test "every other goal gets drawn some day" {
@@ -128,6 +144,12 @@ test "the Boost doubles the army for five minutes, up to 25" {
 
 test "the gold rate settles on what the battles pay" {
     let p = player()
+    p.killed(.Orc, 60.0)
+    p.pass(1.0, NOON)
+    // A minute's kills count, so one second of them is about a sixtieth.
+    assert near(p.gold_rate(), 60.0 * (1.0 - std.f64.exp(-1.0 / 60.0)), 1.0e-12)
+    p.killed(.Orc, 0.5)
+    assert p.fresh_gold == 0.5
     for i in 0..1200u64 {
         p.killed(.Orc, 5.0)
         p.pass(0.5, NOON + i / 2)
@@ -141,6 +163,12 @@ test "being away pays a tenth of the income, doubled, from 3 minutes to 4 hours"
     p.rate = 100.0
     p.pass(0.0, NOON + 179)
     assert (try p.claim_offline()) == .Err(.NothingToClaim)
+    // Seconds that were played don't count as away.
+    p.seen = NOON
+    p.pass(100.0, NOON + 200)
+    assert p.offline_cash() == 0.0
+    p.rate = 100.0
+    p.seen = NOON + 179
     p.pass(0.0, NOON + 179 + 180)
     assert near(p.offline_cash(), 180.0 * 20.0, 1.0e-12)
     assert near(p.claim_offline()?, 3600.0, 1.0e-12) && near(p.cash(), 3600.0, 1.0e-12) && p.offline_cash() == 0.0

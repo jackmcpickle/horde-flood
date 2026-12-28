@@ -92,13 +92,15 @@ test "a unit joins the next slot for its price, and only if it is on offer" {
 }
 
 test "an offer can be rerolled once, for two other units" {
-    let p = player()
-    let (a, b) = offered(p)
-    p.reroll()?
-    let (c, d) = offered(p)
-    assert p.offer() is .Two { reroll: false, .. }
-    assert c != d && c != a && c != b && d != a && d != b
-    assert (try p.reroll()) == .Err(.NoReroll)
+    for seed in 0..30u64 {
+        let p = Profile.new(seed, NOON)
+        let (a, b) = offered(p)
+        p.reroll()?
+        let (c, d) = offered(p)
+        assert p.offer() is .Two { reroll: false, .. }
+        assert c != d && c != a && c != b && d != a && d != b
+        assert (try p.reroll()) == .Err(.NoReroll)
+    }
 }
 
 test "all ten units can join, the last without a choice" {
@@ -181,13 +183,14 @@ test "a prestige resets the run and nothing else" {
     p.summon(.One)?
     win(mut p, 9)
     p.buy_levels(0, .Ten)?
-    if p.offer() is .Two { a, .. } { p.take_unit(a)? }
+    p.take_unit(offered(p).0)?
+    p.reroll()?
     p.killed(.Orc, 200000.0)
     p.pass(1.0, NOON + 1)
     let (crowns, gems) = (p.crowns(), p.gems())
     // Everyone gets double: 33 at $200K is 66.
     assert p.crowns_due() == 66 && p.prestige()? == 66
-    assert p.cash() == 0.0 && p.run_gold() == 0.0 && p.gold_rate() == 0.0 && p.level() == 1 && p.peak() == 1
+    assert p.cash() == 0.0 && p.run_gold() == 0.0 && p.gold_rate() == 0.0 && p.fresh_gold == 0.0 && p.level() == 1 && p.peak() == 1
     assert p.army().len() == 1 && p.army()[0] == Row { kind: .Warrior, level: 1 } && p.offer() is .Two { reroll: true, .. }
     assert p.crowns() == crowns + 66 && p.gems() == gems && p.rank(.SpawnRate) == 1 && p.summons == 1 && p.cleared_in(1) == 9
 }
@@ -205,6 +208,12 @@ test "travel needs an open zone, and pays like a prestige" {
     win(mut p, 3)
     assert p.travel(1)? == 0
     assert p.zone() == 1 && p.level() == 1 && p.crowns() == 120
+}
+
+test "levels 5, 10, 15 and 20 pay 25, 25, 50 and 100 gems" {
+    let p = player()
+    for level in 1..=22u32 { assert p.level_cleared().gems == (match level { 5 => 25, 10 => 25, 15 => 50, 20 => 100, _ => 0 }) }
+    assert p.zones_open() == 2 && p.cleared_in(2) == 0
 }
 
 test "milestones pay gems the first time in each zone" {
