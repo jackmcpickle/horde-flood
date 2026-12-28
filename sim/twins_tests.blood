@@ -138,14 +138,14 @@ priv fn targets_twin(b: Battle) -> Vec<u32> {
             if to == CELLS { steps += 1 }
             ring = move next
         }
-        let best: f32 = sight(b, i) + 0.3
+        let best: f32 = (sight(b, i) + 0.3) * (sight(b, i) + 0.3)
         let found: u32 = 0
         if to < CELLS && steps.to_f32() * 0.5 <= sight(b, i) + 0.75 {
             // In the order of the grid, so that ties fall alike.
             for k in 0..b.bodies.n {
                 let j = b.grid.order[k].to_u64()
                 if b.bodies.foe[j] == b.bodies.foe[i] || !touching(cell_of(b, j), to) { continue }
-                let d = std.f32.sqrt(near2(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[j], y: b.bodies.y[j] }))
+                let d = near2(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[j], y: b.bodies.y[j] })
                 if d < best {
                     best = d
                     found = b.bodies.id[j]
@@ -241,8 +241,12 @@ priv fn draw_lane(mut t: std.Tape) -> Layout {
         Pin { foe: true, kind: t.pick(4), x: l.x + v.x * along - v.y * off, y: l.y + v.y * along + v.x * off }
     }
     for p in more { l.pins.push(p) }
-    // An orc that is only just touched may round either way.
+    // An orc that is only just touched may round either way, and so may two that are all but level.
     for p in l.pins {
+        for q in l.pins {
+            let ahead = std.f32.abs((p.x - q.x) * v.x + (p.y - q.y) * v.y) / 11.0
+            if ahead < 0.0001 && (p.x != q.x || p.y != q.y) { t.reject() }
+        }
         let along = ((p.x - l.x) * v.x + (p.y - l.y) * v.y) / 11.0
         let off = std.f32.abs((p.x - l.x) * v.y - (p.y - l.y) * v.x) / 11.0
         for r in [0.14f32, 0.19, 0.29] { if std.f32.abs(off - r - 0.04) < 0.0001 { t.reject() } }
@@ -287,11 +291,24 @@ priv fn steps_to(l: Layout) -> Close {
     let v: Vec<f32> = []
     let r = Rng.new(l.salt)
     for i in 0..b.bodies.n {
-        let to = b.ground.settle(b.bodies.foe[i], Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[i] + r.span(-0.2, 0.2), y: b.bodies.y[i] + r.span(-0.2, 0.2) }, b.bodies.r[i])
+        let goal = Spot { x: b.bodies.x[i] + r.span(-0.2, 0.2), y: b.bodies.y[i] + r.span(-0.2, 0.2) }
+        if !free(b, i) { continue }
+        let to = b.ground.settle(b.bodies.foe[i], Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, goal, b.bodies.r[i])
         v.push(to.x)
         v.push(to.y)
     }
     Close { v: move v }
+}
+
+/// Whether a body stands free of every wall, as all do in a battle.
+priv fn free(b: Battle, i: u64) -> bool {
+    for c in 0..CELLS {
+        let p = centre(c)
+        let dx = b.bodies.x[i] - clampf(b.bodies.x[i], p.x - 0.25, p.x + 0.25)
+        let dy = b.bodies.y[i] - clampf(b.bodies.y[i], p.y - 0.25, p.y + 0.25)
+        if b.ground.shut(c, b.bodies.foe[i]) && dx * dx + dy * dy < b.bodies.r[i] * b.bodies.r[i] { return false }
+    }
+    true
 }
 
 /// Goes one way, then the other, then backs out of every wall on the map; stays put if that fails.
@@ -304,6 +321,7 @@ priv fn steps_to_twin(l: Layout) -> Close {
         let foe = b.bodies.foe[i]
         let x = b.bodies.x[i] + rnd.span(-0.2, 0.2)
         let y = b.bodies.y[i] + rnd.span(-0.2, 0.2)
+        if !free(b, i) { continue }
         if b.ground.shut(cell_at(x, b.bodies.y[i]), foe) { x = b.bodies.x[i] }
         if b.ground.shut(cell_at(x, y), foe) { y = b.bodies.y[i] }
         for _ in 0..2u64 {

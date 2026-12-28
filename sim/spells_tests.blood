@@ -155,6 +155,21 @@ test "reinforcements land two squads by the front" {
     assert most == 12
 }
 
+test "reinforcements never land in a wall or a gate" {
+    let b = still(FUNNEL)
+    for c in 0..CELLS {
+        if b.ground.cells[c] == WALL || b.ground.cells[c] == BASE { continue }
+        b.soldiers = 0
+        while b.bodies.n > 0 { b.bodies.remove(b.bodies.n - 1) }
+        // The very corner of the cell, right by the wall if there is one.
+        let p = centre(c)
+        b.squads.push(Spot { x: p.x - 0.24, y: p.y - 0.24 })
+        b.muster()
+        assert b.soldiers == 6
+        for i in 0..b.bodies.n { assert !b.ground.shut(cell_of(b, i), false) }
+    }
+}
+
 // Taps.
 
 priv fn taps_told(b: Battle) -> u64 {

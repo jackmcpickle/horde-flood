@@ -36,8 +36,11 @@ fn Battle.pour(mut b: Battle) {
 }
 
 fn Battle.muster(mut b: Battle) {
-    for p in b.squads {
+    for k in 0..b.squads.len() {
         if b.plan.troops.is_empty() { break }
+        let p = b.squads[k]
+        // Under a gate, where soldiers may not stand, they land just inside it.
+        if b.ground.shut(cell_at(p.x, p.y), false) { p = centre(cell_at(p.x, p.y) + COLS) }
         for k in 0..SQUAD { b.enlist(b.plan.troops.len() - 1 - k % b.plan.troops.len(), p) }
     }
     b.squads.clear()
@@ -56,7 +59,8 @@ fn Battle.muster(mut b: Battle) {
 /// A soldier of troop `t` at an open spot, if there is room for one more.
 priv fn Battle.enlist(mut b: Battle, t: u64, p: Spot) {
     if b.soldiers.to_u64() >= MAX_SOLDIERS || b.bodies.n >= MAX_BODIES { return }
-    let at = Spot { x: p.x + b.rng.span(-0.2, 0.2), y: p.y + b.rng.span(-0.2, 0.2) }
+    let to = Spot { x: p.x + b.rng.span(-0.2, 0.2), y: p.y + b.rng.span(-0.2, 0.2) }
+    let at = b.ground.settle(false, p, to, b.stats[t].radius)
     b.bodies.add(false, t, b.stats[t], at, b.rng.unit())
     b.soldiers += 1
 }

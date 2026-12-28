@@ -14,12 +14,12 @@ priv fn breadth(b: Battle, top: f32, end: f32) -> f32 {
 }
 
 test "the horde squeezes through a pass and spreads out after it" {
-    // The hourglass: its neck is in rows 18 to 22, its lower hall below row 28.
+    // The hourglass: its neck is row 20, five units wide, and its lower hall opens out below that.
     let b = Battle.new(rules.Plan { pour: 45.0, troops: [], base_hp: 1.0e6, ..plan(5, 1) })
     run(mut b, 480)
-    let neck = breadth(b, 9.5, 10.5)
+    let neck = breadth(b, 10.0, 10.5)
     let hall = breadth(b, 13.0, 16.0)
-    assert neck > 1.0 && neck < 5.1
+    assert neck > 1.0 && neck < 5.0
     assert hall > neck * 1.3
 }
 

@@ -18,7 +18,8 @@ const LEAP: f32 = 0.24
 
 pub struct Ground {
     cells: Vec<u8>
-    /// True where all eight neighbours are open too: nobody in such a cell can touch a wall.
+    /// True where all eight neighbours are open too, and no gate, which is a wall to soldiers: nobody in such a
+    /// cell can touch a wall.
     roomy: Vec<bool>
     gates: Vec<u32>
     base: Vec<u32>
@@ -44,7 +45,7 @@ pub fn Ground.new(rows: str) -> Ground {
     for y in 1..ROWS - 1 {
         for x in 1..COLS - 1 {
             let all = true
-            for j in y - 1..y + 2 { for i in x - 1..x + 2 { if g.cells[j * COLS + i] == WALL { all = false } } }
+            for j in y - 1..y + 2 { for i in x - 1..x + 2 { if g.shut(j * COLS + i, false) { all = false } } }
             g.roomy[y * COLS + x] = all
         }
     }

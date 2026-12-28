@@ -248,8 +248,11 @@ priv fn loose_steps(l: Layout) -> Close {
     let v: Vec<f32> = []
     let r = Rng.new(l.salt)
     for i in 0..b.bodies.n {
-        v.push(b.bodies.x[i] + r.span(-0.2, 0.2))
-        v.push(b.bodies.y[i] + r.span(-0.2, 0.2))
+        let x = b.bodies.x[i] + r.span(-0.2, 0.2)
+        let y = b.bodies.y[i] + r.span(-0.2, 0.2)
+        if !free(b, i) { continue }
+        v.push(x)
+        v.push(y)
     }
     Close { v: move v }
 }
