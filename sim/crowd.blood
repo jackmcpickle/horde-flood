@@ -26,7 +26,7 @@ pub struct Crowd {
     ay: Vec<f32>
 }
 
-priv fn zeros() -> Vec<f32> { Vec.filled<f32>(MAX_BODIES, 0.0) }
+priv fn zeros() -> Vec<f32> { Vec.filled<f32>(MAX_BODIES + PAD, 0.0) }
 
 pub fn Crowd.new() -> Crowd {
     Crowd {
@@ -83,62 +83,4 @@ fn Crowd.jostle(mut c: Crowd, mut b: Bodies, g: Grid, ground: Ground) {
         let s = b.stride[i] + std.f32.sqrt(dx * dx + dy * dy) * 1.8
         b.stride[i] = s - std.f32.floor(s)
     }
-}
-
-/// Fills `ax` and `ay` with how far each body's neighbours push it.
-fn Crowd.press(mut c: Crowd, g: Grid) {
-    for side in 0..2u64 {
-        for y in 0..ROWS {
-            for x in 0..COLS {
-                let cell = side * CELLS + y * COLS + x
-                let lo = g.start[cell].to_u64()
-                let hi = g.start[cell + 1].to_u64()
-                if lo == hi { continue }
-                let left = if x == 0 { 0 } else { x - 1 }
-                let right = std.num.min(x + 2, COLS)
-                for k in lo..hi {
-                    c.ax[k] = 0.0
-                    c.ay[k] = 0.0
-                }
-                for other in 0..2u64 {
-                    for j in (if y == 0 { 0 } else { y - 1 })..std.num.min(y + 2, ROWS) {
-                        let row = other * CELLS + j * COLS
-                        let from = g.start[row + left].to_u64()
-                        let to = g.start[row + right].to_u64()
-                        if from == to { continue }
-                        for k in lo..hi { c.press_one(k, from, to) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Adds the push of the bodies at `from..to` on the one at `k`.
-priv fn Crowd.press_one(mut c: Crowd, k: u64, from: u64, to: u64) {
-    let x = c.x[k]
-    let y = c.y[k]
-    let r = c.r[k]
-    let m = c.m[k]
-    let ax: f32 = 0.0
-    let ay: f32 = 0.0
-    for j in from..to {
-        let dx = x - c.x[j]
-        let dy = y - c.y[j]
-        let d2 = dx * dx + dy * dy
-        let touch = r + c.r[j]
-        if d2 >= touch * touch || j == k { continue }
-        let share = c.m[j] / (m + c.m[j])
-        if d2 < 0.000001 {
-            // On the very same spot: the later one goes right, the earlier one left.
-            ax += if k > j { touch * share } else { -touch * share }
-            continue
-        }
-        let d = std.f32.sqrt(d2)
-        let push = (touch - d) / d * share
-        ax += dx * push
-        ay += dy * push
-    }
-    c.ax[k] += ax
-    c.ay[k] += ay
 }
