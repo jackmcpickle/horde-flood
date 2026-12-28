@@ -9,8 +9,6 @@ pub struct Drill {
     zone: u32
     /// The army's worth, as a multiple of what the levels before pay.
     wealth: f64
-    /// Multiplies the health and the damage of the orcs, on top of the map's own factor.
-    scale: f64 = 1.0
     habits: Habits
 }
 
@@ -19,15 +17,8 @@ pub struct Drill {
 pub struct Score { won: f64, broke: f64, seconds: f64, hurt: f64, killed: f64 }
 
 pub fn Drill.once(d: Drill, seed: u64) -> Bout {
-    // The army stays as it came: nothing is bought in the battle.
     let me = veteran(seed, d.level, d.zone, d.wealth, d.habits)
-    me.habits.shops = false
-    let plan = me.p.plan_on(d.map, seed * 31 + 1)
-    for f in mut plan.bands {
-        f.stats.hp *= d.scale.to_f32()
-        f.stats.damage *= d.scale.to_f32()
-    }
-    me.fight(move plan)
+    me.fight(me.p.plan_on(d.map, seed * 31 + 1))
 }
 
 pub fn Drill.score(d: Drill, seed: u64, seeds: u64) -> Score {
@@ -50,13 +41,13 @@ priv const HALVINGS: u64 = 5
 /// How strong the orcs can get before the army no longer wins within `limit` seconds, as a multiple of what they
 /// are, on a scale of logarithms. The mean over the seeds.
 pub fn Drill.breaking_point(d: Drill, seed: u64, seeds: u64, limit: f64) -> f64 {
-    let habits = Habits { patience: limit, ..d.habits }
     let sum: f64 = 0.0
     for k in 0..seeds {
         let (low, high): (f64, f64) = (-1.4, 1.4)
         for _ in 0..HALVINGS {
             let mid = (low + high) / 2.0
-            let b = Drill { scale: d.scale * std.f64.exp(mid), habits, ..d }.once(seed + k)
+            let habits = Habits { patience: limit, scale: d.habits.scale * std.f64.exp(mid), ..d.habits }
+            let b = Drill { habits, ..d }.once(seed + k)
             if b.won { low = mid } else { high = mid }
         }
         sum += (low + high) / 2.0

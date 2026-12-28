@@ -13,13 +13,13 @@ pub enum Policy {
 pub fn Policy.shop_every(p: Policy) -> u64 { match p { .Sensible => 30, .Lazy => 300 } }
 
 /// How often the base may fall at a wall before the bot prestiges.
-pub fn Policy.patience(p: Policy) -> u32 { match p { .Sensible => 3, .Lazy => 6 } }
+pub fn Policy.patience(p: Policy) -> u32 { match p { .Sensible => 4, .Lazy => 6 } }
 
-/// How good a unit is for its slot, next to a Warrior.
+/// How good a unit is for its slot, next to a Warrior. From the table that `bots units` prints.
 fn worth(s: rules.Soldier) -> f64 {
     match s {
-        .Warrior => 1.0, .Archer => 1.0, .Wizard => 1.0, .Grenadier => 1.0, .Flamer => 1.0
-        .Ninja => 1.0, .Valkyrie => 1.0, .Minigunner => 1.0, .Shocker => 1.0, .Sapper => 1.0
+        .Warrior => 1.0, .Archer => 1.0, .Wizard => 1.8, .Grenadier => 2.0, .Flamer => 1.1
+        .Ninja => 1.0, .Valkyrie => 1.2, .Minigunner => 1.0, .Shocker => 1.5, .Sapper => 1.6
     }
 }
 

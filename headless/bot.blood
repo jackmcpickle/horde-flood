@@ -17,6 +17,8 @@ pub struct Habits {
     boost: bool = false
     chests: bool = false
     shops: bool = true
+    /// Multiplies the health and the damage of the orcs, on top of the map's own factor.
+    scale: f64 = 1.0
     /// A battle that goes on for so many seconds is as good as lost.
     patience: f64 = 1800.0
     /// The only unit beside the Warrior, to see what it is worth.
@@ -68,6 +70,10 @@ pub fn Bot.run_clock(b: Bot) -> f64 { (b.ticks - b.began).to_f64() / HZ.to_f64()
 
 /// Fights a battle to its end. The profile earns, but its level stays.
 pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
+    for f in mut plan.bands {
+        f.stats.hp *= me.habits.scale.to_f32()
+        f.stats.damage *= me.habits.scale.to_f32()
+    }
     let b = sim.Battle.new(move plan)
     let steps: u64 = 0
     let longest = (me.habits.patience * HZ.to_f64()).to_u64()

@@ -4,8 +4,8 @@ namespace headless
 priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune] [options]
   runs     whole runs: when each level was reached, and where the wall was
   maps     the same army at one level on every map
-  units    one Warrior and one other unit, each in turn
-  skills   the same army with one skill, each in turn
+  units    how strong the orcs may get before Warriors with one other unit fail
+  skills   the same for an army with one skill
   tune     how strong the orcs of each map may get before the same army fails
 options
   --policy sensible|lazy|tapper   tapper is sensible with 4 taps a second
@@ -19,6 +19,8 @@ options
   --map N         maps, tune: only this map, from 0
   --limit N       tune: a win counts within so many seconds (400)
   --wealth X      not runs: the army's worth, in what the levels before pay (1)
+  --scale X       multiplies the health and damage of all orcs (1)
+  --shop          not runs: buys during the battle too, instead of fighting with the same army to the end
   --boost         keeps the free Boost running
   --chests        opens every chest
   --no-skills     casts nothing
@@ -45,6 +47,7 @@ struct Options {
     wealth: f64 = 1.0
     limit: f64 = 400.0
     bouts: bool = false
+    shop: bool = false
     lanes: u64 = LANES
 }
 
@@ -56,6 +59,11 @@ priv fn whole(name: str, value: str) -> u64 fails { BadUsage } {
     let n = std.num.parse_u64(value) catch { _ => fail BadUsage { what: "$name wants a whole number, not `$value`" } }
     if n > 1000000 { fail BadUsage { what: "$name is too large" } }
     n
+}
+
+priv fn decimal(name: str, value: str) -> f64 fails { BadUsage } {
+    let x = std.num.parse_f64(value) catch { _ => fail BadUsage { what: "$name wants a number, not `$value`" } }
+    if x > 0.0 && x < 1.0e9 { x } else { fail BadUsage { what: "$name must be above 0" } }
 }
 
 fn parse(args: [str]) -> Options fails { BadUsage } {
@@ -70,6 +78,7 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
             "units" => { o.mode = .Units }
             "skills" => { o.mode = .Skills }
             "tune" => { o.mode = .Tune }
+            "--shop" => { o.shop = true }
             "--boost" => { o.habits.boost = true }
             "--chests" => { o.habits.chests = true }
             "--no-skills" => { o.habits.skills = false }
@@ -97,7 +106,8 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
                     "--minutes" => { o.minutes = whole(name, value)?.to_f64() }
                     "--map" => { o.map = .Some((whole(name, value)? % rules.MAPS.to_u64()).to_u32()) }
                     "--limit" => { o.limit = whole(name, value)?.to_f64() }
-                    "--wealth" => { o.wealth = std.num.parse_f64(value) catch { _ => fail BadUsage { what: "--wealth wants a number" } } }
+                    "--wealth" => { o.wealth = decimal(name, value)? }
+                    "--scale" => { o.habits.scale = decimal(name, value)? }
                     "--lanes" => { o.lanes = std.num.clamp(whole(name, value)?, 1, LANES) }
                     _ => { fail BadUsage { what: "`$name` is unknown" } }
                 }
@@ -131,7 +141,7 @@ priv fn bout_line(b: Bout) -> str {
 }
 
 priv fn Options.drill(o: Options, map: u32) -> Drill {
-    Drill { map, level: o.level ?? 10, zone: o.zone, wealth: o.wealth, habits: o.habits }
+    Drill { map, level: o.level ?? 10, zone: o.zone, wealth: o.wealth, habits: Habits { shops: o.shop, ..o.habits } }
 }
 
 priv fn score_cells(s: Score) -> Vec<str> { [percent(s.won), percent(s.broke), tenths(s.seconds), percent(s.hurt), percent(s.killed)] }
@@ -148,14 +158,14 @@ priv fn line(o: Options, job: u64) -> str {
         }
         .Units => {
             let s = rules.SOLDIERS[job]
-            // The first line is the Warrior alone.
+            // With only the Warrior in mind the army is the Warrior alone.
             let unit: Option<rules.Soldier> = .Some(s)
-            row(s.name(), score_cells(everywhere(Options { habits: Habits { unit, ..o.habits }, ..o })))
+            row(s.name(), everywhere(Options { habits: Habits { unit, ..o.habits }, ..o }))
         }
         .Skills => {
-            if job == 0 { return row("none", score_cells(everywhere(Options { habits: Habits { skills: false, ..o.habits }, ..o }))) }
+            if job == 0 { return row("none", everywhere(Options { habits: Habits { skills: false, ..o.habits }, ..o })) }
             let s = rules.SKILLS[job - 1]
-            row(s.name(), score_cells(everywhere(Options { habits: Habits { skill: .Some(s), ..o.habits }, ..o })))
+            row(s.name(), everywhere(Options { habits: Habits { skill: .Some(s), ..o.habits }, ..o }))
         }
         .Tune => {
             let map = o.map ?? job.to_u32()
@@ -177,19 +187,25 @@ priv fn line(o: Options, job: u64) -> str {
 
 priv fn Options.tune_levels(o: Options) -> Vec<u32> { if o.level is .Some(l) { [l] } else { [5, 8] } }
 
-/// The mean over a few different maps, or the one asked for.
-priv fn everywhere(o: Options) -> Score {
-    if o.map is .Some(m) { return o.drill(m).score(o.seed, o.seeds) }
-    let sum = Score { won: 0.0, broke: 0.0, seconds: 0.0, hurt: 0.0, killed: 0.0 }
-    for m in [0u32, 5, 8, 11, 14] {
-        let s = o.drill(m).score(o.seed, o.seeds)
-        sum = Score { won: sum.won + s.won / 5.0, broke: sum.broke + s.broke / 5.0, seconds: sum.seconds + s.seconds / 5.0, hurt: sum.hurt + s.hurt / 5.0, killed: sum.killed + s.killed / 5.0 }
+/// Narrow, wide and in between.
+priv const SAMPLE: [u32; 3] = [4, 7, 14]
+
+/// How strong the orcs of a few different maps, or of the one asked for, may get before this army fails; and the
+/// mean of that.
+priv fn everywhere(o: Options) -> Vec<str> {
+    let cells: Vec<str> = []
+    let sum: f64 = 0.0
+    let maps: Vec<u32> = if o.map is .Some(m) { [m] } else { SAMPLE.to_vec() }
+    for m in maps {
+        let x = o.drill(m).breaking_point(o.seed, o.seeds, o.limit)
+        sum += x / maps.len().to_f64()
+        cells.push(hundredths(std.f64.exp(x)))
     }
-    sum
+    cells.push(hundredths(std.f64.exp(sum)))
+    cells
 }
 
 priv fn heading(o: Options) -> str {
-    let score: Vec<str> = ["won", "broke", "seconds", "hurt", "killed"]
     match o.mode {
         .Runs => {
             let cells = ["level $l" for l in MILESTONES]
@@ -197,8 +213,11 @@ priv fn heading(o: Options) -> str {
             row("seed", cells)
         }
         .Maps => row("map", ["flow", "won", "broke", "seconds", "hurt", "killed"])
-        .Units => row("unit", score)
-        .Skills => row("skill", score)
+        .Units | .Skills => {
+            let cells: Vec<str> = if o.map is .Some(m) { ["map $m"] } else { ["map $m" for m in SAMPLE] }
+            cells.push("mean")
+            row(if o.mode == .Units { "unit" } else { "skill" }, cells)
+        }
         .Tune => {
             let cells: Vec<str> = ["factor"]
             for l in o.tune_levels() { cells.push("level $l") }
