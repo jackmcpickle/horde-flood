@@ -8,7 +8,14 @@ has every number. `blood guide` prints the language's laws, `blood guide traps` 
 `mise.toml` pins the tools; without `mise activate`, prefix commands with `mise x --`.
 
 - `blood check` and `blood test`: the inner loop.
-- `blood lint --dead` must print `ok: 0 lint findings` before a merge to `main`.
+- `mise run verify`: every fast check. Run it and `mise run test` before you finish.
+- `mise run ci`: adds the same checks on Linux in Docker. It must pass before a merge to `main`.
+- `blood lint` exits 0 while printing advice, so use `mise run lint:blood`, which fails on any advice or
+  dead code. Fix findings in the source.
+- `mise run mutate rules/some_file.blood` after writing tests: a survivor is a missing test, or a change that
+  makes no difference.
+- `mise run bench --save` on `main`, then `mise run bench` in your worktree, for a speed-up. A `bench_*`
+  function must return the same value however often `b.step()` runs.
 
 ## Rules
 
