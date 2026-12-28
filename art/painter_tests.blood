@@ -1,0 +1,172 @@
+/// What the player would notice in the whole picture.
+namespace art
+
+/// Sprites are drawn as they are needed: the same pictures, sooner.
+fn fresh() -> Painter { Painter.over(Near.empty()) }
+
+fn plan() -> rules.Plan {
+    rules.Plan { seed: 1, level: 1, zone: 1, map: 0, base_hp: 75.0, budget: 1, pour: 1.0, troops: [], bands: [] }
+}
+
+/// A fingerprint of the picture.
+fn print_of(px: Vec<u8>) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for b in px { h = (h ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    h
+}
+
+/// How far rows `y0` to `y1` of two pictures differ, summed.
+fn gap(a: Vec<u8>, b: Vec<u8>, y0: u64, y1: u64) -> u64 {
+    let n: u64 = 0
+    for i in y0 * WIDTH * 4..y1 * WIDTH * 4 { n += (std.num.max(a[i], b[i]) - std.num.min(a[i], b[i])).to_u64() }
+    n
+}
+
+fn busy(mut p: Painter, rows: str, marks: Vec<sim.Mark>, paints: u32) {
+    for i in 0..paints {
+        let x = 4.0 + chance(i) * 7.0
+        p.draw(rows, marks, [
+            .Kill { kind: .Orc, gold: 1.0, x, y: 9.0 }, .Blast { x, y: 12.0, radius: 0.8 }, .BaseHit { damage: 1.0 }
+        ], 0.016)
+        p.tap(x, 8.0, i % 3)
+    }
+}
+
+test "the same battle gives the same picture, to the byte, near and far" {
+    let (a, b) = (fresh(), fresh())
+    let (rows, marks) = (canyon(), crowd(150))
+    for zoom in [1.0f32, 2.6] {
+        a.look(View { zoom, ..View {} })
+        b.look(View { zoom, ..View {} })
+        busy(mut a, rows, marks, 4)
+        busy(mut b, rows, marks, 4)
+        assert a.pixels == b.pixels
+    }
+    for i in 0..WIDTH * HEIGHT { assert a.pixels[i * 4 + 3] == 255 }
+}
+
+test "once warm, painting takes nothing from the heap, whatever is happening" {
+    let p = fresh()
+    let (rows, marks) = (canyon(), crowd(200))
+    let events: Vec<sim.Event> = []
+    for i in 0..200u32 { events.push(.Kill { kind: .Orc, gold: 1.0, x: 3.0 + chance(i) * 9.0, y: chance(i + 500) * 18.0 }) }
+    for i in 0..40u32 { events.push(.Blast { x: 3.0 + chance(i) * 9.0, y: chance(i + 50) * 18.0, radius: 1.0 }) }
+    for zoom in [1.0f32, 3.0] {
+        p.look(View { zoom, ..View {} })
+        for _ in 0..3 { p.draw(rows, marks, events, 0.016) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..3 { p.draw(rows, marks, events, 0.016) }
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "marks off the field, or nowhere at all, leave no trace" {
+    let p = fresh()
+    let rows = canyon()
+    p.draw(rows, [], [], 0.0)
+    let empty = p.pixels.clone()
+    let odd = [-9.0f32, 40.0, 1.0e30, -1.0e30, std.f32.NAN, std.f32.INFINITY, std.f32.NEG_INFINITY]
+    let marks: Vec<sim.Mark> = []
+    for v in odd {
+        marks.push(mark(.Foe(.Elite), v, 10.0))
+        marks.push(mark(.Shot(.Wizard), 7.0, v))
+    }
+    p.draw(rows, marks, [.Kill { kind: .Orc, gold: 0.0, x: std.f32.NAN, y: 3.0 }], 0.0)
+    assert p.pixels == empty
+    // Half on: the half that is on shows.
+    p.draw(rows, [mark(.Foe(.Elite), 0.0, 10.0), mark(.Foe(.Elite), 15.0, 0.0)], [], 0.0)
+    assert gap(p.pixels, empty, 380, 420) > 5000 && gap(p.pixels, empty, 0, 20) > 2000
+}
+
+test "blood stays on the ground, then fades until the ground is clean again" {
+    let p = fresh()
+    let rows = canyon()
+    p.draw(rows, [], [], 0.0)
+    let clean = p.ground.worn.clone()
+    p.draw(rows, [], [.Kill { kind: .Orc, gold: 1.0, x: 7.5, y: 6.0 }, .Blast { x: 7.5, y: 12.0, radius: 1.0 }], 0.0)
+    let new = gap(p.ground.worn, clean, 0, HEIGHT)
+    for _ in 0..200 { p.ground.heal(0.05) }
+    let old = gap(p.ground.worn, clean, 0, HEIGHT)
+    assert old > new / 10 && old < new / 2
+    for _ in 0..800 { p.ground.heal(0.05) }
+    assert p.ground.worn == clean
+}
+
+test "a hit on the base reddens the bottom of the picture, and passes" {
+    let p = fresh()
+    let rows = canyon()
+    p.draw(rows, [], [], 0.0)
+    let calm = p.pixels.clone()
+    p.draw(rows, [], [.BaseHit { damage: 2.0 }], 0.0)
+    let at = (790 * WIDTH + 300) * 4
+    assert p.pixels[at] > calm[at] && p.pixels[at + 1] < calm[at + 1]
+    assert gap(p.pixels, calm, 0, 600) == 0
+    p.draw(rows, [], [], 1.0)
+    p.effects.clock = 0.0
+    p.draw(rows, [], [], 0.0)
+    assert p.pixels == calm
+}
+
+test "a tap shows around a thumb, and a hit is not mistaken for a miss" {
+    let p = fresh()
+    let rows = canyon()
+    p.draw(rows, [], [], 0.0)
+    let calm = p.pixels.clone()
+    let shown: Vec<Vec<u8>> = []
+    for hits in [4u32, 0] {
+        p.effects.clear()
+        p.effects.clock = 0.0
+        p.tap(7.5, 7.5, hits)
+        p.draw(rows, [], [], 0.0)
+        p.effects.clock = 0.0
+        for f in mut p.effects.taps { if f.age < 1.0 { f.age = 0.12 } }
+        p.draw(rows, [], [], 0.0)
+        // Further than 44 pixels, half a finger's width, above the point touched.
+        assert gap(p.pixels, calm, 230, 256) > 3000
+        shown.push(p.pixels.clone())
+    }
+    assert gap(shown[0], calm, 200, 400) > 3 * gap(shown[1], calm, 200, 400)
+}
+
+test "however the camera got there, the settled picture is the same" {
+    let (a, b) = (fresh(), fresh())
+    let (rows, marks) = (canyon(), crowd(60))
+    let end = View { x: 7.0, y: 9.0, zoom: 1.5 }
+    a.look(View { zoom: 3.0, ..end })
+    for _ in 0..4 { a.draw(rows, marks, [], 0.0) }
+    a.look(end.pan(200.0, 90.0))
+    for _ in 0..4 { a.draw(rows, marks, [], 0.0) }
+    a.look(end)
+    b.look(end)
+    for _ in 0..32 {
+        a.draw(rows, marks, [], 0.0)
+        b.draw(rows, marks, [], 0.0)
+    }
+    assert a.near.stand_ins == 0 && a.pixels == b.pixels
+}
+
+test "a new map is a new place; the same map is not drawn again" {
+    let p = fresh()
+    p.draw(canyon(), [], [], 0.0)
+    let first = p.pixels.clone()
+    p.ground.scar(300.0, 200.0, 0.0, 1, mut p.near)
+    p.draw(canyon(), [], [], 0.0)
+    assert p.pixels != first
+    p.draw("", [], [], 0.0)
+    assert gap(p.pixels, first, 0, HEIGHT) > 1000000
+}
+
+test "an event is shown once, however often the same step is painted, and a new battle starts clean" {
+    let p = fresh()
+    let b = sim.Battle.new(plan())
+    b.time = 1.0
+    b.events.push(.BaseHit { damage: 1.0 })
+    p.paint(b, 0.1)
+    let pulse = p.effects.pulse
+    p.paint(b, 0.1)
+    assert pulse > 0.0 && p.effects.pulse < pulse
+    b.events.clear()
+    b.time = 0.0
+    p.paint(b, 0.0)
+    assert p.effects.pulse == 0.0
+}

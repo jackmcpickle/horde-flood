@@ -12,7 +12,7 @@ const SCARS: u64 = 1536
 /// Seconds after which a mark has as good as gone.
 const HEALED: f64 = 28.0
 /// Sharp tiles made in one paint.
-const TILES_A_PAINT: u64 = 8
+const TILES_A_PAINT: u64 = 6
 
 /// One mark on the ground, in 1x pixels. `radius` is 0 for blood.
 @derive(Copy)
@@ -75,7 +75,11 @@ pub fn Ground.show(mut g: Ground, mut out: Vec<u8>, f: Field, mut near: Near, ox
         out.copy_from_slice(0, g.worn.view_of(), 0, WIDTH * HEIGHT * 4)
         return
     } else {
-        for _ in 0..TILES_A_PAINT { if !g.sharpen(f, mut near, ox, oy) { break } }
+        for _ in 0..TILES_A_PAINT {
+            if !g.sharpen(f, mut near, ox, oy) { break }
+            // A tile takes as long as this much of a sprite, and they share one budget.
+            near.spent += 14 * 1024
+        }
     }
     let (w, h) = (WIDTH.to_i64(), HEIGHT.to_i64())
     for ty in oy / EDGE..(oy + h - 1) / EDGE + 1 {
@@ -97,16 +101,25 @@ pub fn Ground.show(mut g: Ground, mut out: Vec<u8>, f: Field, mut near: Near, ox
 fn slot_of(tx: i64, ty: i64) -> u64 { (ty % LINES * COLS + tx % COLS).to_u64() }
 fn key_of(tx: i64, ty: i64) -> u64 { (ty * 4096 + tx + 1).to_u64() }
 
-/// The 1x picture, scaled, where there is nothing better yet.
+/// The 1x picture, scaled, where there is nothing better yet. Lines that show the same row are copied.
 @overflow(wrap)
 fn Ground.stand_in(g: Ground, mut out: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, ox: i64, oy: i64) {
     let step = (65536.0 / g.zoom).to_i64()
+    let w = WIDTH.to_i64()
+    let end = out.len()
+    let to: [u8] = out.slice_mut(0, end)
+    let from: [u8] = g.worn.view_of()
+    let held: i64 = -1
     for y in y0..y1 {
-        let line = std.num.min(y * step >> 16, HEIGHT.to_i64() - 1) * WIDTH.to_i64()
-        let at = (y - oy) * WIDTH.to_i64() - ox
+        let r = std.num.min(y * step >> 16, HEIGHT.to_i64() - 1)
+        let at = (y - oy) * w - ox
+        if r == held {
+            for x in x0..x1 { put(mut to, (at + x).to_u64() * 4, word(to, (at + x - w).to_u64() * 4)) }
+            continue
+        }
+        held = r
         for x in x0..x1 {
-            let from = line + std.num.min(x * step >> 16, WIDTH.to_i64() - 1)
-            put(mut out, (at + x).to_u64() * 4, word(g.worn, from.to_u64() * 4))
+            put(mut to, (at + x).to_u64() * 4, word(from, (r * w + std.num.min(x * step >> 16, w - 1)).to_u64() * 4))
         }
     }
 }

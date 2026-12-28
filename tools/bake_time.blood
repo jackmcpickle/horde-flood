@@ -1,0 +1,21 @@
+/// `blood run --release tools.bake_time.main`: how long the 4x sprites take to draw.
+namespace tools.bake_time
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let pen = art.Pen.new()
+        let baker = art.Baker.new()
+        let atlas = art.Atlas.new(24 << 20, 200000)
+        atlas.resize(4.0)
+        let best = u64.MAX
+        let bytes: u64 = 0
+        for _ in 0..10 {
+            atlas.resize(4.0)
+            let t = std.perf.now_ns()
+            for kind in 0..17u64 { for i in 0..8u64 { atlas.make((kind * 16 + i * 2) * 14 + i, mut pen, mut baker) } }
+            best = std.num.min(best, std.perf.now_ns() - t)
+            bytes = atlas.store.bytes.len()
+        }
+        std.sys.Stdio.write_out("136 sprites, ${bytes / 1024} KB, best ${best / 1000} us\n")?
+    }
+}

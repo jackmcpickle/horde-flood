@@ -36,7 +36,7 @@ pub fn Pose.swing(p: Pose, rest: f32) -> f32 { along([0.0, rest, 0.25, 1.7, 0.6,
 pub fn Pose.thrust(p: Pose) -> f32 { along([0.0, 0.0, 0.25, -0.45, 0.5, 1.0, 0.7, 0.8, 1.0, 0.0], p.strike) }
 
 pub fn boots(mut p: Pen, m: Pose, wide: f32, color: u32) {
-    let s = m.step() * 0.55
+    let s = m.step() * 0.72
     // A lifted boot is nearer the eye, so a little bigger.
     let lift = if m.strike > 0.0 { 0.0 } else { std.f32.cos(m.walk * std.f32.TAU) * 0.04 }
     p.bar(s - 0.22, -wide, s + 0.28, -wide, 0.24 + lift, 0.21 + lift, color)

@@ -1,0 +1,88 @@
+/// The camera's laws, over random views, pointers and drags.
+namespace art
+
+fn any_view(mut t: std.Tape) -> View {
+    View {
+        x: t.int_span(-40, 190).to_f32() / 10.0, y: t.int_span(-40, 240).to_f32() / 10.0
+        zoom: t.int_span(1, 60).to_f32() / 10.0
+    }.clamped()
+}
+
+fn any_pixel(mut t: std.Tape) -> (f32, f32) { (t.pick(600).to_f32(), t.pick(800).to_f32()) }
+
+fn near(a: f32, b: f32, by: f32) -> bool { (a - b).abs() <= by }
+
+/// Nothing outside the field at any corner, give or take a hundredth of a pixel.
+fn inside(v: View) -> bool {
+    let (x0, y0) = v.to_world(0.0, 0.0)
+    let (x1, y1) = v.to_world(600.0, 800.0)
+    v.zoom >= 1.0 && v.zoom <= 4.0 && x0 >= -0.0003 && y0 >= -0.0003 && x1 <= 15.0003 && y1 <= 20.0003
+}
+
+fn still(before: View, after: View, px: f32, py: f32) -> bool {
+    let (ax, ay) = before.to_world(px, py)
+    let (bx, by) = after.to_world(px, py)
+    near(ax, bx, 0.001) && near(ay, by, 0.001)
+}
+
+fn round_trip(mut t: std.Tape, slip: f32) -> bool {
+    let v = any_view(mut t)
+    let (px, py) = any_pixel(mut t)
+    let (x, y) = v.to_world(px, py)
+    let (qx, qy) = v.to_screen(x + slip, y)
+    near(px, qx, 0.02) && near(py, qy, 0.02)
+}
+
+/// Zooming in: the new picture lies inside the old one, so the edge can never get in the way.
+fn zoom_in(mut t: std.Tape, planted: bool) -> bool {
+    let v = any_view(mut t)
+    let (px, py) = any_pixel(mut t)
+    let factor = 1.0 + t.pick(30).to_f32() / 10.0
+    // The planted mistake: zoom about the middle.
+    let next = if planted { v.zoom_at(300.0, 400.0, factor) } else { v.zoom_at(px, py, factor) }
+    still(v, next, px, py)
+}
+
+fn stays_inside(mut t: std.Tape, planted: bool) -> bool {
+    let v = any_view(mut t)
+    for _ in 0..t.uint_span(1, 6) {
+        let (px, py) = any_pixel(mut t)
+        let (dx, dy) = (t.int_span(-900, 900).to_f32(), t.int_span(-900, 900).to_f32())
+        v = if t.bool() { v.zoom_at(px, py, t.int_span(1, 40).to_f32() / 10.0) }
+        else if planted { View { x: v.x - dx / v.scale(), ..v } }
+        else { v.pan(dx, dy) }
+        if !inside(v) { return false }
+    }
+    true
+}
+
+test "a finger's place on the field and back is the same pixel" (seed: u64) {
+    verify.property(seed: seed, trials: 200) { mut t => round_trip(mut t, 0.0) }
+}
+
+test "zooming in keeps what is under the pointer there" (seed: u64) {
+    verify.property(seed: seed, trials: 200) { mut t => zoom_in(mut t, false) }
+}
+
+test "no pinch or drag ever shows anything outside the field" (seed: u64) {
+    verify.property(seed: seed, trials: 200) { mut t => stays_inside(mut t, false) }
+}
+
+test "each camera law notices a planted mistake" {
+    verify.breaks("round trip", verify.check(seed: 1, trials: 200) { mut t => round_trip(mut t, 0.01) }, .{}).assert_caught()
+    verify.breaks("still point", verify.check(seed: 1, trials: 200) { mut t => zoom_in(mut t, true) }, .{}).assert_caught()
+    verify.breaks("inside", verify.check(seed: 1, trials: 200) { mut t => stays_inside(mut t, true) }, .{}).assert_caught()
+}
+
+test "the whole field shows at 1x, wherever the camera was asked to be" {
+    assert View { x: 1.0, y: 1.0, zoom: 1.0 }.clamped() == View {}
+    assert View { x: 1.0, y: 19.0, zoom: 0.2 }.clamped() == View {}
+    assert View { x: std.f32.NAN, y: std.f32.NAN, zoom: std.f32.NAN }.clamped() == View {}
+}
+
+test "the field follows the finger" {
+    let v = View { zoom: 2.0, ..View {} }
+    let (x, _) = v.to_world(300.0, 400.0)
+    let (px, _) = v.pan(50.0, 0.0).to_screen(x, 10.0)
+    assert near(px, 350.0, 0.01)
+}

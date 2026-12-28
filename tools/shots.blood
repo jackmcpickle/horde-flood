@@ -19,22 +19,27 @@ priv fn pace(mut p: art.Painter, crowd: [sim.Mark], n: u64) -> (f64, f64) {
     (times[n / 10].to_f64() / 1.0e6, times[n / 2].to_f64() / 1.0e6)
 }
 
-/// Zooms from 1x to 4x in 30 paints, holds for 60 while everyone walks, and prints what each took.
+/// Zooms from 1x to 4x in 30 paints, then holds while everyone walks. Prints the best of five runs for each
+/// paint, in tenths of a millisecond: other work on the machine cannot make a paint faster.
 priv fn pinch(mut p: art.Painter, crowd: [sim.Mark]) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let v = art.View {}
-    let line = "pinch ms:"
-    let walkers = crowd.to_vec()
-    for i in 0..150u64 {
-        if i < 30 { v = v.zoom_at(280.0, 480.0, 1.0473) }
-        for m in mut walkers { m.stride = (m.stride + 0.04) - (m.stride + 0.04).floor() }
+    let best = Vec.filled(90, u64.MAX)
+    for _ in 0..5 {
+        let v = art.View {}
         p.look(v)
-        let t = std.perf.now_ns()
-        p.draw(tools.scene.CANYON, walkers, [], 0.016)
-        line.push(" ${(std.perf.now_ns() - t) / 100000}")
-        if i % 30 == 29 { line.push(" [${p.near.close.store.bytes.len() / 1024}K ${p.near.stand_ins} stand-ins]") }
+        p.draw(tools.scene.CANYON, crowd, [], 0.016)
+        let walkers = crowd.to_vec()
+        for i in 0..90u64 {
+            if i < 30 { v = v.zoom_at(280.0, 480.0, 1.0473) }
+            for m in mut walkers { m.stride = (m.stride + 0.04) - (m.stride + 0.04).floor() }
+            p.look(v)
+            let t = std.perf.now_ns()
+            p.draw(tools.scene.CANYON, walkers, [], 0.016)
+            best[i] = std.num.min(best[i], std.perf.now_ns() - t)
+        }
     }
-    line.push(" (tenths)\n")
-    std.sys.Stdio.write_out(line)?
+    let line = "pinch, tenths of a ms:"
+    for b in best { line.push(" ${b / 100000}") }
+    std.sys.Stdio.write_out("$line\n")?
 }
 
 pub fn main() fails { std.sys.IoError, image.Error } {
@@ -59,6 +64,9 @@ pub fn main() fails { std.sys.IoError, image.Error } {
             let (best, mid) = pace(mut p, crowd, 200)
             std.sys.Stdio.write_out("${v.0}: best tenth $best ms, median $mid ms\n")?
         }
+        p.look(art.View {})
+        p.draw(tools.scene.CANYON, some, [.BaseHit { damage: 5.0 }], 0.0)
+        save(p, "$dir/alarm-1x.png")?
         pinch(mut p, crowd)?
         for v in [("1x", art.View {}), ("4x", art.View { x: 4.0, y: 13.0, zoom: 4.0 })] {
             p.look(v.1)

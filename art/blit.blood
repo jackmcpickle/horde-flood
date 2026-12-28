@@ -28,6 +28,12 @@ pub fn Tint.towards(t: Tint, color: u32, part: u32) -> Tint {
     }
 }
 
+/// On fire: orange, more or less from moment to moment with `flicker` (0 to 63).
+pub fn Tint.burning(t: Tint, flicker: u32) -> Tint { t.towards(0xff7a1c, 100 + flicker) }
+
+/// Stunned: washed with pale blue.
+pub fn Tint.stunned(t: Tint) -> Tint { t.towards(0x7ad8ff, 140) }
+
 /// One premultiplied pixel, tinted.
 @inline @overflow(wrap)
 fn tinted(s: u32, t: Tint) -> u32 {
@@ -57,6 +63,51 @@ fn over(s: u32, d: u32) -> u32 {
     b[at + 3] = (v >> 24).to_u8()
 }
 
+/// A tint spread over four pixels, ready for `blend`.
+@derive(Copy)
+struct Wash {
+    mr: simd<u32, 4>, mg: simd<u32, 4>, mb: simd<u32, 4>, ar: simd<u32, 4>, ag: simd<u32, 4>, ab: simd<u32, 4>
+    fade: simd<u32, 4>
+    added: bool
+    faded: bool
+}
+
+@inline fn wash(t: Tint) -> Wash {
+    Wash {
+        mr: std.simd.u32x4.splat(t.mr), mg: std.simd.u32x4.splat(t.mg), mb: std.simd.u32x4.splat(t.mb)
+        ar: std.simd.u32x4.splat(t.ar), ag: std.simd.u32x4.splat(t.ag), ab: std.simd.u32x4.splat(t.ab)
+        fade: std.simd.u32x4.splat(t.fade), added: t.ar | t.ag | t.ab != 0, faded: t.fade != 256
+    }
+}
+
+/// Blends `n` pixels, a multiple of 4, from byte `s` of `src` onto byte `d` of `out`.
+@inline(always) @overflow(wrap)
+fn blend(mut out: [u8], d: u64, src: [u8], s: u64, n: u64, w: Wash) {
+    let (byte, mid) = (std.simd.u32x4.splat(255), std.simd.u32x4.splat(0xff00))
+    let (low, high) = (std.simd.u32x4.splat(LOW), std.simd.u32x4.splat(HIGH))
+    let full = std.simd.u32x4.splat(256)
+    let k: u64 = 0
+    while k < n * 4 {
+        let p = std.simd.u32x4.load(src, s + k)
+        let q = std.simd.u32x4.load(out, d + k)
+        let a = p >> 24
+        let r = (p & byte) * w.mr
+        let g = ((p >> 8) & byte) * w.mg
+        let b = ((p >> 16) & byte) * w.mb
+        if w.added {
+            r = r + a * w.ar
+            g = g + a * w.ag
+            b = b + a * w.ab
+        }
+        let c = (r >> 8) | (g & mid) | ((b & mid) << 8) | (a << 24)
+        if w.faded { c = (((c & low) * w.fade >> 8) & low) | (((c >> 8) & low) * w.fade & high) }
+        let keep = full - (c >> 24)
+        let under = (((q & low) * keep >> 8) & low) | (((q >> 8) & low) * keep & high)
+        std.simd.u32x4.store(c + under, mut out, d + k)
+        k += 16
+    }
+}
+
 /// Draws `cel` with its middle at (`x`, `y`). Whatever falls outside `clip` is left out.
 @overflow(wrap)
 pub fn blit(mut dst: Vec<u8>, clip: Clip, store: Store, cel: Cel, x: i64, y: i64, t: Tint) {
@@ -68,43 +119,14 @@ pub fn blit(mut dst: Vec<u8>, clip: Clip, store: Store, cel: Cel, x: i64, y: i64
     let out: [u8] = dst.slice_mut(0, end)
     let src: [u8] = store.bytes.view_of()
     let strips: [Strip] = store.strips.view_of()
-    let (mr, mg, mb) = (std.simd.u32x4.splat(t.mr), std.simd.u32x4.splat(t.mg), std.simd.u32x4.splat(t.mb))
-    let (ar, ag, ab) = (std.simd.u32x4.splat(t.ar), std.simd.u32x4.splat(t.ag), std.simd.u32x4.splat(t.ab))
-    let (byte, mid) = (std.simd.u32x4.splat(255), std.simd.u32x4.splat(0xff00))
-    let (low, top_byte) = (std.simd.u32x4.splat(LOW), std.simd.u32x4.splat(HIGH))
-    let full = std.simd.u32x4.splat(256)
-    let fade = std.simd.u32x4.splat(t.fade)
-    let faded = t.fade != 256
-    let added = t.ar + t.ag + t.ab != 0
+    let w = wash(t)
     for i in from.to_u64()..to.to_u64() {
         let st = strips[cel.row.to_u64() + i]
         let n = st.n.to_i64()
         let x0 = left + st.x.to_i64()
         let line = clip.at + (top + i.to_i64()) * clip.stride
         if x0 >= clip.x0 && x0 + n <= clip.x1 {
-            let s: u64 = st.at.to_u64() * 4
-            let d: u64 = (line + x0).to_u64() * 4
-            let k: u64 = 0
-            let stop: u64 = st.n.to_u64() * 4
-            while k < stop {
-                let p = std.simd.u32x4.load(src, s + k)
-                let q = std.simd.u32x4.load(out, d + k)
-                let a = p >> 24
-                let r = (p & byte) * mr
-                let g = ((p >> 8) & byte) * mg
-                let b = ((p >> 16) & byte) * mb
-                if added {
-                    r = r + a * ar
-                    g = g + a * ag
-                    b = b + a * ab
-                }
-                let c = (r >> 8) | (g & mid) | ((b & mid) << 8) | (a << 24)
-                if faded { c = (((c & low) * fade >> 8) & low) | (((c >> 8) & low) * fade & top_byte) }
-                let keep = full - (c >> 24)
-                let under = (((q & low) * keep >> 8) & low) | (((q >> 8) & low) * keep & top_byte)
-                std.simd.u32x4.store(c + under, mut out, d + k)
-                k += 16
-            }
+            blend(mut out, (line + x0).to_u64() * 4, src, st.at.to_u64() * 4, st.n.to_u64(), w)
         } else {
             for j in std.num.max(clip.x0 - x0, 0)..std.num.min(clip.x1 - x0, n) {
                 let s = word(src, (st.at.to_u64() + j.to_u64()) * 4)
@@ -115,31 +137,49 @@ pub fn blit(mut dst: Vec<u8>, clip: Clip, store: Store, cel: Cel, x: i64, y: i64
     }
 }
 
-/// Draws `cel` at `grow` times its size, for the moment before the sharp one is ready.
+/// Pixels in a row of a grown sprite, at most.
+pub const GROWN_MAX: u64 = 1024
+
+/// Draws `cel` at `grow` times its size, for the moment before the sharp one is ready. `row` is scratch of
+/// `GROWN_MAX` pixels: each row is spread out once and used for every line it covers.
 @overflow(wrap)
-pub fn blit_grown(mut dst: Vec<u8>, clip: Clip, store: Store, cel: Cel, x: i64, y: i64, t: Tint, grow: f32) {
+pub fn blit_grown(
+    mut dst: Vec<u8>, clip: Clip, store: Store, cel: Cel, x: i64, y: i64, t: Tint, grow: f32, mut row: Vec<u8>
+) {
     if cel.h == 0 { return }
-    let (left, top) = (x.to_f32() + cel.ox.to_f32() * grow, y.to_f32() + cel.oy.to_f32() * grow)
+    // 16 bits below the point: whole numbers, so every row agrees on where its pixels are.
+    let step = (65536.0 / grow).to_i64()
+    let size = (grow * 65536.0).to_i64()
+    let top = y + (cel.oy.to_i64() * size >> 16)
+    let left = x + (cel.ox.to_i64() * size >> 16)
     let end = dst.len()
     let out: [u8] = dst.slice_mut(0, end)
     let src: [u8] = store.bytes.view_of()
-    let step = (65536.0 / grow).to_i64()
-    let y0 = std.num.max(top.floor().to_i64(), clip.y0)
-    let y1 = std.num.min((top + cel.h.to_f32() * grow).to_i64(), clip.y1)
+    let scratch: [u8] = row.slice_mut(0, GROWN_MAX * 4)
+    let w = wash(t)
+    let held: i64 = -1
+    let (x0, n) = (0i64, 0i64)
+    let y1 = std.num.min(top + (cel.h.to_i64() * size >> 16), clip.y1)
+    let y0 = std.num.max(top, clip.y0)
     for yi in y0..std.num.max(y1, y0) {
-        let row = std.num.clamp(((yi.to_f32() + 0.5 - top) / grow).to_i64(), 0, cel.h.to_i64() - 1)
-        let st = store.strips[cel.row.to_u64() + row.to_u64()]
-        let from = left + st.x.to_f32() * grow
-        let first = std.num.max(from.floor().to_i64(), clip.x0)
-        let last = std.num.min((from + st.n.to_f32() * grow).to_i64(), clip.x1)
-        let u = ((first.to_f32() + 0.5 - from) * 65536.0 / grow).to_i64()
-        for xi in first..std.num.max(last, first) {
-            let col = std.num.clamp(u >> 16, 0, st.n.to_i64() - 1)
-            u += step
-            let s = word(src, (st.at.to_u64() + col.to_u64()) * 4)
-            if s != 0 {
-                let d = (clip.at + yi * clip.stride + xi).to_u64() * 4
-                put(mut out, d, over(tinted(s, t), word(out, d)))
+        let r = std.num.min((yi - top) * step >> 16, cel.h.to_i64() - 1)
+        if r != held {
+            held = r
+            let st = store.strips[(cel.row.to_i64() + r).to_u64()]
+            x0 = left + (st.x.to_i64() * size >> 16)
+            n = std.num.min((st.n.to_i64() * size >> 16) & -4, GROWN_MAX.to_i64())
+            for i in 0..n {
+                let col = std.num.min(i * step >> 16, st.n.to_i64() - 1)
+                put(mut scratch, i.to_u64() * 4, word(src, (st.at.to_i64() + col).to_u64() * 4))
+            }
+        }
+        let line = clip.at + yi * clip.stride
+        if x0 >= clip.x0 && x0 + n <= clip.x1 {
+            blend(mut out, (line + x0).to_u64() * 4, scratch, 0, n.to_u64(), w)
+        } else {
+            for j in std.num.max(clip.x0 - x0, 0)..std.num.min(clip.x1 - x0, n) {
+                let d = (line + x0 + j).to_u64() * 4
+                put(mut out, d, over(tinted(word(scratch, j.to_u64() * 4), t), word(out, d)))
             }
         }
     }

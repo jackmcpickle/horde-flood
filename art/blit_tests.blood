@@ -1,0 +1,192 @@
+/// The fast ways to draw, against slow ones that anyone can read. Pictures and places come from a tape, so
+/// a difference shrinks to a small one.
+namespace art
+
+const TW: i64 = 24
+const TH: i64 = 14
+
+/// One random draw: a sprite of up to 12 by 6 pixels somewhere on, near or off a small dark picture.
+@derive(Eq, Show)
+struct Case { bytes: Vec<u8>, w: u64, h: u64, x: i64, y: i64, clip: (i64, i64, i64, i64), tint: Tint, grow: u64 }
+
+fn any_case(mut t: std.Tape) -> Case {
+    let (w, h) = (t.uint_span(1, 3) * 4, t.uint_span(1, 6))
+    let bytes: Vec<u8> = []
+    for _ in 0..w * h {
+        let a = match t.pick(3) { 0 => 0u64, 1 => 255, _ => t.pick(256) }
+        for _ in 0..3u64 { bytes.push((t.pick(a + 1)).to_u8()) }
+        bytes.push(a.to_u8())
+    }
+    let (x0, y0) = (t.int_span(0, 8), t.int_span(0, 5))
+    let clip = (x0, y0, t.int_span(x0, TW), t.int_span(y0, TH))
+    let tint = Tint { mr: t.pick(257).to_u32(), mg: t.pick(257).to_u32(), mb: t.pick(257).to_u32() }
+    if t.bool() { tint = tint.towards(t.pick(0x1000000).to_u32(), t.pick(257).to_u32()) }
+    if t.bool() { tint.fade = t.pick(257).to_u32() }
+    Case { bytes: move bytes, w, h, x: t.int_span(-14, 26), y: t.int_span(-8, 16), clip, tint, grow: t.uint_span(17, 64) }
+}
+
+/// The case's sprite, its middle four pixels in and two down.
+fn cel_of(c: Case) -> (Store, Cel) {
+    let s = Store.with_room(c.bytes.len(), c.h)
+    s.bytes.append_copy(c.bytes)
+    for y in 0..c.h { s.strips.push(Strip { x: 0, n: c.w.to_u16(), at: (y * c.w).to_u32() }) }
+    (move s, Cel { ox: -4, oy: -2, row: 0, h: c.h.to_u32() })
+}
+
+fn board() -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..(TW * TH).to_u64() {
+        v.push((i * 7 % 256).to_u8())
+        v.push((i * 13 % 256).to_u8())
+        v.push((i * 29 % 256).to_u8())
+        v.push(255)
+    }
+    v
+}
+
+fn clip_of(c: Case) -> Clip { Clip { at: 0, stride: TW, x0: c.clip.0, y0: c.clip.1, x1: c.clip.2, y1: c.clip.3 } }
+
+fn drawn(c: Case) -> Vec<u8> {
+    let (s, cel) = cel_of(c)
+    let v = board()
+    blit(mut v, clip_of(c), s, cel, c.x, c.y, c.tint)
+    v
+}
+
+/// The mistakes that the laws below must notice.
+@derive(Copy, Eq)
+enum Bug { None, Edge, Round, NoTint, Late }
+
+/// One channel, straight from the definition of a tint and of drawing one thing over another.
+fn channel(s: u32, a: u32, mul: u32, add: u32, fade: u32, d: u32, bug: Bug) -> u8 {
+    let c = if bug == .NoTint { s } else { (s * mul + a * add) / 256 }
+    let cover = a * fade / 256
+    (c * fade / 256 + (d * (if bug == .Round { 255 - cover } else { 256 - cover })) / 256).to_u8()
+}
+
+fn plain_pixel(mut v: Vec<u8>, c: Case, x: i64, y: i64, from: u64, bug: Bug) {
+    let last = if bug == .Edge { c.clip.2 + 1 } else { c.clip.2 }
+    if x < c.clip.0 || y < c.clip.1 || x >= std.num.min(last, TW) || y >= c.clip.3 { return }
+    let at = (y * TW + x).to_u64() * 4
+    let a = c.bytes[from + 3].to_u32()
+    let t = c.tint
+    v[at] = channel(c.bytes[from].to_u32(), a, t.mr, t.ar, t.fade, v[at].to_u32(), bug)
+    v[at + 1] = channel(c.bytes[from + 1].to_u32(), a, t.mg, t.ag, t.fade, v[at + 1].to_u32(), bug)
+    v[at + 2] = channel(c.bytes[from + 2].to_u32(), a, t.mb, t.ab, t.fade, v[at + 2].to_u32(), bug)
+}
+
+fn plain(c: Case, bug: Bug) -> Vec<u8> {
+    let v = board()
+    for y in 0..c.h { for x in 0..c.w {
+        plain_pixel(mut v, c, c.x - 4 + x.to_i64(), c.y - 2 + y.to_i64(), (y * c.w + x) * 4, bug)
+    } }
+    v
+}
+
+test "four pixels at a time draws what one at a time does, wherever the sprite falls" (seed: u64) {
+    verify.compare<Case, Vec<u8>>(.{ name: "blit", seed, trials: 60 }, { mut t: std.Tape => any_case(mut t) },
+        { c: Case => drawn(c) }, { c: Case => plain(c, .None) })
+}
+
+/// How big the grown sprite is, in 16ths.
+fn grown(c: Case) -> Vec<u8> {
+    let (s, cel) = cel_of(c)
+    let v = board()
+    let row = Vec.filled(GROWN_MAX * 4, 0u8)
+    blit_grown(mut v, clip_of(c), s, cel, c.x, c.y, c.tint, c.grow.to_f32() / 16.0, mut row)
+    v
+}
+
+fn plain_grown(c: Case, bug: Bug) -> Vec<u8> {
+    let v = board()
+    let g = c.grow.to_f32() / 16.0
+    let step = (65536.0 / g).to_i64()
+    let (left, top) = (c.x + floor_16(-4 * c.grow.to_i64()), c.y + floor_16(-2 * c.grow.to_i64()))
+    for y in 0..(c.h * c.grow / 16).to_i64() { for x in 0..(c.w * c.grow / 16 / 4 * 4).to_i64() {
+        let late = if bug == .Late { 1i64 } else { 0i64 }
+        let row = std.num.min((y + late) * step >> 16, c.h.to_i64() - 1)
+        let col = std.num.min(x * step >> 16, c.w.to_i64() - 1)
+        plain_pixel(mut v, c, left + x, top + y, (row * c.w.to_i64() + col).to_u64() * 4, bug)
+    } }
+    v
+}
+
+fn floor_16(n: i64) -> i64 { n >> 4 }
+
+test "a sprite grown a row at a time is the one grown a pixel at a time" (seed: u64) {
+    verify.compare<Case, Vec<u8>>(.{ name: "grown", seed, trials: 60 }, { mut t: std.Tape => any_case(mut t) },
+        { c: Case => grown(c) }, { c: Case => plain_grown(c, .None) })
+}
+
+@derive(Copy, Eq, Show)
+struct Round { x: f32, y: f32, r: f32, ring: u64, alpha: f32, cover: f32 }
+
+fn any_round(mut t: std.Tape) -> Round {
+    Round {
+        x: t.int_span(-80, 320).to_f32() / 8.0, y: t.int_span(-80, 200).to_f32() / 8.0, r: t.pick(160).to_f32() / 8.0
+        ring: t.pick(10), alpha: t.pick(9).to_f32() / 8.0, cover: t.pick(9).to_f32() / 8.0
+    }
+}
+
+fn fall_of(c: Round) -> Fall { if c.ring == 0 { .Ball } else { .Ring { width: c.ring.to_f32() / 10.0 } } }
+
+fn round_drawn(c: Round) -> Vec<u8> {
+    let v = board()
+    let clip = Clip { at: 0, stride: TW, x0: 2, y0: 1, x1: TW - 1, y1: TH }
+    let _ = disc(mut v, clip, c.x, c.y, c.r, fall_of(c), 0xff9a20, c.alpha, c.cover)
+    v
+}
+
+/// Looks at every pixel, and never skips the hole.
+fn round_plain(c: Round, bug: Bug) -> Vec<u8> {
+    let v = board()
+    if c.r <= 0.5 || c.alpha <= 0.004 { return v }
+    for y in 1..TH { for x in 2..(if bug == .Edge { TW } else { TW - 1 }) {
+        let (dx, dy) = (x.to_f32() + 0.5 - c.x, y.to_f32() + 0.5 - c.y)
+        let u = 1.0 - (dx * dx + dy * dy) * (1.0 / (c.r * c.r))
+        if u <= 0.0 { continue }
+        let a = c.alpha * (match fall_of(c) { .Ball => u * u, .Ring { width } => ring_at(u, width) })
+        for i in 0..3u64 {
+            let at = (y * TW + x).to_u64() * 4 + i
+            let ink: [f32; 3] = [255.0, 154.0, 32.0]
+            let keep = 256 - (a * c.cover * 256.0).to_u32()
+            let sum = v[at].to_u32() * keep / 256 + (ink[i] * a).to_u32()
+            v[at] = if bug == .Round { (sum & 255).to_u8() } else { std.num.min(sum, 255).to_u8() }
+        }
+    } }
+    v
+}
+
+test "a ball or ring of light skips only pixels it would not have changed" (seed: u64) {
+    verify.compare<Round, Vec<u8>>(.{ name: "disc", seed, trials: 60 }, { mut t: std.Tape => any_round(mut t) },
+        { c: Round => round_drawn(c) }, { c: Round => round_plain(c, .None) })
+}
+
+test "these comparisons notice a slipped edge, a lost tint, a wrong rounding and a late row" {
+    for bug in [Bug.Edge, Bug.Round, Bug.NoTint] {
+        let proof = verify.check_compare<Case, Vec<u8>>(.{ name: "blit", seed: 1, trials: 200 },
+            { mut t: std.Tape => any_case(mut t) }, { c: Case => plain(c, bug) }, { c: Case => plain(c, .None) })
+        verify.breaks("blit", proof, .{}).assert_caught()
+    }
+    let late = verify.check_compare<Case, Vec<u8>>(.{ name: "grown", seed: 1, trials: 200 },
+        { mut t: std.Tape => any_case(mut t) }, { c: Case => plain_grown(c, .Late) }, { c: Case => grown(c) })
+    verify.breaks("grown", late, .{}).assert_caught()
+    for bug in [Bug.Edge, Bug.Round] {
+        let proof = verify.check_compare<Round, Vec<u8>>(.{ name: "disc", seed: 1, trials: 200 },
+            { mut t: std.Tape => any_round(mut t) }, { c: Round => round_plain(c, bug) }, { c: Round => round_drawn(c) })
+        verify.breaks("disc", proof, .{}).assert_caught()
+    }
+}
+
+test "a clear pixel changes nothing, a solid one replaces, and the picture stays opaque" {
+    assert over(0, 0xff123456) == 0xff123456
+    assert over(0xffaabbcc, 0xff123456) == 0xffaabbcc
+    for a in 0..256u32 { assert over(a << 24, 0xffffffff) >> 24 == 255 }
+}
+
+test "a tint towards white at full strength is white, thinned by the sprite's own edge" {
+    let white = Tint {}.towards(0xffffff, 256)
+    assert tinted(0xff204060, white) >> 24 == 255
+    assert tinted(0xff204060, white) & 255 >= 254
+    assert tinted(0x80204060, white) & 255 <= 128
+}

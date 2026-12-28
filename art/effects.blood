@@ -169,7 +169,7 @@ fn Effects.draw_tap(mut e: Effects, mut dst: Vec<u8>, l: Lens, p: Flare) {
     let size = 0.75 + l.scale / UNIT * 0.25
     if p.size <= 0.0 {
         e.round(mut dst, x, y, 20.0 * size * (0.5 + out), .Ball, 0x8a93a4, 0.4 * (1.0 - t), 0.8)
-        e.round(mut dst, x, y, (22.0 + out * 40.0) * size, .Ring { width: 0.14 }, 0xa8bcd8, 0.8 * (1.0 - t), 0.6)
+        e.round(mut dst, x, y, (26.0 + out * 52.0) * size, .Ring { width: 0.14 }, 0xa8bcd8, 0.8 * (1.0 - t), 0.6)
         return
     }
     let flash = p.age / 0.13

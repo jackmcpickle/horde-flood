@@ -14,7 +14,7 @@ pub struct Painter {
     view: View = View {}
     field: Field
     ground: Ground
-    pub near: Near
+    near: Near
     effects: Effects
     marks: Vec<sim.Mark>
     /// Which map is drawn, by its text.
@@ -114,8 +114,8 @@ fn Painter.bodies(mut p: Painter, marks: [sim.Mark], l: Lens, flying: bool) {
             continue
         }
         let t = p.field.light_at((m.x * UNIT).max(0.0), (m.y * UNIT).max(0.0))
-        if m.burning { t = t.towards(0xff7a1c, 84 + (scramble(tick + i.to_u32()) & 63)) }
-        if m.stunned { t = t.towards(0x7ad8ff, 120) }
+        if m.burning { t = t.burning(scramble(tick + i.to_u32()) & 63) }
+        if m.stunned { t = t.stunned() }
         if flashing {
             let white = p.effects.flash_at(m.x, m.y)
             if white > 0 { t = t.towards(0xffffff, white) }

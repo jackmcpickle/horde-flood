@@ -143,11 +143,13 @@ pub fn Field.depth(f: Field, wx: i32, wy: i32) -> i32 {
 
 /// A number from 0 to 255 that depends only on a lattice point.
 @inline @overflow(wrap)
-pub fn grit(x: i32, y: i32, seed: u32) -> i32 {
+pub fn grit(x: i32, y: i32, seed: u32) -> i32 { (lattice(x, y, seed) >> 9 & 255).to_i32() }
+
+@inline @overflow(wrap)
+fn lattice(x: i32, y: i32, seed: u32) -> u32 {
     let h = x.to_u32() * 0x9e3779b1 ^ y.to_u32() * 0x85ebca77 ^ seed * 0xc2b2ae3d
     h = (h ^ (h >> 15)) * 0x2c1b3c6d
-    h = h ^ (h >> 13)
-    (h >> 9 & 255).to_i32()
+    h ^ (h >> 13)
 }
 
 /// Smooth noise, 0 to 255, with bumps `1 << shift` grains apart.
@@ -168,20 +170,23 @@ pub fn noise(x: i32, y: i32, shift: i32, seed: u32) -> i32 {
 @overflow(wrap)
 pub fn slab(x: i32, y: i32, shift: i32, seed: u32) -> (i32, i32) {
     let (cx, cy) = (x >> shift, y >> shift)
-    let (best, next, id) = (1000000i32, 1000000i32, 0i32)
+    let (best, next, bx, by) = (1000000i32, 1000000i32, 0i32, 0i32)
     for j in -1..2i32 {
         for i in -1..2i32 {
-            let px = ((cx + i) << shift) + (grit(cx + i, cy + j, seed) << shift >> 8)
-            let py = ((cy + j) << shift) + (grit(cx + i, cy + j, seed + 1) << shift >> 8)
+            // One hash gives both halves of the slab's middle.
+            let h = lattice(cx + i, cy + j, seed)
+            let px = ((cx + i) << shift) + ((h & 255).to_i32() << shift >> 8)
+            let py = ((cy + j) << shift) + ((h >> 8 & 255).to_i32() << shift >> 8)
             // Straight-sided distance: no square root, and it gives angular slabs.
             let (dx, dy) = (std.num.max(px - x, x - px), std.num.max(py - y, y - py))
             let d = std.num.max(dx, dy) + std.num.min(dx, dy) / 2
             if d < best {
                 next = best
                 best = d
-                id = grit(cx + i, cy + j, seed + 2)
+                bx = cx + i
+                by = cy + j
             } else if d < next { next = d }
         }
     }
-    (id, next - best)
+    (grit(bx, by, seed + 2), next - best)
 }

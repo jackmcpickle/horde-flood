@@ -7,10 +7,10 @@ namespace art
 const SIZES: [f32; 9] = [1.0, 1.19, 1.41, 1.68, 2.0, 2.38, 2.83, 3.36, 4.0]
 
 /// What the zoomed sprites may use, in bytes. When full they start again.
-pub const NEAR_ROOM: u64 = 24 << 20
+pub const NEAR_ROOM: u64 = 40 << 20
 const FAR_ROOM: u64 = 5 << 20
 /// New sprite pixels in one paint, in bytes.
-const BAKE_A_PAINT: u64 = 400 * 1024
+const BAKE_A_PAINT: u64 = 150 * 1024
 
 pub struct Near {
     pub far: Atlas
@@ -21,12 +21,14 @@ pub struct Near {
     baker: Baker
     /// Bytes of sprites drawn in this paint.
     pub spent: u64 = 0
+    /// Figures shown scaled in this paint.
     pub stand_ins: u64 = 0
+    row: Vec<u8>
 }
 
 /// With no sprite drawn yet: each is made when first seen. Quick to open, for tests.
 pub fn Near.empty() -> Near {
-    Near { far: Atlas.new(FAR_ROOM, 160000), close: Atlas.new(NEAR_ROOM, 200000), pen: Pen.new(), baker: Baker.new() }
+    Near { far: Atlas.new(FAR_ROOM, 160000), close: Atlas.new(NEAR_ROOM, 240000), pen: Pen.new(), baker: Baker.new(), row: Vec.filled(GROWN_MAX * 4, 0u8) }
 }
 
 /// With every 1x sprite drawn.
@@ -65,7 +67,8 @@ pub fn Near.figure(
     if !n.close.ready(id) {
         if n.spent > BAKE_A_PAINT {
             n.stand_ins += 1
-            blit_grown(mut dst, clip, n.far.store, n.far_cel(kind, facing, walk, strike), x, y, t, SIZES[n.size])
+            let cel = n.far_cel(kind, facing, walk, strike)
+            blit_grown(mut dst, clip, n.far.store, cel, x, y, t, SIZES[n.size], mut n.row)
             return
         }
         n.make(id)
