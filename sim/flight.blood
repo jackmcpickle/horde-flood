@@ -70,7 +70,7 @@ fn Battle.lob(mut b: Battle, i: u64, t: u64, s: rules.Stats, hit: Hit) {
     let d = fmax(std.f32.sqrt(near2(me, it)), 0.001)
     let past = fmin(d + 0.9, s.aggro) / d
     let look = if foe { Spot { x: me.x + (it.x - me.x) * past, y: me.y + (it.y - me.y) * past } } else { me }
-    let cell = b.grid.thickest(!foe, look, if foe { 0.8 } else { s.aggro }, look, 0.0)
+    let cell = b.grid.thickest(!foe, look, if foe { 0.8 } else { s.aggro }, it, if foe { 0.6 } else { 0.0 })
     let mark = if cell is .Some(c) { b.grid.order[b.grid.run(!foe, c, c + 1).0].to_u64() } else { t }
     let speed = fmax(s.shot_speed, 0.5)
     for k in 0..std.num.max(s.shots, 1) {

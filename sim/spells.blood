@@ -150,7 +150,7 @@ priv fn Battle.pack(b: Battle, skip: Spot, skip_r: f32) -> Spot {
 }
 
 /// Goes `metres` up the lane from `p`, by the way a soldier would walk, and returns the way it faces too.
-priv fn Battle.upstream(b: Battle, p: Spot, metres: f32) -> (Spot, Spot) {
+fn Battle.upstream(b: Battle, p: Spot, metres: f32) -> (Spot, Spot) {
     let at = p
     let left = metres
     let way = Spot { x: 0.0, y: -1.0 }

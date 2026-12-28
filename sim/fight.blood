@@ -264,7 +264,7 @@ priv fn Battle.fall(mut b: Battle, i: u64) {
 }
 
 /// A soldier's end, whether by a blow, his own blast or the ghosts' hour running out.
-priv fn Battle.spend(mut b: Battle, i: u64) {
+fn Battle.spend(mut b: Battle, i: u64) {
     b.bodies.hp[i] = 0.0
     b.soldiers -= 1
     b.show(.Fallen { kind: b.plan.troops[b.bodies.row[i].to_u64()].kind, x: b.bodies.x[i], y: b.bodies.y[i] })

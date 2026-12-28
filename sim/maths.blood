@@ -6,6 +6,7 @@ pub fn fmax(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
 pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { fmin(fmax(x, lo), hi) }
 
 /// xorshift64*. Every random choice in a battle comes from one of these, so a seed replays a battle.
+@derive(Copy)
 pub struct Rng { s: u64 }
 
 @overflow(wrap)

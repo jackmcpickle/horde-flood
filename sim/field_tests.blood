@@ -1,7 +1,7 @@
 /// The flow field against plain relaxation, whole and in pieces.
 namespace sim
 
-@derive(Show)
+@derive(Copy, Show)
 priv struct Terrain { map: u32, salt: u64, piece: u64 }
 
 priv fn draw_terrain(mut t: std.Tape) -> Terrain { Terrain { map: t.pick(rules.MAPS.to_u64()).to_u32(), salt: t.pick(1000), piece: 1 + t.pick(400) } }
