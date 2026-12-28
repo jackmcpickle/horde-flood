@@ -1,0 +1,34 @@
+/// Small maths, and the only source of chance in a battle.
+namespace sim
+
+pub fn fmin(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+pub fn fmax(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 { fmin(fmax(x, lo), hi) }
+
+/// xorshift64*. Every random choice in a battle comes from one of these, so a seed replays a battle.
+@derive(Copy)
+pub struct Rng { s: u64 }
+
+@overflow(wrap)
+pub fn Rng.new(seed: u64) -> Rng {
+    // Neighbouring seeds must not start alike, and the state must never be zero, where it would stay.
+    let s = (seed ^ 0x9E3779B97F4A7C15) * 0xBF58476D1CE4E5B9
+    let mixed = s ^ (s >> 31)
+    Rng { s: if mixed == 0 { 0x9E3779B97F4A7C15 } else { mixed } }
+}
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u64 {
+    let x = r.s
+    x ^= x >> 12
+    x ^= x << 25
+    x ^= x >> 27
+    r.s = x
+    x * 0x2545F4914F6CDD1D
+}
+
+/// Uniform in 0..1.
+pub fn Rng.unit(mut r: Rng) -> f32 { (r.next() >> 40).to_f32() / 16777216.0 }
+pub fn Rng.span(mut r: Rng, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * r.unit() }
+/// 0..n; `n` must not be 0.
+pub fn Rng.pick(mut r: Rng, n: u64) -> u64 { (r.next() >> 32) % n }

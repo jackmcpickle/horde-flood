@@ -1,0 +1,191 @@
+/// Flow fields: for every cell, how far it is to a goal and which way to walk. One field serves
+/// thousands of bodies. A field is worked out a few cells at a time, so that no step pays for all of it.
+namespace sim
+
+pub const FAR: f32 = 1.0e9
+const STEP_X: [i64; 8] = [1, 1, 0, -1, -1, -1, 0, 1]
+const STEP_Y: [i64; 8] = [0, 1, 1, 1, 0, -1, -1, -1]
+const UNIT: [f32; 8] = [1.0, 0.70710677, 1.0, 0.70710677, 1.0, 0.70710677, 1.0, 0.70710677]
+
+pub struct Field {
+    /// Metres to the goal over even ground, more through a crowd; `FAR` where there is no way.
+    cost: Vec<f32>
+    /// Unit vectors, zero at the goal and in walls.
+    dx: Vec<f32>
+    dy: Vec<f32>
+    /// The one being worked out, and its heap of cells to visit, nearest first.
+    next: Vec<f32>
+    done: Vec<bool>
+    keys: Vec<f32>
+    vals: Vec<u32>
+    /// Neighbour `d` of cell `c` at `c * 8 + d`, or `NOWHERE`. A diagonal needs both of its straight
+    /// neighbours open, so nobody cuts a corner.
+    ways: Vec<u16>
+}
+
+const NOWHERE: u16 = 0xffff
+
+pub fn Field.new(g: Ground) -> Field {
+    let f = Field {
+        cost: Vec.filled<f32>(CELLS, FAR), dx: Vec.filled<f32>(CELLS, 0.0), dy: Vec.filled<f32>(CELLS, 0.0),
+        next: Vec.filled<f32>(CELLS, FAR), done: Vec.filled<bool>(CELLS, true),
+        keys: Vec.with_capacity<f32>(CELLS * 8), vals: Vec.with_capacity<u32>(CELLS * 8),
+        ways: Vec.with_capacity<u16>(CELLS * 8),
+    }
+    for c in 0..CELLS { for d in 0..8u64 { f.ways.push(way(g, c, d)) } }
+    move f
+}
+
+priv fn way(g: Ground, c: u64, d: u64) -> u16 {
+    if g.cells[c] == WALL { return NOWHERE }
+    let x = (c % COLS).to_i64()
+    let y = (c / COLS).to_i64()
+    let nx = x + STEP_X[d]
+    let ny = y + STEP_Y[d]
+    if nx < 0 || ny < 0 || nx >= COLS.to_i64() || ny >= ROWS.to_i64() { return NOWHERE }
+    let n = ny.to_u64() * COLS + nx.to_u64()
+    if g.cells[n] == WALL { return NOWHERE }
+    if d % 2 == 1 && (g.cells[y.to_u64() * COLS + nx.to_u64()] == WALL || g.cells[ny.to_u64() * COLS + x.to_u64()] == WALL) { return NOWHERE }
+    n.to_u16()
+}
+
+fn Field.push(mut f: Field, key: f32, val: u32) {
+    f.keys.push(key)
+    f.vals.push(val)
+    let i = f.keys.len() - 1
+    while i > 0 {
+        let up = (i - 1) / 2
+        if f.keys[up] <= key { break }
+        f.keys[i] = f.keys[up]
+        f.vals[i] = f.vals[up]
+        i = up
+    }
+    f.keys[i] = key
+    f.vals[i] = val
+}
+
+/// Takes the nearest cell off the heap, which must not be empty.
+priv fn Field.pop(mut f: Field) -> u64 {
+    let top = f.vals[0]
+    let n = f.keys.len() - 1
+    let key = f.keys[n]
+    let val = f.vals[n]
+    f.keys.truncate(n)
+    f.vals.truncate(n)
+    if n == 0 { return top.to_u64() }
+    let i: u64 = 0
+    while true {
+        let kid = i * 2 + 1
+        if kid >= n { break }
+        if kid + 1 < n && f.keys[kid + 1] < f.keys[kid] { kid += 1 }
+        if key <= f.keys[kid] { break }
+        f.keys[i] = f.keys[kid]
+        f.vals[i] = f.vals[kid]
+        i = kid
+    }
+    f.keys[i] = key
+    f.vals[i] = val
+    top.to_u64()
+}
+
+/// Starts over from `goals`. The finished field stays in use until `advance` completes the new one.
+pub fn Field.begin(mut f: Field, goals: [u32]) {
+    for v in mut f.next { v = FAR }
+    for v in mut f.done { v = false }
+    f.keys.clear()
+    f.vals.clear()
+    for c in goals {
+        f.next[c.to_u64()] = 0.0
+        f.push(0.0, c)
+    }
+}
+
+/// Visits up to `visits` more cells. True once the new field is complete and in use.
+/// `weight` is how slow each cell is to cross, 1 for even ground.
+pub fn Field.advance(mut f: Field, weight: [f32], visits: u64) -> bool {
+    let left = visits
+    while left > 0 {
+        if f.keys.len() == 0 {
+            f.finish()
+            return true
+        }
+        let c = f.pop()
+        if f.done[c] { continue }
+        f.done[c] = true
+        left -= 1
+        let here = f.next[c]
+        for d in 0..8u64 {
+            let w = f.ways[c * 8 + d]
+            if w == NOWHERE { continue }
+            let n = w.to_u64()
+            if f.done[n] { continue }
+            let far = here + pace(d) * (weight[c] + weight[n])
+            if far < f.next[n] {
+                f.next[n] = far
+                f.push(far, n.to_u32())
+            }
+        }
+    }
+    false
+}
+
+/// Half the length of a step, since it is multiplied by the weights of both its cells.
+@inline
+pub fn pace(d: u64) -> f32 { if d % 2 == 0 { 0.25 } else { 0.35355338 } }
+
+priv fn Field.finish(mut f: Field) {
+    for c in 0..CELLS { f.cost[c] = f.next[c] }
+    for c in 0..CELLS {
+        let here = f.cost[c]
+        f.dx[c] = 0.0
+        f.dy[c] = 0.0
+        if here >= FAR || here == 0.0 { continue }
+        let sx: f32 = 0.0
+        let sy: f32 = 0.0
+        let best: f32 = 0.0
+        let to: u64 = 0
+        for d in 0..8u64 {
+            let w = f.ways[c * 8 + d]
+            if w == NOWHERE { continue }
+            let fall = (here - f.cost[w.to_u64()]) * UNIT[d]
+            if fall <= 0.0 { continue }
+            if fall > best {
+                best = fall
+                to = d
+            }
+            sx += STEP_X[d].to_f32() * UNIT[d] * fall
+            sy += STEP_Y[d].to_f32() * UNIT[d] * fall
+        }
+        let n = std.f32.sqrt(sx * sx + sy * sy)
+        // Where the ways round a rock part, their sum points at the rock: take one of them.
+        if n < best * 1.05 {
+            sx = STEP_X[to].to_f32()
+            sy = STEP_Y[to].to_f32()
+            n = 1.0 / UNIT[to]
+        }
+        f.dx[c] = sx / n
+        f.dy[c] = sy / n
+    }
+}
+
+/// Which way to walk from a point. Blends the four nearest cells where no wall is near.
+pub fn Field.dir(f: Field, g: Ground, x: f32, y: f32) -> Spot {
+    let c = cell_at(x, y)
+    if !g.roomy[c] { return Spot { x: f.dx[c], y: f.dy[c] } }
+    let gx = x * 2.0 - 0.5
+    let gy = y * 2.0 - 0.5
+    let i = gx.to_u64()
+    let j = gy.to_u64()
+    let u = gx - i.to_f32()
+    let v = gy - j.to_f32()
+    let a = j * COLS + i
+    let b = a + COLS
+    let wa = (1.0 - u) * (1.0 - v)
+    let wb = u * (1.0 - v)
+    let wc = (1.0 - u) * v
+    let wd = u * v
+    Spot {
+        x: f.dx[a] * wa + f.dx[a + 1] * wb + f.dx[b] * wc + f.dx[b + 1] * wd,
+        y: f.dy[a] * wa + f.dy[a + 1] * wb + f.dy[b] * wc + f.dy[b + 1] * wd,
+    }
+}

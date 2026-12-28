@@ -1,0 +1,120 @@
+/// The map as the battle needs it, and where a body may stand.
+namespace sim
+
+pub const COLS: u64 = 30
+pub const ROWS: u64 = 40
+pub const CELLS: u64 = 1200
+/// The field in world units.
+pub const WIDE: f32 = 15.0
+pub const TALL: f32 = 20.0
+
+pub const WALL: u8 = 0
+pub const OPEN: u8 = 1
+pub const GATE: u8 = 2
+pub const BASE: u8 = 3
+
+/// No body moves further than this in one push, or it could jump through a wall.
+const LEAP: f32 = 0.24
+
+pub struct Ground {
+    cells: Vec<u8>
+    /// True where all eight neighbours are open too, and no gate, which is a wall to soldiers: nobody in such a
+    /// cell can touch a wall.
+    roomy: Vec<bool>
+    gates: Vec<u32>
+    base: Vec<u32>
+}
+
+@derive(Copy)
+pub struct Spot { x: f32, y: f32 }
+
+pub fn Ground.new(rows: str) -> Ground {
+    let g = Ground { cells: Vec.filled<u8>(CELLS, WALL), roomy: Vec.filled<bool>(CELLS, false), gates: [], base: [] }
+    let text: [u8] = rows
+    let at: u64 = 0
+    for ch in text {
+        if ch == 10 { continue }
+        if at >= CELLS { break }
+        // '.', 'S' and 'B'; all else is wall.
+        let k = if ch == 46 { OPEN } else if ch == 83 { GATE } else if ch == 66 { BASE } else { WALL }
+        g.cells[at] = k
+        if k == GATE { g.gates.push(at.to_u32()) }
+        if k == BASE { g.base.push(at.to_u32()) }
+        at += 1
+    }
+    for y in 1..ROWS - 1 {
+        for x in 1..COLS - 1 {
+            let all = true
+            for j in y - 1..y + 2 { for i in x - 1..x + 2 { if g.shut(j * COLS + i, false) { all = false } } }
+            g.roomy[y * COLS + x] = all
+        }
+    }
+    move g
+}
+
+@inline
+pub fn axis_x(x: f32) -> u64 { std.num.min((x * 2.0).to_u64(), COLS - 1) }
+@inline
+pub fn axis_y(y: f32) -> u64 { std.num.min((y * 2.0).to_u64(), ROWS - 1) }
+/// The cell under a point; the nearest one for a point outside.
+@inline
+pub fn cell_at(x: f32, y: f32) -> u64 { axis_y(y) * COLS + axis_x(x) }
+pub fn centre(c: u64) -> Spot { Spot { x: (c % COLS).to_f32() * 0.5 + 0.25, y: (c / COLS).to_f32() * 0.5 + 0.25 } }
+
+/// Whether this side may not stand on the cell. To a soldier a gate is a wall.
+@inline
+pub fn Ground.shut(g: Ground, c: u64, foe: bool) -> bool {
+    let k = g.cells[c]
+    k == WALL || (k == GATE && !foe)
+}
+
+/// Where a body of radius `r` ends up when it goes from `old`, which must be open, towards `to`.
+/// It slides along walls, and its middle is always on open ground.
+@inline
+pub fn Ground.settle(g: Ground, foe: bool, old: Spot, to: Spot, r: f32) -> Spot {
+    let x = clampf(to.x, old.x - LEAP, old.x + LEAP)
+    let y = clampf(to.y, old.y - LEAP, old.y + LEAP)
+    if x > 0.0 && y > 0.0 && g.roomy[cell_at(x, y)] { return Spot { x, y } }
+    g.slide(foe, old, x, y, r)
+}
+
+priv fn Ground.slide(g: Ground, foe: bool, old: Spot, wx: f32, wy: f32, r: f32) -> Spot {
+    let x = clampf(wx, r, WIDE - r)
+    let y = clampf(wy, r, TALL - r)
+    if g.shut(cell_at(x, old.y), foe) { x = old.x }
+    if g.shut(cell_at(x, y), foe) { y = old.y }
+    // Twice, since leaving one corner can push it into the next.
+    for _ in 0..2u64 {
+        let touched = false
+        for j in axis_y(fmax(y - r, 0.0))..axis_y(y + r) + 1 {
+            for i in axis_x(fmax(x - r, 0.0))..axis_x(x + r) + 1 {
+                if !g.shut(j * COLS + i, foe) { continue }
+                let left = i.to_f32() * 0.5
+                let top = j.to_f32() * 0.5
+                let dx = x - clampf(x, left, left + 0.5)
+                let dy = y - clampf(y, top, top + 0.5)
+                let d2 = dx * dx + dy * dy
+                if d2 >= r * r || d2 < 0.0000001 { continue }
+                let d = std.f32.sqrt(d2)
+                x += dx / d * (r - d)
+                y += dy / d * (r - d)
+                touched = true
+            }
+        }
+        if !touched { break }
+    }
+    let fine = x > 0.0 && y > 0.0 && x < WIDE && y < TALL && !g.shut(cell_at(x, y), foe)
+    if fine { Spot { x, y } } else { old }
+}
+
+/// Whether a shot could fly straight from `a` to `b`.
+pub fn Ground.sees(g: Ground, a: Spot, b: Spot) -> bool {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let n = (std.f32.sqrt(dx * dx + dy * dy) * 5.0).to_u64() + 1
+    for k in 1..n {
+        let t = k.to_f32() / n.to_f32()
+        if g.cells[cell_at(a.x + dx * t, a.y + dy * t)] == WALL { return false }
+    }
+    true
+}

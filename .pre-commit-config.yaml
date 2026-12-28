@@ -1,0 +1,42 @@
+# Run by prek. Enable once per clone with `mise x -- prek install --allow-missing-config`: the hooks
+# are shared by every worktree, and some may be on a commit without this file.
+# Every hook is built in or a tool pinned in mise.toml, so nothing is fetched from a hook repo.
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+repos:
+  - repo: builtin
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-toml
+  - repo: local
+    hooks:
+      - id: typos
+        name: typos
+        language: system
+        entry: sh hooks/run.sh typos --force-exclude
+        types: [text]
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        language: system
+        entry: sh hooks/run.sh gitleaks git --staged --redact --no-banner .
+        always_run: true
+        pass_filenames: false
+      - id: shellcheck
+        name: shellcheck
+        language: system
+        entry: sh hooks/run.sh shellcheck
+        files: \.sh$
+      - id: blood-check
+        name: blood check
+        language: system
+        entry: sh hooks/blood-check.sh
+        files: \.blood$
+        always_run: true
+        require_serial: true
+      - id: commit-msg
+        name: conventional commit message
+        language: system
+        entry: sh hooks/commit-msg.sh
+        stages: [commit-msg]

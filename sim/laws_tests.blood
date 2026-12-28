@@ -1,0 +1,270 @@
+/// Laws that hold in every battle, over drawn maps, seeds, casts and taps; and planted bugs, each of which
+/// a law or a twin has to catch.
+namespace sim
+
+const ALL_SKILLS: [rules.Skill; 15] = [
+    .ArrowRain, .Airstrike, .Meteor, .Gale, .Lightning, .Log, .Missiles, .Snowball, .Static, .Domino, .GhostArmy, .Rage, .Dragon, .Freeze, .Reinforcements
+]
+
+/// A spell with the count, seconds and radius of docs/balance.md.
+priv fn spell(kind: rules.Skill, damage: f32) -> rules.Spell {
+    let s = rules.Spell { kind, damage }
+    match kind {
+        .ArrowRain => rules.Spell { count: 16, seconds: 1.0, radius: 1.4, ..s }
+        .Airstrike => rules.Spell { count: 7, seconds: 2.2, radius: 2.0, ..s }
+        .Meteor => rules.Spell { count: 4, seconds: 1.2, radius: 2.0, ..s }
+        .Gale => rules.Spell { count: 0, seconds: 1.6, radius: 2.0, ..s }
+        .Lightning => rules.Spell { count: 3, seconds: 0.8, radius: 2.0, ..s }
+        .Log => rules.Spell { count: 1, seconds: 4.0, radius: 2.4, ..s }
+        .Missiles => rules.Spell { count: 12, seconds: 0.12, radius: 1.9, ..s }
+        .Snowball => rules.Spell { count: 5, seconds: 1.2, radius: 2.0, ..s }
+        .Static => rules.Spell { count: 4, seconds: 6.0, radius: 1.4, ..s }
+        .Domino => rules.Spell { count: 6, seconds: 6.0, radius: 2.0, ..s }
+        .GhostArmy => rules.Spell { count: 0, seconds: 15.0, radius: 2.0, ..s }
+        .Rage => rules.Spell { count: 0, seconds: 6.0, radius: 1.8, ..s }
+        .Dragon => rules.Spell { count: 0, seconds: 4.5, radius: 1.4, ..s }
+        .Freeze => rules.Spell { count: 0, seconds: 5.0, radius: 2.0, ..s }
+        .Reinforcements => rules.Spell { count: 2, seconds: 1.0, radius: 0.7, ..s }
+    }
+}
+
+/// What the player does before one step: nothing, a cast or a tap.
+@derive(Copy, Show)
+priv enum Deed { Wait, Cast { skill: u64 }, Tap { x: f32, y: f32 } }
+
+@derive(Show)
+priv struct Ride { map: u32, seed: u64, men: u32, foes: u32, deeds: Vec<Deed> }
+
+priv fn draw_ride(mut t: std.Tape, steps: u64) -> Ride {
+    let map = t.pick(rules.MAPS.to_u64()).to_u32()
+    let seed = t.pick(100000)
+    let men = t.pick(60).to_u32()
+    let foes = t.pick(200).to_u32()
+    let deeds: Vec<Deed> = []
+    for _ in 0..steps {
+        let k = t.pick(12)
+        deeds.push(if k == 11 { .Cast { skill: t.pick(15) } } else if k > 7 { .Tap { x: t.pick(150).to_f32() * 0.1, y: t.pick(200).to_f32() * 0.1 } } else { .Wait })
+    }
+    Ride { map, seed, men, foes, deeds: move deeds }
+}
+
+/// A deliberate mistake in the running battle.
+@derive(Copy, Eq, Show)
+priv enum Bug { None, CountTwice, LoseOne, IntoWall, NotANumber, WildShove, FeatherElite, OwnChance, SoldierInGate }
+
+priv fn start(r: Ride) -> Battle {
+    let b = Battle.new(plan(r.map, r.seed))
+    let rng = Rng.new(r.seed)
+    crowd(mut b, mut rng, r.men, r.foes)
+    move b
+}
+
+priv fn act_out(mut b: Battle, d: Deed) {
+    match d {
+        .Wait => {}
+        .Cast { skill } => b.cast(spell(ALL_SKILLS[skill], 8.0))
+        .Tap { x, y } => { let _ = b.tap(x, y) }
+    }
+}
+
+priv fn plant(mut b: Battle, bug: Bug) {
+    if b.bodies.n == 0 { return }
+    match bug {
+        .None => {}
+        .CountTwice => { for e in b.events { if e is .Kill { .. } { b.killed += 1 } } }
+        .LoseOne => {
+            b.bodies.remove(0)
+        }
+        .IntoWall => {
+            b.bodies.x[0] = 0.1
+            b.bodies.y[0] = 0.1
+        }
+        .NotANumber => b.bodies.vx[0] = 0.0 / (b.bodies.vx[0] - b.bodies.vx[0])
+        .WildShove => b.bodies.kx[0] = FASTEST * 1.5
+        .FeatherElite => { for m in mut b.bodies.m { m = 0.05 } }
+        .OwnChance => { let _ = b.rng.next() }
+        .SoldierInGate => {
+            for i in 0..b.bodies.n {
+                if b.bodies.foe[i] { continue }
+                let p = centre(b.ground.gates[0].to_u64())
+                b.bodies.x[i] = p.x
+                b.bodies.y[i] = p.y
+            }
+        }
+    }
+}
+
+/// The first law that the battle breaks, or "" when all is well.
+priv fn broken(b: Battle) -> str {
+    let foes: u32 = 0
+    let men: u32 = 0
+    for i in 0..b.bodies.n {
+        if b.bodies.hp[i] <= 0.0 { continue }
+        if b.bodies.foe[i] { foes += 1 } else { men += 1 }
+        let x = b.bodies.x[i]
+        let y = b.bodies.y[i]
+        for v in [x, y, b.bodies.vx[i], b.bodies.vy[i], b.bodies.kx[i], b.bodies.ky[i], b.bodies.hp[i], b.bodies.fx[i], b.bodies.fy[i], b.bodies.stride[i]] {
+            if !std.f32.is_finite(v) { return "finite" }
+        }
+        if x <= 0.0 || y <= 0.0 || x >= WIDE || y >= TALL || b.ground.cells[cell_at(x, y)] == WALL { return "wall" }
+        if !b.bodies.foe[i] && b.ground.cells[cell_at(x, y)] == GATE { return "gate" }
+        let kx = b.bodies.kx[i]
+        let ky = b.bodies.ky[i]
+        if kx * kx + ky * ky > FASTEST * FASTEST * 1.001 { return "shove" }
+        if b.bodies.m[i] != b.stats[b.bodies.row[i].to_u64()].mass { return "mass" }
+    }
+    if foes != b.foes || men != b.soldiers { return "headcount" }
+    if b.killed + b.foes + b.leaked + (b.plan.budget - b.poured) != b.plan.budget { return "ledger" }
+    if b.left != b.foes + b.plan.budget - b.poured { return "left" }
+    if b.soldiers.to_u64() > MAX_SOLDIERS { return "cap" }
+    ""
+}
+
+/// Plays a ride, with a bug planted after every step. The first law broken.
+priv fn ride(r: Ride, bug: Bug) -> str {
+    let b = start(r)
+    for d in r.deeds {
+        act_out(mut b, d)
+        let early = broken(b)
+        if !early.is_empty() { return early }
+        b.step()
+        plant(mut b, bug)
+        let law = broken(b)
+        if !law.is_empty() { return law }
+    }
+    ""
+}
+
+test "nobody is lost, miscounted, thrown too far or inside a wall, whatever the player does" {
+    verify.compare<Ride, str>(.{ name: "laws", seed: 11, trials: 24, shrink_replays: 60 }, { mut t: std.Tape => draw_ride(mut t, 60) }, { r: Ride => ride(r, .None) }, { _ => "" })
+}
+
+/// Every number that a renderer could see, folded together.
+@overflow(wrap)
+priv fn digest(b: Battle, mut marks: Vec<Mark>) -> u64 {
+    b.marks(mut marks)
+    let h: u64 = 0xcbf29ce484222325 ^ marks.len()
+    for m in marks {
+        for v in [m.x, m.y, m.facing, m.stride, m.strike, m.lift, m.radius] { h = (h ^ v.to_bits().to_u64()) * 0x100000001b3 }
+        h = (h ^ (if m.stunned { 1 } else { 0 }) ^ (if m.burning { 2 } else { 0 }) ^ (if m.frozen { 4 } else { 0 })) * 0x100000001b3
+    }
+    h ^ b.killed.to_u64() ^ (b.base_hp.to_bits().to_u64() << 32)
+}
+
+/// Whether two battles with the same input look the same after every step. A bug goes into the second one.
+priv fn twice(r: Ride, bug: Bug) -> bool {
+    let a = start(r)
+    let b = start(r)
+    let marks: Vec<Mark> = []
+    for d in r.deeds {
+        act_out(mut a, d)
+        act_out(mut b, d)
+        a.step()
+        b.step()
+        plant(mut b, bug)
+        if digest(a, mut marks) != digest(b, mut marks) { return false }
+    }
+    true
+}
+
+test "the same plan, seed, casts and taps give the same battle" {
+    verify.property(.{ name: "same", seed: 12, trials: 10, shrink_replays: 40 }) { mut t => twice(draw_ride(mut t, 60), .None) }
+}
+
+test "the same plan and seed give identical marks after 600 steps, and another seed does not" {
+    let ends: Vec<u64> = []
+    for seed in [5u64, 5, 6] {
+        let b = Battle.new(rules.Plan { pour: 5.0, ..plan(7, seed) })
+        run(mut b, 600)
+        let marks: Vec<Mark> = []
+        ends.push(digest(b, mut marks))
+    }
+    assert ends[0] == ends[1]
+    assert ends[0] != ends[2]
+}
+
+priv fn law_with(bug: Bug) -> verify.Proof<()> {
+    verify.check(.{ name: "$bug", seed: 13, trials: 12, shrink_replays: 8 }) { mut t => ride(draw_ride(mut t, 25), bug).is_empty() }
+}
+
+test "a planted bug in a battle breaks a law" {
+    let twin = verify.check(.{ name: "chance", seed: 14, trials: 8, shrink_replays: 4 }) { mut t => twice(draw_ride(mut t, 40), .OwnChance) }
+    verify.assert_all_break([
+        verify.breaks("a kill counted twice", law_with(.CountTwice), .{})
+        verify.breaks("a body that vanishes", law_with(.LoseOne), .{})
+        verify.breaks("a body put into a wall", law_with(.IntoWall), .{})
+        verify.breaks("a speed that is not a number", law_with(.NotANumber), .{})
+        verify.breaks("a shove without a limit", law_with(.WildShove), .{})
+        verify.breaks("an elite as light as a feather", law_with(.FeatherElite), .{})
+        verify.breaks("a soldier let into a gate", law_with(.SoldierInGate), .{})
+        verify.breaks("chance from outside the seed", twin, .{})
+    ])
+}
+
+// Bugs in the fast routines, for the twins.
+
+/// Every fourth body is never pushed.
+priv fn lame_pushes(l: Layout) -> Close {
+    let c = pushes(l)
+    for i in 0..c.v.len() { if i / 2 % 4 == 3 { c.v[i] = 0.0 } }
+    move c
+}
+
+priv fn blind_targets(l: Layout) -> Vec<u32> {
+    let b = set(l)
+    for c in 0..CELLS { b.grid.near[CELLS + c] = b.grid.near[c] }
+    targets(b)
+}
+
+/// A field that reads the crowd while the crowd moves.
+priv fn hasty_field(t: Terrain) -> Close {
+    let g = Ground.new(rules.map_rows(t.map))
+    let f = Field.new(g)
+    let w = slow_cells(t.salt)
+    f.begin(g.base)
+    let _ = f.advance(w, 300)
+    while !f.advance(slow_cells(t.salt + 1), 300) {}
+    Close { v: move f.cost }
+}
+
+priv fn first_come_tap(l: Layout) -> Vec<u32> {
+    let ids: Vec<u32> = []
+    for i in 0..l.pins.len() {
+        let p = l.pins[i]
+        if p.foe && ids.len() < 6 && near2(Spot { x: p.x, y: p.y }, Spot { x: l.x, y: l.y }) < 0.5 { ids.push(i.to_u32() + 1) }
+    }
+    move ids
+}
+
+priv fn greedy_shot(l: Layout) -> Vec<u32> {
+    let b = set(l)
+    b.shots.push(Shot { pierce: 100, ..shot_of(l) })
+    b.fly()
+    [b.bodies.id[i] for i in 0..b.bodies.n if b.bodies.hp[i] < b.stats[b.bodies.row[i].to_u64()].hp]
+}
+
+priv fn loose_steps(l: Layout) -> Close {
+    let b = set(l)
+    let v: Vec<f32> = []
+    let r = Rng.new(l.salt)
+    for i in 0..b.bodies.n {
+        let x = b.bodies.x[i] + r.span(-0.2, 0.2)
+        let y = b.bodies.y[i] + r.span(-0.2, 0.2)
+        if !free(b, i) { continue }
+        v.push(x)
+        v.push(y)
+    }
+    Close { v: move v }
+}
+
+test "a planted bug in a fast routine disagrees with its twin" {
+    verify.assert_all_break([
+        verify.breaks("pushes with a lane left out", verify.check_compare<Layout, Close>(.{ name: "b1", trials: 20, shrink_replays: 8 }, { mut t: std.Tape => draw_apart(mut t) }, { l: Layout => lame_pushes(l) }, { l: Layout => pushes_twin(l) }), .{})
+        verify.breaks("orcs with soldiers' eyes", verify.check_compare<Layout, Vec<u32>>(.{ name: "b2", trials: 20, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => blind_targets(l) }, { l: Layout => targets_twin(set(l)) }), .{})
+        verify.breaks("a pack chosen without the skip", verify.check_compare<Layout, u64>(.{ name: "b3", trials: 60, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => pack_cell(l, 0.0) }, { l: Layout => pack_cell_twin(l) }), .{})
+        verify.breaks("a tap that takes the first six", verify.check_compare<Layout, Vec<u32>>(.{ name: "b4", trials: 60, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => first_come_tap(l) }, { l: Layout => tapped_twin(l) }), .{})
+        verify.breaks("a shot that never stops", verify.check_compare<Layout, Vec<u32>>(.{ name: "b5", trials: 100, shrink_replays: 8 }, { mut t: std.Tape => draw_lane(mut t) }, { l: Layout => greedy_shot(l) }, { l: Layout => shot_down_twin(l) }), .{})
+        verify.breaks("steps through walls", verify.check_compare<Layout, Close>(.{ name: "b6", trials: 12, shrink_replays: 4 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => loose_steps(l) }, { l: Layout => steps_to_twin(l) }), .{})
+        verify.breaks("a field read while the crowd moves", verify.check_compare<Terrain, Close>(.{ name: "b7", trials: 4, shrink_replays: 2 }, { mut t: std.Tape => draw_terrain(mut t) }, { t: Terrain => hasty_field(t) }, { t: Terrain => Close { v: cost_twin(t) } }), .{})
+    ])
+}

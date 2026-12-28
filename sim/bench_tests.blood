@@ -1,0 +1,20 @@
+/// `blood bench sim`: what one step costs. The crowd is warm, fighting, and stays at its size.
+namespace sim
+
+priv fn bench_siege(mut b: std.perf.Bencher, men: u32, foes: u32) -> u64 {
+    let w = siege(RANGE, men, foes)
+    let r = Rng.new(5)
+    for _ in 0..200u64 {
+        crowd(mut w, mut r, men, foes)
+        w.step()
+    }
+    while b.step() {
+        crowd(mut w, mut r, men, foes)
+        w.step()
+    }
+    w.bodies.n
+}
+
+pub fn bench_step_1000(mut b: std.perf.Bencher) -> u64 { bench_siege(mut b, 200, 800) }
+pub fn bench_step_6000(mut b: std.perf.Bencher) -> u64 { bench_siege(mut b, 1200, 4800) }
+pub fn bench_step_10000(mut b: std.perf.Bencher) -> u64 { bench_siege(mut b, 1200, 8800) }
