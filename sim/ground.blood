@@ -69,6 +69,7 @@ pub fn Ground.shut(g: Ground, c: u64, foe: bool) -> bool {
 
 /// Where a body of radius `r` ends up when it goes from `old`, which must be open, towards `to`.
 /// It slides along walls, and its middle is always on open ground.
+@inline
 pub fn Ground.settle(g: Ground, foe: bool, old: Spot, to: Spot, r: f32) -> Spot {
     let x = clampf(to.x, old.x - LEAP, old.x + LEAP)
     let y = clampf(to.y, old.y - LEAP, old.y + LEAP)
@@ -83,6 +84,7 @@ priv fn Ground.slide(g: Ground, foe: bool, old: Spot, wx: f32, wy: f32, r: f32) 
     if g.shut(cell_at(x, y), foe) { y = old.y }
     // Twice, since leaving one corner can push it into the next.
     for _ in 0..2u64 {
+        let touched = false
         for j in axis_y(fmax(y - r, 0.0))..axis_y(y + r) + 1 {
             for i in axis_x(fmax(x - r, 0.0))..axis_x(x + r) + 1 {
                 if !g.shut(j * COLS + i, foe) { continue }
@@ -95,8 +97,10 @@ priv fn Ground.slide(g: Ground, foe: bool, old: Spot, wx: f32, wy: f32, r: f32) 
                 let d = std.f32.sqrt(d2)
                 x += dx / d * (r - d)
                 y += dy / d * (r - d)
+                touched = true
             }
         }
+        if !touched { break }
     }
     let fine = x > 0.0 && y > 0.0 && x < WIDE && y < TALL && !g.shut(cell_at(x, y), foe)
     if fine { Spot { x, y } } else { old }
