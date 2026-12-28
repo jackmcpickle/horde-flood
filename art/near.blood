@@ -8,7 +8,7 @@ const SIZES: [f32; 9] = [1.0, 1.19, 1.41, 1.68, 2.0, 2.38, 2.83, 3.36, 4.0]
 
 /// What the zoomed sprites may use, in bytes. When full they start again.
 pub const NEAR_ROOM: u64 = 40 << 20
-const FAR_ROOM: u64 = 5 << 20
+const FAR_ROOM: u64 = 9 << 20
 /// New sprite pixels in one paint, in bytes.
 const BAKE_A_PAINT: u64 = 110 * 1024
 
@@ -28,7 +28,7 @@ pub struct Near {
 
 /// With no sprite drawn yet: each is made when first seen. Quick to open, for tests.
 pub fn Near.empty() -> Near {
-    Near { far: Atlas.new(FAR_ROOM, 160000), close: Atlas.new(NEAR_ROOM, 240000), pen: Pen.new(), baker: Baker.new(), row: Vec.filled(GROWN_MAX * 4, 0u8) }
+    Near { far: Atlas.new(FAR_ROOM, 180000), close: Atlas.new(NEAR_ROOM, 240000), pen: Pen.new(), baker: Baker.new(), row: Vec.filled(GROWN_MAX * 4, 0u8) }
 }
 
 /// With every 1x sprite drawn.
@@ -91,9 +91,9 @@ fn Near.make(mut n: Near, id: u64) {
 }
 
 /// Draws one splash of blood: four shapes, four ways round, the same ones at every size.
-pub fn Near.blot(mut n: Near, mut dst: Vec<u8>, clip: Clip, seed: u32, x: i64, y: i64, small: bool, fade: u32) {
+pub fn Near.blot(mut n: Near, mut dst: Vec<u8>, clip: Clip, seed: u32, x: i64, y: i64, small: bool) {
     let turn = ((seed >> 3) & 3).to_f32() * std.f32.HALF_PI
-    let t = Tint { fade }
+    let t = Tint {}
     if small || n.size == 0 {
         // The 1x set has four shapes.
         blit(mut dst, clip, n.far.store, n.far_cel(SPLAT, turn, (seed & 3).to_f32() * 0.25, 0.0), x, y, t)

@@ -37,8 +37,7 @@ pub fn main() fails { std.sys.IoError, image.Error } {
             p.look(v.1)
             p.clear()
             for _ in 0..40 { p.draw(tools.scene.CANYON, some, [], 0.016) }
-            p.tap(6.0, 11.2, 5)
-            p.tap(8.6, 12.4, 0)
+            p.draw(tools.scene.CANYON, some, [.Tap { x: 6.0, y: 11.2, hits: 5 }, .Tap { x: 8.6, y: 12.4, hits: 0 }], 0.0)
             for i in 0..7u64 {
                 p.draw(tools.scene.CANYON, some, [], 0.03)
                 if i == 1 || i == 5 { save(p, "$dir/tap-${v.0}-$i.png")? }

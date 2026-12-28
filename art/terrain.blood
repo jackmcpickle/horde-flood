@@ -77,11 +77,10 @@ fn floor_at(f: Field, x: i32, y: i32, d: i32, close: bool) -> (i32, i32, i32) {
     let cast = f.depth(x - 460, y - 560)
     let near = f.depth(x - 180, y - 220)
     let shade = 256 - within(cast * 100 >> 8, 0, 100) - within(near * 60 >> 8, 0, 60) - within(d, 0, 128) * 36 / 128
-    if what == 83 {
-        // The gates: the ground runs into the dark they come from.
+    if y < SIDE * 2 {
+        // The top of the field runs into the dark they come from.
         let deep = within(256 - y * 256 / (SIDE * 2), 0, 256)
         shade = shade * (256 - deep * 200 / 256) >> 8
-        g += 5
     }
     (r * shade >> 8, g * shade >> 8, b * shade >> 8)
 }

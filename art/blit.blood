@@ -32,7 +32,16 @@ pub fn Tint.towards(t: Tint, color: u32, part: u32) -> Tint {
 pub fn Tint.burning(t: Tint, flicker: u32) -> Tint { t.towards(0xff7a1c, 100 + flicker) }
 
 /// Stunned: washed with pale blue.
-pub fn Tint.stunned(t: Tint) -> Tint { t.towards(0x7ad8ff, 140) }
+pub fn Tint.stunned(t: Tint) -> Tint { t.towards(0x7ad8ff, 115) }
+
+/// Frozen stiff: nearly white with frost.
+pub fn Tint.frozen(t: Tint) -> Tint { t.towards(0xc4efff, 135) }
+
+/// Fighting on after death: pale violet, and seen through.
+pub fn Tint.ghost(t: Tint) -> Tint { Tint { fade: 150, ..t.towards(0xc0b4ff, 150) } }
+
+/// Under the rage skill: flushed with red.
+pub fn Tint.raging(t: Tint) -> Tint { t.towards(0xff4020, 70) }
 
 /// One premultiplied pixel, tinted.
 @inline @overflow(wrap)

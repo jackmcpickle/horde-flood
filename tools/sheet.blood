@@ -1,7 +1,6 @@
 /// `blood run --release tools.sheet.main -- shots`: every figure at 1x, at 4x, walking and striking.
 namespace tools.sheet
 
-const W: u64 = 1500
 const CELL: u64 = 150
 
 /// Four angles of the walk, then the blow: facing (in sixteenths), walk, strike.

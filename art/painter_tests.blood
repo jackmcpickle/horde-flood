@@ -5,7 +5,7 @@ namespace art
 fn fresh() -> Painter { Painter.over(Near.empty()) }
 
 fn plan() -> rules.Plan {
-    rules.Plan { seed: 1, level: 1, zone: 1, map: 0, base_hp: 75.0, budget: 1, pour: 1.0, troops: [], bands: [] }
+    rules.Plan { seed: 1, level: 1, zone: 1, map: 0, base_hp: 75.0, budget: 1, pour: 0.0, troops: [], bands: [] }
 }
 
 /// A fingerprint of the picture.
@@ -27,8 +27,8 @@ fn busy(mut p: Painter, rows: str, marks: Vec<sim.Mark>, paints: u32) {
         let x = 4.0 + chance(i) * 7.0
         p.draw(rows, marks, [
             .Kill { kind: .Orc, gold: 1.0, x, y: 9.0 }, .Blast { x, y: 12.0, radius: 0.8 }, .BaseHit { damage: 1.0 }
+            .Tap { x, y: 8.0, hits: i % 3 }, .Bolt { x, y: 6.0, radius: 1.0 }, .Fallen { kind: .Archer, x, y: 13.0 }
         ], 0.016)
-        p.tap(x, 8.0, i % 3)
     }
 }
 
@@ -88,7 +88,7 @@ test "blood stays on the ground, then fades until the ground is clean again" {
     for _ in 0..200 { p.ground.heal(0.05) }
     let old = gap(p.ground.worn, clean, 0, HEIGHT)
     assert old > new / 10 && old < new / 2
-    for _ in 0..800 { p.ground.heal(0.05) }
+    for _ in 0..120 { p.ground.heal(0.5) }
     assert p.ground.worn == clean
 }
 
@@ -116,8 +116,7 @@ test "a tap shows around a thumb, and a hit is not mistaken for a miss" {
     for hits in [4u32, 0] {
         p.effects.clear()
         p.effects.clock = 0.0
-        p.tap(7.5, 7.5, hits)
-        p.draw(rows, [], [], 0.0)
+        p.draw(rows, [], [.Tap { x: 7.5, y: 7.5, hits }], 0.0)
         p.effects.clock = 0.0
         for f in mut p.effects.taps { if f.age < 1.0 { f.age = 0.12 } }
         p.draw(rows, [], [], 0.0)
@@ -143,6 +142,52 @@ test "however the camera got there, the settled picture is the same" {
         b.draw(rows, marks, [], 0.0)
     }
     assert a.near.stand_ins == 0 && a.pixels == b.pixels
+}
+
+test "ground first seen later has healed as much as ground watched all along" {
+    let (a, b) = (fresh(), fresh())
+    let rows = canyon()
+    let close = View { x: 7.0, y: 9.0, zoom: 1.7 }
+    let hits: Vec<sim.Event> = []
+    for i in 0..12u32 {
+        hits.push(.Kill { kind: .Orc, gold: 1.0, x: 5.0 + chance(i) * 4.0, y: 6.0 + chance(i + 30) * 5.0 })
+        hits.push(.Blast { x: 5.0 + chance(i) * 4.0, y: 6.0 + chance(i + 60) * 5.0, radius: 0.5 })
+    }
+    a.look(close)
+    for _ in 0..36 { a.draw(rows, [], [], 0.0) }
+    for i in 0..30u64 {
+        let now = hits.view_of()[(if i % 5 == 0 && i < 20 { i / 5 * 6 } else { 0 })..(if i % 5 == 0 && i < 20 { i / 5 * 6 + 6 } else { 0 })]
+        a.draw(rows, [], now, 0.13)
+        b.draw(rows, [], now, 0.13)
+    }
+    b.look(close)
+    for _ in 0..40 { b.draw(rows, [], [], 0.0) }
+    a.draw(rows, [], [], 0.0)
+    assert a.pixels == b.pixels
+}
+
+test "every skill can be seen, near and far, and so can what it does to a body" {
+    let p = fresh()
+    let rows = canyon()
+    p.draw(rows, [], [], 0.0)
+    for zoom in [1.0f32, 2.0] {
+        p.look(View { zoom, ..View {} })
+        for _ in 0..34 { p.draw(rows, [], [], 0.0) }
+        let calm = p.pixels.clone()
+        for skill in SKILLS {
+            // Lightning is an event.
+            if skill == .Lightning { continue }
+            p.draw(rows, [sim.Mark { radius: 1.4, lift: 0.5, ..mark(.Spell(skill), 7.5, 10.0) }], [], 0.0)
+            assert gap(p.pixels, calm, 0, HEIGHT) > 4000
+        }
+    }
+    let orc = mark(.Foe(.Brute), 7.5, 10.0)
+    p.draw(rows, [orc], [], 0.0)
+    let plain = p.pixels.clone()
+    for m in [sim.Mark { frozen: true, ..orc }, sim.Mark { ghost: true, ..orc }, sim.Mark { raging: true, ..orc }] {
+        p.draw(rows, [m], [], 0.0)
+        assert gap(p.pixels, plain, 0, HEIGHT) > 4000
+    }
 }
 
 test "a new map is a new place; the same map is not drawn again" {

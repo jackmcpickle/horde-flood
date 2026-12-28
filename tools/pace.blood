@@ -24,7 +24,7 @@ priv fn storm(mut p: art.Painter, crowd: [sim.Mark]) -> (u64, u64) {
         events.clear()
         events.push(.Blast { x: 3.0 + art.chance(i) * 9.0, y: 7.0 + art.chance(i + 200) * 8.0, radius: 1.5 })
         for k in 0..20u32 { events.push(.Kill { kind: .Orc, gold: 1.0, x: 3.0 + art.chance(i * 20 + k) * 9.0, y: 11.0 }) }
-        p.tap(7.0, 11.0, 5)
+        events.push(.Tap { x: 7.0, y: 11.0, hits: 5 })
         let t = std.perf.now_ns()
         p.draw(tools.scene.CANYON, crowd, events, 0.016)
         times.push(std.perf.now_ns() - t)

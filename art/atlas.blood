@@ -3,12 +3,14 @@
 namespace art
 
 pub const FACINGS: u64 = 16
-/// Ten soldiers, seven orcs, ten missiles, the javelin, the blood splash and the puff.
-pub const KINDS: u64 = 30
+/// Ten soldiers, seven orcs, ten missiles, the javelin, the blood splash, the puff, fifteen skills, the plane.
+pub const KINDS: u64 = 46
 const SHOTS: u64 = 17
 const JAVELIN: u64 = 27
 pub const SPLAT: u64 = 28
 pub const PUFF: u64 = 29
+pub const SPELL: u64 = 30
+pub const PLANE: u64 = 45
 
 /// The picture for a look. A new `sim.Look` needs one line here, and a drawing in `draw_kind`.
 pub fn kind_of(look: sim.Look) -> u64 {
@@ -17,6 +19,7 @@ pub fn kind_of(look: sim.Look) -> u64 {
         .Foe(f) => 10 + foe_index(f)
         .Shot(s) => SHOTS + soldier_index(s)
         .Javelin => JAVELIN
+        .Spell(s) => SPELL + skill_index(s)
     }
 }
 
@@ -42,11 +45,12 @@ fn foe_index(f: rules.Foe) -> u64 {
 /// World units to a body unit. A little more than the body's radius in `docs/balance.md`: a crowd
 /// overlaps, and reads as one.
 pub fn girth(kind: u64) -> f32 {
-    let sizes: [f32; 30] = [
+    let sizes: [f32; 46] = [
         0.165, 0.155, 0.16, 0.16, 0.165, 0.155, 0.175, 0.18, 0.16, 0.165
         0.17, 0.17, 0.215, 0.22, 0.215, 0.22, 0.34
         0.1, 0.13, 0.12, 0.12, 0.13, 0.11, 0.1, 0.12, 0.12, 0.1
         0.17, 0.2, 0.24
+        0.14, 0.24, 0.3, 0.2, 0.2, 1.2, 0.2, 0.36, 0.2, 0.5, 0.2, 0.2, 0.62, 0.2, 0.5, 0.62
     ]
     sizes[kind]
 }
@@ -57,7 +61,9 @@ pub fn draw_kind(mut p: Pen, kind: u64, m: Pose) {
     else if kind < JAVELIN { shot(mut p, SOLDIERS[kind - SHOTS], m) }
     else if kind == JAVELIN { javelin(mut p, m) }
     else if kind == SPLAT { splat(mut p, (m.walk * 8.0 + 0.5).to_u32()) }
-    else { puff(mut p, m.walk) }
+    else if kind == PUFF { puff(mut p, m.walk) }
+    else if kind == PLANE { plane(mut p, m) }
+    else { prop(mut p, SKILLS[kind - SPELL], m) }
 }
 
 pub struct Atlas {
@@ -81,10 +87,11 @@ pub fn Atlas.new(room: u64, strips: u64) -> Atlas {
     }
 }
 
-/// Draws every picture there is at this size, but for the blows of what cannot strike.
+/// Draws every picture at this size, but for the blows of what cannot strike, and the skills' own things,
+/// which are drawn when one is first cast.
 pub fn Atlas.fill(mut a: Atlas, mut pen: Pen, mut baker: Baker) {
     let each = a.walks + a.strikes
-    for id in 0..KINDS * FACINGS * each {
+    for id in 0..SPELL * FACINGS * each {
         if id % each < a.walks || id / each / FACINGS < SHOTS { a.make(id, mut pen, mut baker) }
     }
 }
@@ -123,7 +130,7 @@ pub fn Atlas.make(mut a: Atlas, id: u64, mut pen: Pen, mut baker: Baker) {
     let (kind, facing, frame) = (id / each / FACINGS, id / each % FACINGS, id % each)
     let walk = if frame < a.walks { frame.to_f32() / a.walks.to_f32() } else { 0.0 }
     let strike = if frame < a.walks { 0.0 } else { ((frame - a.walks).to_f32() + 0.5) / a.strikes.to_f32() }
-    if a.store.bytes.len() + 400 * 1024 > a.room || a.store.strips.len() + 400 > a.store.strips.cap() { a.drop() }
+    if a.store.bytes.len() + BAKE_MAX * 4 > a.room || a.store.strips.len() + 480 > a.store.strips.cap() { a.drop() }
     pen.reset()
     draw_kind(mut pen, kind, Pose { walk, strike, fine: a.zoom >= 1.6 })
     let how = Bake {
@@ -131,6 +138,8 @@ pub fn Atlas.make(mut a: Atlas, id: u64, mut pen: Pen, mut baker: Baker) {
         outline: if kind >= 10 && kind < SHOTS { 0x0c140a } else { 0x141828 }
         // From afar orcs run together; close up each has its edge.
         ink: if kind >= 10 && kind < SHOTS && a.zoom < 1.6 { 0.6 } else { 1.0 }
+        // What is in the air has its shadow drawn apart, further off.
+        shadow: if kind >= SPELL && kind != SPELL + 5 && kind != SPELL + 9 { 0.0 } else { 0.5 }
         alpha: if kind == SPLAT { 0.6 } else { 1.0 }
     }
     a.cels[id] = baker.bake(pen.parts.view_of(), how, mut a.store)

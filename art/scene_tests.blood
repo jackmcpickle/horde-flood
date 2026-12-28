@@ -45,12 +45,8 @@ fn paint_at(mut b: std.perf.Bencher, zoom: f32) -> u64 {
     let (rows, marks) = (canyon(), crowd(6000))
     p.look(View { zoom, ..View {} })
     for _ in 0..80 { p.draw(rows, marks, [], 0.016) }
-    let sum: u64 = 0
-    while b.step() {
-        p.draw(rows, marks, [], 0.016)
-        sum = sum.wrapping_add(p.pixels[700000].to_u64())
-    }
-    sum
+    while b.step() { p.draw(rows, marks, [], 0.016) }
+    p.pixels.len().black_box()
 }
 
 pub fn bench_paint_6000_at_1x(mut b: std.perf.Bencher) -> u64 { paint_at(mut b, 1.0) }

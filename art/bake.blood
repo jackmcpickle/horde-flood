@@ -31,8 +31,9 @@ pub struct Baker { px: Vec<f32> }
 
 const PLANES: u64 = 6
 
-/// The largest picture a baker holds, in pixels: the Elite in mid-swing at 4x, with room to spare.
-pub const BAKE_MAX: u64 = 400 * 400
+/// The largest picture a baker holds, in pixels: the log at 4x.
+const BAKE_SIDE: u64 = 480
+pub const BAKE_MAX: u64 = BAKE_SIDE * BAKE_SIDE
 
 pub fn Baker.new() -> Baker { Baker { px: Vec.with_capacity<f32>(BAKE_MAX * PLANES) } }
 
@@ -50,6 +51,8 @@ pub struct Bake {
     outline: u32 = 0x10121a
     /// Width of the outline against the usual.
     ink: f32 = 1.0
+    /// Darkness of the shadow it casts.
+    shadow: f32 = 0.5
     /// Strength of the whole picture.
     alpha: f32 = 1.0
 }
@@ -77,8 +80,8 @@ pub fn Baker.bake(mut k: Baker, parts: [Part], how: Bake, mut store: Store) -> C
     if parts.is_empty() { return Cel {} }
     let pad = 3.0 + 2.5 * how.zoom
     let (ox, oy) = ((x0 - pad).floor(), (y0 - pad).floor())
-    let w = std.num.min((x1 + pad + 2.0 * how.zoom - ox).to_u64() / 4 * 4 + 4, 400)
-    let h = std.num.min((y1 + pad + 3.0 * how.zoom - oy).to_u64() + 1, 400)
+    let w = std.num.min((x1 + pad + 2.0 * how.zoom - ox).to_u64() / 4 * 4 + 4, BAKE_SIDE)
+    let h = std.num.min((y1 + pad + 3.0 * how.zoom - oy).to_u64() + 1, BAKE_SIDE)
     k.px.clear()
     for _ in 0..w * h * PLANES { k.px.push(0.0) }
     for p in parts { k.lay(placed(p, how, s, c, ox, oy), w, h) }
@@ -253,7 +256,7 @@ fn Baker.finish(k: Baker, how: Bake, w: u64, h: u64, ox: i32, oy: i32, mut store
         for x in 0..w {
             let at = y * w + x
             let (e, solid) = (k.px[at + size * 4], k.px[at + size * 3])
-            let cast = if x >= sx && y >= sy { k.px[at - sy * w - sx + size * 5] * 0.5 } else { 0.0 }
+            let cast = if x >= sx && y >= sy { k.px[at - sy * w - sx + size * 5] * how.shadow } else { 0.0 }
             let a = solid + (e + cast * (1.0 - e)) * (1.0 - solid)
             let byte = (a * ink + 0.5).to_u8()
             if byte == 0 && first == w { continue }

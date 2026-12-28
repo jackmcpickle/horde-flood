@@ -10,9 +10,11 @@ const TILE_BYTES: u64 = 16384
 /// Marks kept so that a sharp tile can be drawn with its history.
 const SCARS: u64 = 1536
 /// Seconds after which a mark has as good as gone.
-const HEALED: f64 = 28.0
+const HEALED: f64 = 60.0
+/// Times a second that all of the ground heals a little.
+const SWEEPS: f64 = 1.0
 /// Sharp tiles made in one paint.
-const TILES_A_PAINT: u64 = 5
+const TILES_A_PAINT: u64 = 4
 
 /// One mark on the ground, in 1x pixels. `radius` is 0 for blood.
 @derive(Copy)
@@ -29,10 +31,6 @@ pub struct Ground {
     scars: Vec<Scar>
     next: u64 = 0
     clock: f64 = 0.0
-    row_debt: f32 = 0.0
-    row: u64 = 0
-    slot_debt: f32 = 0.0
-    slot: u64 = 0
 }
 
 pub fn Ground.new() -> Ground {
@@ -152,48 +150,67 @@ fn Ground.sharpen(mut g: Ground, f: Field, mut near: Near, ox: i64, oy: i64) -> 
     }
     g.tile_worn.copy_from_slice(slot * TILE_BYTES, g.tile_base.view_of(), slot * TILE_BYTES, TILE_BYTES)
     g.keys[slot] = key_of(bx, by)
-    // Its history, oldest first, as faded as the 1x picture's.
-    for i in 0..g.scars.len() {
-        let s = g.scars[(g.next + i) % g.scars.len()]
-        let age = g.clock - s.born
-        if age < HEALED { g.stamp_tile(s, bx, by, mut near, faded(age)) }
-    }
+    g.replay(bx, by, mut near)
     true
 }
 
-/// What healing leaves of a mark after `age` seconds, in 256ths: an eighth less every second.
-fn faded(age: f64) -> u32 {
-    let left: u32 = 256
-    for _ in 0..age.to_u64() { left -= left / 8 }
-    left
+/// How often slot `slot` has been swept when `beats` sweeps of one slot have been made in all.
+fn visits(beats: u64, slot: u64, slots: u64) -> u64 { if beats > slot { (beats - slot - 1) / slots + 1 } else { 0 } }
+
+/// Draws a tile's marks oldest first, and between them lets it heal as often as it would have, so that a new
+/// tile cannot be told from its neighbours.
+fn Ground.replay(mut g: Ground, tx: i64, ty: i64, mut near: Near) {
+    let (slot, slots) = (slot_of(tx, ty), g.keys.len())
+    let now = visits(g.beats(g.clock), slot, slots)
+    let (healed, marked) = (0u64, false)
+    for i in 0..g.scars.len() {
+        let s = g.scars[(g.next + i) % g.scars.len()]
+        if g.clock - s.born >= HEALED || !touches(s, g.zoom, tx, ty) { continue }
+        let then = visits(g.beats(s.born), slot, slots)
+        if marked { g.fade_slot(slot, then - healed) }
+        healed = then
+        marked = true
+        g.stamp_tile(s, tx, ty, mut near)
+    }
+    if marked { g.fade_slot(slot, now - healed) }
 }
 
-fn Ground.stamp_tile(mut g: Ground, s: Scar, tx: i64, ty: i64, mut near: Near, fade: u32) {
-    let reach = (if s.radius > 0.0 { s.radius * 1.4 } else { 26.0 }) * g.zoom
-    let (x, y) = (s.x * g.zoom, s.y * g.zoom)
+/// Sweeps of single slots made by the time `clock`.
+fn Ground.beats(g: Ground, clock: f64) -> u64 { (clock * SWEEPS * g.keys.len().to_f64()).to_u64() }
+
+fn Ground.fade_slot(mut g: Ground, slot: u64, times: u64) {
+    for _ in 0..times { fade_row(mut g.tile_worn, g.tile_base, slot * TILE_BYTES, TILE_BYTES) }
+}
+
+/// Whether a mark can reach a tile.
+fn touches(s: Scar, zoom: f32, tx: i64, ty: i64) -> bool {
+    let reach = (if s.radius > 0.0 { s.radius * 1.4 } else { 26.0 }) * zoom
+    let (x, y) = (s.x * zoom, s.y * zoom)
     let (x0, y0) = ((tx * EDGE).to_f32(), (ty * EDGE).to_f32())
-    if x + reach < x0 || y + reach < y0 || x - reach > x0 + 64.0 || y - reach > y0 + 64.0 { return }
+    x + reach >= x0 && y + reach >= y0 && x - reach <= x0 + 64.0 && y - reach <= y0 + 64.0
+}
+
+fn Ground.stamp_tile(mut g: Ground, s: Scar, tx: i64, ty: i64, mut near: Near) {
     let clip = Clip {
         at: slot_of(tx, ty).to_i64() * EDGE * EDGE - (ty * EDGE * EDGE + tx * EDGE), stride: EDGE
         x0: tx * EDGE, y0: ty * EDGE, x1: tx * EDGE + EDGE, y1: ty * EDGE + EDGE
     }
-    stamp(mut g.tile_worn, clip, s, g.zoom, mut near, fade)
+    stamp(mut g.tile_worn, clip, s, g.zoom, mut near)
 }
 
 /// One mark into any buffer.
-fn stamp(mut dst: Vec<u8>, clip: Clip, s: Scar, zoom: f32, mut near: Near, fade: u32) {
+fn stamp(mut dst: Vec<u8>, clip: Clip, s: Scar, zoom: f32, mut near: Near) {
     let (x, y) = (s.x * zoom, s.y * zoom)
     if s.radius <= 0.0 {
-        near.blot(mut dst, clip, s.seed, x.floor().to_i64(), y.floor().to_i64(), zoom == 1.0, fade)
+        near.blot(mut dst, clip, s.seed, x.floor().to_i64(), y.floor().to_i64(), zoom == 1.0)
         return
     }
-    let a = fade.to_f32() / 256.0
     let r = s.radius * zoom
-    let _ = disc(mut dst, clip, x, y, r, .Ball, 0x07070a, a * 0.8, 1.0)
+    let _ = disc(mut dst, clip, x, y, r, .Ball, 0x07070a, 0.6, 1.0)
     for i in 0..6u32 {
         let (sn, c) = std.f32.sin_cos(i.to_f32() * 1.0472 + chance(s.seed + i))
         let out = r * (0.55 + 0.3 * chance(s.seed + i + 50))
-        let _ = disc(mut dst, clip, x + c * out, y + sn * out, r * 0.45, .Ball, 0x0b0a0d, a * 0.6, 1.0)
+        let _ = disc(mut dst, clip, x + c * out, y + sn * out, r * 0.45, .Ball, 0x0b0a0d, 0.45, 1.0)
     }
 }
 
@@ -204,11 +221,11 @@ pub fn Ground.scar(mut g: Ground, x: f32, y: f32, radius: f32, seed: u32, mut ne
         g.scars[g.next] = s
         g.next = (g.next + 1) % SCARS
     }
-    stamp(mut g.worn, whole_clip(), s, 1.0, mut near, 256)
+    stamp(mut g.worn, whole_clip(), s, 1.0, mut near)
     for i in 0..g.keys.len() {
         if g.keys[i] == 0 { continue }
         let k = (g.keys[i] - 1).to_i64()
-        g.stamp_tile(s, k % 4096, k / 4096, mut near, 256)
+        if touches(s, g.zoom, k % 4096, k / 4096) { g.stamp_tile(s, k % 4096, k / 4096, mut near) }
     }
 }
 
@@ -217,22 +234,19 @@ pub fn whole_clip() -> Clip {
     Clip { at: 0, stride: WIDTH.to_i64(), x0: 0, y0: 0, x1: WIDTH.to_i64(), y1: HEIGHT.to_i64() }
 }
 
-/// Lets marks fade: each second every pixel goes an eighth of the way back to clean ground. The work is
-/// the same whether the ground is clean or covered, and never more than 40 rows and 8 tiles a paint.
+/// Lets marks fade: once a second every pixel goes a sixteenth of the way back to clean ground, a few rows and
+/// tiles in each paint. The work is the same whether the ground is clean or covered.
 pub fn Ground.heal(mut g: Ground, seconds: f32) {
+    let before = g.clock
     g.clock += seconds.to_f64()
-    g.row_debt = (g.row_debt + seconds * HEIGHT.to_f32()).min(40.0)
-    while g.row_debt >= 1.0 {
-        fade_row(mut g.worn, g.base, g.row * WIDTH * 4, WIDTH * 4)
-        g.row = (g.row + 1) % HEIGHT
-        g.row_debt -= 1.0
+    let rows = (g.clock * SWEEPS * HEIGHT.to_f64()).to_u64()
+    for i in std.num.max((before * SWEEPS * HEIGHT.to_f64()).to_u64(), rows - std.num.min(rows, HEIGHT))..rows {
+        fade_row(mut g.worn, g.base, i % HEIGHT * WIDTH * 4, WIDTH * 4)
     }
     if g.zoom == 1.0 { return }
-    g.slot_debt = (g.slot_debt + seconds * g.keys.len().to_f32()).min(8.0)
-    while g.slot_debt >= 1.0 {
-        if g.keys[g.slot] != 0 { fade_row(mut g.tile_worn, g.tile_base, g.slot * TILE_BYTES, TILE_BYTES) }
-        g.slot = (g.slot + 1) % g.keys.len()
-        g.slot_debt -= 1.0
+    let (slots, beats) = (g.keys.len(), g.beats(g.clock))
+    for i in std.num.max(g.beats(before), beats - std.num.min(beats, slots))..beats {
+        if g.keys[i % slots] != 0 { g.fade_slot(i % slots, 1) }
     }
 }
 
@@ -244,7 +258,7 @@ fn fade_row(mut worn: Vec<u8>, base: Vec<u8>, at: u64, n: u64) {
         let (x, y) = (w[i].to_i32(), b[i].to_i32())
         let gap = y - x
         // Rounded away from zero, so that it always arrives.
-        let step = if gap > 0 { (gap + 7) >> 3 } else { -((7 - gap) >> 3) }
+        let step = if gap > 0 { (gap + 15) >> 4 } else { -((15 - gap) >> 4) }
         w[i] = (x + step).to_u8()
     }
 }

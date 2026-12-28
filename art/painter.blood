@@ -17,6 +17,8 @@ pub struct Painter {
     near: Near
     effects: Effects
     marks: Vec<sim.Mark>
+    /// The skills among the marks of this paint.
+    spells: Vec<sim.Mark>
     /// Which map is drawn, by its text.
     map: u64 = 0
     /// The battle time of the last events taken.
@@ -30,7 +32,7 @@ pub fn Painter.new() -> Painter { Painter.over(Near.new()) }
 fn Painter.over(move near: Near) -> Painter {
     Painter {
         pixels: Vec.filled(WIDTH * HEIGHT * 4, 0u8), field: Field.new(), ground: Ground.new(), near: move near
-        effects: Effects.new(), marks: Vec.with_capacity<sim.Mark>(8192)
+        effects: Effects.new(), marks: Vec.with_capacity<sim.Mark>(16384), spells: Vec.with_capacity<sim.Mark>(SPELLS)
     }
 }
 
@@ -86,8 +88,12 @@ pub fn Painter.draw(mut p: Painter, rows: str, marks: [sim.Mark], events: [sim.E
     p.near.begin(p.view.zoom)
     p.ground.show(mut p.pixels, p.field, mut p.near, ox.to_i64(), oy.to_i64(), p.view.zoom)
     let lens = Lens { scale, ox, oy }
+    p.spells.clear()
+    for m in marks { if m.look is .Spell(_) && p.spells.len() < SPELLS { p.spells.push(m) } }
+    p.spells_below(lens)
     p.bodies(marks, lens, false)
     p.bodies(marks, lens, true)
+    p.spells_above(lens)
     p.effects.draw(mut p.pixels, lens, p.field, mut p.near)
     p.scars = 0
 }
@@ -105,22 +111,36 @@ fn Painter.bodies(mut p: Painter, marks: [sim.Mark], l: Lens, flying: bool) {
         // Written so that a position that is not a number is left out too.
         if !(x > -margin && y > -margin && x < 600.0 + margin && y < 800.0 + margin) { continue }
         let kind = kind_of(m.look)
-        if flies(kind) != flying { continue }
+        if kind >= SPELL || flies(kind) != flying { continue }
         let (px, py) = ((x + 0.5).floor().to_i64(), (y + 0.5).floor().to_i64())
         if flying {
             // Missiles spin and flicker by themselves.
-            let turn = ((tick + i.to_u32()) & 7).to_f32() * 0.125
-            p.near.figure(mut p.pixels, clip, kind, m.facing, turn, 0.0, px, py, Tint {})
+            let (facing, turn) = in_flight(m.look, m.facing, ((tick + i.to_u32()) & 7).to_f32() * 0.125)
+            if m.lift > 0.05 { p.shade(m, kind, l) }
+            let up = (std.f32.clamp(m.lift, 0.0, 8.0) * l.scale * 0.2).to_i64()
+            p.near.figure(mut p.pixels, clip, kind, facing, turn, 0.0, px, py - up, Tint {})
             continue
         }
         let t = p.field.light_at((m.x * UNIT).max(0.0), (m.y * UNIT).max(0.0))
         if m.burning { t = t.burning(scramble(tick + i.to_u32()) & 63) }
-        if m.stunned { t = t.stunned() }
+        if m.raging { t = t.raging() }
+        if m.frozen { t = t.frozen() } else if m.stunned { t = t.stunned() }
+        if m.ghost { t = t.ghost() }
         if flashing {
             let white = p.effects.flash_at(m.x, m.y)
             if white > 0 { t = t.towards(0xffffff, white) }
         }
         p.near.figure(mut p.pixels, clip, kind, m.facing, m.stride, m.strike, px, py, t)
+    }
+}
+
+/// The facing and the turn that a missile needs a picture for. An arrow does not spin and a star has no front,
+/// so few pictures are enough, and the sharp ones are soon there.
+fn in_flight(look: sim.Look, facing: f32, turn: f32) -> (f32, f32) {
+    match look {
+        .Shot(.Ninja) | .Shot(.Grenadier) => (0.0, turn)
+        .Shot(.Wizard) | .Shot(.Shocker) | .Shot(.Flamer) => (facing, if turn < 0.5 { 0.0 } else { 0.5 })
+        _ => (facing, 0.0)
     }
 }
 
@@ -136,11 +156,16 @@ fn Painter.on(mut p: Painter, e: sim.Event) {
             let seed = p.effects.blast(x, y, radius)
             p.scar(x, y, std.f32.clamp(radius, 0.1, 6.0) * UNIT * 0.8, seed)
         }
+        .Bolt { x, y, radius } => {
+            let seed = p.effects.bolt(x, y, radius)
+            p.scar(x, y, std.f32.clamp(radius, 0.1, 6.0) * UNIT * 0.35, seed)
+        }
+        .Fallen { x, y, .. } => p.effects.fallen(x, y)
+        .Tap { x, y, hits } => p.effects.tap(x, y, hits)
+        // What a skill does shows by itself; this only says that the player's cast was heard.
+        .Cast { kind } => p.effects.heard(plate_of(kind).1)
     }
 }
-
-/// The player's strike at a world point: gold sparks when it hit, a cold ring when it did not.
-pub fn Painter.tap(mut p: Painter, x: f32, y: f32, hits: u32) { p.effects.tap(x, y, hits) }
 
 /// Marks the ground, but not the rock.
 fn Painter.scar(mut p: Painter, x: f32, y: f32, radius: f32, seed: u32) {
