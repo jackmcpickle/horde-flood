@@ -95,6 +95,7 @@ priv fn hud(a: App, mut v: ui.View<Msg>) {
             v.text("amount", cash(a.player.profile.cash()), v.style(count_style(TEXT_BIG, TORCH)))
             v.text("rate", income(a.player.profile.gold_rate()), small)
         }
+        gear(mut v)
         v.col("level", ui.Box { w: .Fixed { pt: 118.0 }, style: glass }) { mut v =>
             v.text_box("number", level(a.field.level()), .Fill, .Hug, title)
             v.text_box("orcs", "${rules.fmt_count(a.field.orcs_left().to_u64())} orcs left", .Fill, .Hug, right)

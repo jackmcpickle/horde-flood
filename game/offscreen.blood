@@ -1,9 +1,9 @@
-/// The game without a window, for checking it without a person. Nothing here touches the save.
+/// The game without a window, for checking it without a person. Nothing here touches the save or makes a sound.
 ///
 /// HORDE_SHOT=file.png draws one frame into a file. HORDE_SMOKE=seconds plays that much game time
 /// as fast as it goes, with taps, zooms and pans, and prints what each frame cost; with both, the
 /// picture is of the end. HORDE_SIZE=320x600 is the window's size, HORDE_TAB=skills the panel to begin with,
-/// HORDE_SAMPLE=1 a player some days in instead of a new one, and HORDE_CARD=away or prestige the card on top.
+/// HORDE_SAMPLE=1 a player some days in instead of a new one, and HORDE_CARD=away, prestige or sound the card on top.
 /// HORDE_ZOOM=4 looks at the middle of the field that close all the time, and then only taps.
 namespace game
 
@@ -48,6 +48,7 @@ pub fn Errand.app(e: Errand) -> App {
     if !e.sample { a.teach() }
     if e.card == "away" { a.pass(AWAY, SAMPLE_NOW + 7200) }
     if e.card == "prestige" { a.asked = .Some(.Prestige) }
+    if e.card == "sound" { a.tuning = true }
     a.tab = e.tab
     if e.zoom is .Some(z) { a.field.zoom_at(art.WIDTH.to_f32() / 2.0, art.HEIGHT.to_f32() / 2.0, z) }
     a

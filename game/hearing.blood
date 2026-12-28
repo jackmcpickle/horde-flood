@@ -1,0 +1,54 @@
+/// What the player's own doing sounds like, and how loud they want it all.
+namespace game
+
+/// The loudest a volume goes.
+pub const VOLUME_MAX: u8 = 10
+
+/// What the player has set. It is kept in the save.
+@derive(Copy, Eq, Show)
+pub struct Volumes { music: u8 = 7, effects: u8 = 8, muted: bool = false }
+
+/// The ears are over the middle of what is in view.
+pub fn Field.ears(f: Field) -> sound.Ears {
+    let (x, y) = f.camera.to_world(art.WIDTH.to_f32() / 2.0, art.HEIGHT.to_f32() / 2.0)
+    sound.Ears { x, y, zoom: f.camera.zoom }
+}
+
+/// Passes the volumes on.
+pub fn App.tune(mut a: App) {
+    let v = a.player.volumes
+    let on: f32 = if v.muted || a.hushed { 0.0 } else { 1.0 / VOLUME_MAX.to_f32() }
+    a.director.volumes(v.music.to_f32() * on, v.effects.to_f32() * on)
+}
+
+/// Sets the volumes, and lets the player hear the difference.
+fn App.set_volumes(mut a: App, v: Volumes) {
+    a.player.volumes = Volumes { music: std.num.min(v.music, VOLUME_MAX), effects: std.num.min(v.effects, VOLUME_MAX), muted: v.muted }
+    // Whoever touches the volume of a game that was started silent wants to hear it.
+    a.hushed = false
+    a.save_now = true
+    a.tune()
+    a.director.news(.Tick)
+}
+
+/// The stars of a unit.
+fn stars_of(p: rules.Profile, slot: u64) -> u32 { if slot < p.army().len { rules.stars(p.army()[slot].level) } else { 0 } }
+
+/// What a deed that worked sounds like. `stars` is how many more stars it brought.
+pub fn Deed.cue(d: Deed, fruit: Fruit, stars: u32) -> sound.Cue {
+    match d {
+        .BuyLevels { .. } => if stars > 0 { .Star } else { .Buy }
+        .TakeUnit(_) | .Travel(_) => .Unit
+        .Reroll | .Equip { .. } => .Tick
+        .StartBoost | .LevelSkill(_) | .BuySkillSlot | .Reveal | .BuyUpgrade(_) | .OpenPath(_) | .BuyStep(_) => .Upgrade
+        .Prestige => .Prestige
+        .ClaimQuest(_) | .ClaimAway => .Claim
+        .OpenChest => .Chest
+        .Summon(_) => {
+            // Ten at once sound like the best of them.
+            let best: u64 = 0
+            if fruit is .Skills(got) { for s in got { best = std.num.max(best, s.ix()) } }
+            .Summon(rules.SKILLS[best].rarity())
+        }
+    }
+}

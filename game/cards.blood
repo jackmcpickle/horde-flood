@@ -30,7 +30,7 @@ pub fn cancel_id() -> ui.Id { ui.key("window").child("card").child("middle").chi
 pub fn card(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
     let earned = p.offline_cash()
-    if a.asked is .Some(deed) {
+    if a.tuning { sound_card(a, mut v, w) } else if a.asked is .Some(deed) {
         let due = p.crowns_due()
         let to = if deed is .Travel(zone) { zone } else { p.zone() }
         let title = if deed is .Travel(_) { "Travel to zone $to?" } else { "Prestige for ${crowns(due)}?" }
@@ -49,7 +49,7 @@ pub fn card(a: App, mut v: ui.View<Msg>, w: f32) {
 }
 
 /// A card over a darkened window. Escape is `leave`.
-priv fn modal(mut v: ui.View<Msg>, w: f32, title: str, story: [str], leave: Msg, buttons: |mut ui.View<Msg>| -> ()) {
+fn modal(mut v: ui.View<Msg>, w: f32, title: str, story: [str], leave: Msg, buttons: |mut ui.View<Msg>| -> ()) {
     let scrim = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.from_rgb(0, 0.6)) })
     v.stack("card", ui.Box { style: scrim, ..ui.Box.fill() }) { mut v =>
         v.key(.Escape, ui.Mods {}, leave)

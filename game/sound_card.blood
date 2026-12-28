@@ -1,0 +1,44 @@
+/// The card behind the gear: how loud the music and the effects are, and silence.
+namespace game
+
+/// The gear between the cash and the level.
+pub fn gear(mut v: ui.View<Msg>) {
+    v.stack("gear", ui.Box.fixed(TOUCH, TOUCH)) { mut v =>
+        let style = press_style(.Quiet)
+        action(mut v, "Sound settings", style, false, .OpenedSound)
+        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.icon("cog", "gearshape.fill", ui.Size { w: 20.0, h: 20.0 }, ui.IconSpec {})
+        }
+    }
+}
+
+pub fn sound_card(a: App, mut v: ui.View<Msg>, w: f32) {
+    let now = a.player.volumes
+    let quiet = now.muted || a.hushed
+    modal(mut v, w, "Sound", [], .ClosedSound) { mut v =>
+        v.col("volumes", ui.Box { gap: GAP }) { mut v =>
+            volume(mut v, "music", "Music", now.music, quiet, .SetVolumes(Volumes { music: lower(now.music), muted: false, ..now }), .SetVolumes(Volumes { music: now.music + 1, muted: false, ..now }))
+            volume(mut v, "effects", "Effects", now.effects, quiet, .SetVolumes(Volumes { effects: lower(now.effects), muted: false, ..now }), .SetVolumes(Volumes { effects: now.effects + 1, muted: false, ..now }))
+            v.row("foot", ui.Box { gap: GAP }) { mut v =>
+                let word = if quiet { "Unmute" } else { "Mute" }
+                press(mut v, "mute", .Fill, Press { name: "$word all sound", main: word, quiet: true, chosen: quiet }, .SetVolumes(Volumes { muted: !quiet, ..now }))
+                press(mut v, "done", .Fill, Press { name: "Close the sound settings", main: "Done" }, .ClosedSound)
+            }
+        }
+    }
+}
+
+priv fn lower(level: u8) -> u8 { if level > 0 { level - 1 } else { 0 } }
+
+/// One volume: a step down, how loud it is, a step up.
+priv fn volume(mut v: ui.View<Msg>, key: str, name: str, level: u8, quiet: bool, less: Msg, more: Msg) {
+    v.row(key, ui.Box { gap: GAP, align: .Center }) { mut v =>
+        v.col("words", ui.Box { gap: GAP_SMALL }) { mut v =>
+            v.text_box("name", "$name ${if quiet { "off" } else { "$level of ${VOLUME_MAX}" }}", .Fill, .Hug, v.style(name_style()))
+            bar(mut v, "track", 120.0, BAR_H, if quiet { 0.0 } else { level.to_f64() / VOLUME_MAX.to_f64() }, TORCH)
+        }
+        press(mut v, "less", .Fixed { pt: TOUCH }, Press { name: "$name quieter", main: "–", quiet: true }, less)
+        press(mut v, "more", .Fixed { pt: TOUCH }, Press { name: "$name louder", main: "+", quiet: true }, more)
+    }
+}
