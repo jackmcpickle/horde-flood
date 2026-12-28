@@ -109,6 +109,59 @@ test "soldiers strike a frozen crowd twice as hard, and a skill no harder" {
 
 priv fn near_one(x: f32) -> bool { std.f32.abs(x - 1.0) < 0.01 }
 
+/// What a warrior takes in one step from an orc with this many steps left on the ice, or on its back. `first` puts
+/// the warrior ahead of the orc in the order that bodies are gone through.
+priv fn struck_late(first: bool, ice: bool, steps: u64) -> f32 {
+    let b = dummies(1000.0)
+    if first { let _ = put_man(mut b, 0, 7.0, 9.3) }
+    let id = put_foe(mut b, 0, 7.0, 9.0)
+    if !first { let _ = put_man(mut b, 0, 7.0, 9.3) }
+    let i: u64 = if first { 1 } else { 0 }
+    b.bodies.cool[1 - i] = 0.0
+    let left = steps.to_f32() * DT
+    b.bodies.stun[i] = left
+    if ice { b.bodies.cold[i] = left } else { b.bodies.down[i] = left }
+    b.step()
+    lost(b, id, 1000.0)
+}
+
+test "how hard a blow lands as the ice melts doesn't hang on who came to the field first" {
+    let plain = struck_late(true, true, 0)
+    assert plain > 0.0
+    verify.property(seed: 43, trials: 60) { mut t =>
+        let (ice, steps) = (t.bool(), t.pick(5))
+        let due = if steps > 1 { plain * 2.0 } else { plain }
+        struck_late(true, ice, steps) == due && struck_late(false, ice, steps) == due
+    }
+}
+
+/// For how many steps an orc wants to go nowhere, once a warrior's blow has stunned it for 0.31 seconds.
+priv fn steps_held(first: bool) -> u64 {
+    let b = still(RANGE)
+    let row = b.troop_row(0)
+    b.stats[row] = rules.Stats { stun: 0.31, damage: 0.0, knockback: 0.0, interval: 100.0, speed: 0.0, ..b.stats[row] }
+    b.stats[0] = rules.Stats { aggro: 0.0, ..b.stats[0] }
+    if first { let _ = put_man(mut b, 0, 7.0, 9.3) }
+    let _ = put_foe(mut b, 0, 7.0, 9.0)
+    if !first { let _ = put_man(mut b, 0, 7.0, 9.3) }
+    let i: u64 = if first { 1 } else { 0 }
+    b.bodies.cool[1 - i] = 0.0
+    b.step()
+    assert b.bodies.stun[i] > 0.0
+    for n in 0..40u64 {
+        b.step()
+        if b.crowd.wx[i] != 0.0 || b.crowd.wy[i] != 0.0 { return n }
+    }
+    40
+}
+
+test "a stun lasts its full time, whoever came to the field first" {
+    // 9.3 steps, so into the tenth.
+    std.test.assert_eq("warrior first", steps_held(true), 10u64)
+    std.test.assert_eq("orc first", steps_held(false), 10u64)
+}
+
+
 // Against a slow twin.
 
 /// The body that a drawn blow starts at, and its damage.

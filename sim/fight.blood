@@ -45,11 +45,23 @@ fn Battle.show(mut b: Battle, e: Event) {
     if b.events.len() < b.events.cap() - MAX_BODIES { b.events.push(e) }
 }
 
+/// Runs down for everybody at once how long they lie or stay frozen, and notes who is still held in this step. Were it
+/// done one by one between the blows, what a blow does would hang on who came to the field first.
+priv fn Battle.recover(mut b: Battle) {
+    for i in 0..b.bodies.n {
+        b.crowd.held[i] = b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0
+        b.bodies.stun[i] = fmax(b.bodies.stun[i] - DT, 0.0)
+        b.bodies.cold[i] = fmax(b.bodies.cold[i] - DT, 0.0)
+        b.bodies.down[i] = fmax(b.bodies.down[i] - DT, 0.0)
+    }
+}
+
 /// Everybody looks, strikes, and says where they want to go.
 fn Battle.think(mut b: Battle) {
     b.rage = fmax(b.rage - DT, 0.0)
     b.haunt = fmax(b.haunt - DT, 0.0)
     let fighting = b.outcome is .Fighting
+    b.recover()
     for i in 0..b.bodies.n {
         b.crowd.wx[i] = 0.0
         b.crowd.wy[i] = 0.0
@@ -68,13 +80,7 @@ fn Battle.think(mut b: Battle) {
             b.hurt(i, Hit { from: Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, damage: b.bodies.heat[i] * DT })
             if b.bodies.hp[i] <= 0.0 { continue }
         }
-        if b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0 {
-            b.bodies.stun[i] = fmax(b.bodies.stun[i] - DT, 0.0)
-            b.bodies.cold[i] = fmax(b.bodies.cold[i] - DT, 0.0)
-            b.bodies.down[i] = fmax(b.bodies.down[i] - DT, 0.0)
-            continue
-        }
-        if fighting { b.act(i) }
+        if fighting && !b.crowd.held[i] { b.act(i) }
     }
 }
 

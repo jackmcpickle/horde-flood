@@ -13,10 +13,11 @@ const DRAG: f32 = 0.84
 const BRACE: f32 = 2.5
 
 pub struct Crowd {
-    /// By body: the velocity it wants, and whether it stands its ground.
+    /// By body: the velocity it wants, whether it stands its ground, and whether a blow or the ice holds it in this step.
     wx: Vec<f32>
     wy: Vec<f32>
     firm: Vec<bool>
+    held: Vec<bool>
     /// By place in `Grid.order`, for short walks through memory.
     x: Vec<f32>
     y: Vec<f32>
@@ -30,7 +31,7 @@ priv fn zeros() -> Vec<f32> { Vec.filled<f32>(MAX_BODIES + PAD, 0.0) }
 
 pub fn Crowd.new() -> Crowd {
     Crowd {
-        wx: zeros(), wy: zeros(), firm: Vec.filled<bool>(MAX_BODIES, false),
+        wx: zeros(), wy: zeros(), firm: Vec.filled<bool>(MAX_BODIES, false), held: Vec.filled<bool>(MAX_BODIES, false),
         x: zeros(), y: zeros(), r: zeros(), m: zeros(), ax: zeros(), ay: zeros(),
     }
 }
