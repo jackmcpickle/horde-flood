@@ -3,3 +3,6 @@
 ignore-hidden = false
 # .claude/worktrees holds other agents' checkouts.
 extend-exclude = [".git/", ".claude/worktrees/", "mise.lock"]
+
+[default.extend-words]
+ba = "ba" # a cash suffix: aa, ab ... az, ba
