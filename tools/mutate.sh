@@ -64,13 +64,18 @@ total=$(wc -l < "$tmp/mutants" | tr -d ' ')
 [ "$total" -gt 0 ] || { echo "mutate: nothing to mutate in $*" >&2; exit 1; }
 
 # --- A copy of the workspace for each worker, and a Blood cache none of the real ones share.
-# `game` is a stub there: it holds no rules, its UI is slow to build, and package.lock needs its manifest.
+# `game` is a stub there: it holds no rules, its UI is slow to build, and package.lock needs its manifest. `ios`
+# is one too, as it is built on `game`.
 mkdir "$tmp/base" "$tmp/t" "$tmp/out"
 tar -cf - --exclude ./.git --exclude ./.claude --exclude ./.blood --exclude ./build --exclude ./shots . |
   tar -xf - -C "$tmp/base"
 if [ -d "$tmp/base/game" ]; then
   find "$tmp/base/game" -name '*.blood' ! -name package.blood -exec rm {} +
   printf 'namespace game\n\npub fn main() -> u8 { 0 }\n' > "$tmp/base/game/main.blood"
+fi
+if [ -d "$tmp/base/ios" ]; then
+  find "$tmp/base/ios" -name '*.blood' ! -name package.blood -exec rm {} +
+  printf 'namespace ios\n\npub fn stub() -> u8 { 0 }\n' > "$tmp/base/ios/phone.blood"
 fi
 export BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/blood/v1/pkgs}"
 export BLOOD_CACHE_DIR="$tmp/cache" TMPDIR="$tmp/t"
