@@ -1,11 +1,10 @@
 /// The card behind the gear: how loud the music and the effects are, and silence.
 namespace game
 
-/// The gear between the cash and the level.
+/// The gear at the end of the top line: small to see, and still a fingertip to touch.
 pub fn gear(mut v: ui.View<Msg>) {
     v.stack("gear", ui.Box.fixed(TOUCH, TOUCH)) { mut v =>
-        let style = press_style(.Quiet)
-        action(mut v, "Sound settings", style, false, .OpenedSound)
+        action(mut v, "Sound settings", flat_style(), false, .OpenedSound)
         v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.decorative()
             v.icon("cog", "gearshape.fill", ui.Size { w: 20.0, h: 20.0 }, ui.IconSpec {})

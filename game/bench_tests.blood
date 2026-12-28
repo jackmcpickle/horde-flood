@@ -8,7 +8,7 @@ struct Bench {
 }
 
 /// One thing a screen reader finds.
-struct Found { name: str, role: u8, rect: ui.Rect }
+struct Found { name: str, value: str, role: u8, rect: ui.Rect }
 
 fn Bench.over(move app: App, w: f32, h: f32) -> Bench {
     let b = Bench { app: move app, scene: ui.Scene.new<Msg>(w, h) }
@@ -64,9 +64,10 @@ fn Bench.found(b: Bench) -> Vec<Found> {
     let _ = b.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
     let out: Vec<Found> = []
     for n in nodes {
-        let from = n.label_at.to_u64()
+        let (from, at) = (n.label_at.to_u64(), n.value_at.to_u64())
         let name = std.text.from_utf8_slice(bytes.view_of()[from..from + n.label_len.to_u64()]) ?? ""
-        out.push(Found { name: move name, role: n.role, rect: b.scene.rect_of(ui.Id { bits: n.id }) ?? ui.Rect.zero() })
+        let value = std.text.from_utf8_slice(bytes.view_of()[at..at + n.value_len.to_u64()]) ?? ""
+        out.push(Found { name: move name, value: move value, role: n.role, rect: b.scene.rect_of(ui.Id { bits: n.id }) ?? ui.Rect.zero() })
     }
     out
 }
@@ -94,9 +95,9 @@ fn Bench.click_on(mut b: Bench, start: str) needs { std.test.Asserts } {
     std.test.fail_msg("no button begins with $start")
 }
 
-/// Whether some text or button on the screen contains this.
+/// Whether some text or button on the screen contains this, or says it to a screen reader.
 fn Bench.shows(b: Bench, what: str) -> bool {
-    for f in b.found() { if f.name.contains(what) { return true } }
+    for f in b.found() { if f.name.contains(what) || f.value.contains(what) { return true } }
     false
 }
 

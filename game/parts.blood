@@ -45,6 +45,44 @@ pub fn action(mut v: ui.View<Msg>, name: str, style: ui.Style, chosen: bool, msg
     if chosen { v.describe(ui.SELECTED, "") }
 }
 
+/// A round button over the field that shows what `face` draws.
+pub fn disc(mut v: ui.View<Msg>, key: str, name: str, tone: Tone, msg: Msg, face: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box.fixed(TOUCH, TOUCH)) { mut v =>
+        action(mut v, name, disc_style(tone), tone is .Chosen, msg)
+        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            face(mut v)
+        }
+    }
+}
+
+/// The words and pictures of a row, all of which `msg` answers a press on; `open` if it shows more already. `name`
+/// says for a screen reader what `face` shows.
+pub fn opener(mut v: ui.View<Msg>, key: str, name: str, open: bool, msg: Msg, face: |mut ui.View<Msg>| -> ()) {
+    v.stack(key, ui.Box { h: .Fill }) { mut v =>
+        action(mut v, name, flat_style(), false, msg)
+        if open { v.describe(ui.EXPANDED, "") }
+        v.row("face", ui.Box { h: .Fill, gap: GAP, align: .Center }) { mut v =>
+            v.decorative()
+            face(mut v)
+        }
+    }
+}
+
+/// One compact line.
+pub fn row_box() -> ui.Box { ui.Box { h: .Fixed { pt: ROW_H }, gap: GAP, align: .Center, pad: ui.Insets.xy(GAP, ROW_GAP) } }
+
+pub fn round_button(mut v: ui.View<Msg>, key: str, name: str, face: str, size: f32, msg: Msg) {
+    let style = press_style(.Quiet)
+    v.stack(key, ui.Box.fixed(TOUCH, TOUCH)) { mut v =>
+        action(mut v, name, style, false, msg)
+        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.text("text", face, v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_BOLD), color: style.color }))
+        }
+    }
+}
+
 /// Whose picture an icon is.
 @derive(Copy)
 pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill), Hero(rules.Hero), Tower(rules.Tower), Badge(art.Badge) }

@@ -10,7 +10,7 @@ test "every button is named, and at least a fingertip in size, on every tab at e
         for tab in PAGES {
             b.app.tab = tab
             b.look()
-            std.test.assert_eq("buttons on ${tab.name()}", b.buttons().len() > 6, true)
+            std.test.assert_eq("buttons on ${tab.name()}", b.buttons().len() > 5, true)
             for f in b.buttons() {
                 assert !f.name.is_empty()
                 if !(f.rect.w >= TOUCH && f.rect.h >= TOUCH && f.rect.x >= 0.0 && f.rect.right() <= size.0) {
@@ -26,10 +26,12 @@ test "the field keeps its shape and fits, and the panel keeps its room" {
         let w = WINDOW_MIN_W + t.pick(1600).to_f32()
         let h = WINDOW_MIN_H + t.pick(1200).to_f32()
         let field_w = field_width(w, h)
-        let left = h - field_w * 4.0 / 3.0 - BASE_H - SKILLS_H - TABS_H
+        let left = h - field_w * 4.0 / 3.0 - TABS_H
         field_w <= w && field_w > 3.0 * TOUCH && left >= PANEL_MIN - 0.01
     }
-    assert near(field_width(WINDOW_W, WINDOW_H), WINDOW_W)
+    // The whole width of every phone but the smallest, where it is nearly that.
+    for phone in [(393.0f32, 759.0f32), (402.0, 778.0), (440.0, 860.0), (WINDOW_W, WINDOW_H)] { assert near(field_width(phone.0, phone.1), phone.0) }
+    assert field_width(375.0, 667.0) > 340.0
 }
 
 test "a tap strikes the world under the finger" {
@@ -45,7 +47,7 @@ test "a tap strikes the world under the finger" {
 test "beside a field narrower than the window nothing is struck" {
     let b = Bench.new(320.0, 600.0)
     let margin = (320.0 - field_width(320.0, 600.0)) / 2.0
-    assert margin > 40.0
+    assert margin > 10.0
     b.click(margin - 5.0, 150.0)
     assert b.taps().len() == 0
     b.click(margin, 150.0)
@@ -81,17 +83,21 @@ test "losing the pointer ends the press without a strike" {
     assert b.app.gesture is .Idle && b.taps().len() == 0
 }
 
-test "the buttons and the keys zoom, and reset shows the whole field" {
+test "the keys zoom, and one button that is only there while zoomed in shows the whole field" {
     let b = Bench.new(400.0, 860.0)
-    b.click_on("Zoom in")
-    assert near(b.app.field.camera.zoom, 1.5)
+    assert !b.shows("Show the whole field")
     b.press(.Char { ch: '+' })
+    assert near(b.app.field.camera.zoom, 1.5)
+    b.press(.Char { ch: '=' })
     assert near(b.app.field.camera.zoom, 2.25)
-    b.click_on("Zoom out")
     b.press(.Char { ch: '-' })
-    assert near(b.app.field.camera.zoom, 1.0)
+    b.press(.Char { ch: '-' })
+    assert near(b.app.field.camera.zoom, 1.0) && !b.shows("Show the whole field")
     b.press(.Char { ch: '=' })
     b.click_on("Show the whole field")
+    assert b.app.field.camera == art.View {} && !b.shows("Show the whole field")
+    b.press(.Char { ch: '=' })
+    b.press(.Char { ch: '0' })
     assert b.app.field.camera == art.View {}
     // A button over the field is not the field.
     assert b.taps().len() == 0
@@ -153,7 +159,7 @@ test "the first minute's hints go once they are followed" {
     assert b.shows(HINT_TAP)
     b.click(100.0, 200.0)
     assert !b.shows(HINT_TAP) && b.shows(HINT_ZOOM)
-    b.click_on("Zoom in")
+    b.press(.Char { ch: '+' })
     assert !b.shows(HINT_ZOOM) && b.app.lesson is .Done
 }
 
@@ -194,12 +200,12 @@ test "a page covers the battle, which goes on, and every way of closing it leads
     let b = Bench.over(App.new(sample_player(), 1), 375.0, 667.0)
     for how in 0..3u64 {
         b.click_on("Map")
-        assert b.app.tab is .Map && !b.shows("Zoom in") && !b.shows("orcs left") && b.shows(BACK)
+        assert b.app.tab is .Map && !b.shows(FIELD) && !b.shows("orcs left") && b.shows(BACK)
         let before = b.app.field.battle.time
         b.wait()
         assert b.app.field.battle.time > before
         match how { 0 => b.click_on(BACK), 1 => b.press(.Escape), _ => b.click_on("Map") }
-        assert b.app.tab is .Battle && b.shows("Zoom in") && b.shows("orcs left") && !b.shows(BACK)
+        assert b.app.tab is .Battle && b.shows(FIELD) && b.shows("orcs left") && !b.shows(BACK)
     }
 }
 

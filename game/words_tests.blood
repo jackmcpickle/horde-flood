@@ -1,6 +1,9 @@
 namespace game
 
-test "the zoom reads to one decimal" { assert times(1.0) == "1.0x" && times(2.25) == "2.3x" && times(4.0) == "4.0x" }
+test "what is small still tells how much" {
+    assert countdown(0.2) == "1" && countdown(99.0) == "99" && countdown(99.5) == "2m" && countdown(121.0) == "3m"
+    assert pips(1) == "★" && pips(5) == "★★★★★" && pips(12) == "★ 12"
+}
 
 test "one of a thing is not many" { assert gems(1) == "1 gem" && gems(0) == "0 gems" && crowns(1200) == "1.2K crowns" && to_star(24) == "1 level to a star" }
 

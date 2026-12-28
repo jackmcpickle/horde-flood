@@ -21,13 +21,6 @@ pub const PRESTIGE_LEAD: str = "Trade this run for crowns, which make every late
 
 pub fn skills_wait() -> str { "Skills come at level ${ARSENAL_LEVEL}" }
 
-/// `1.0x` to `4.0x`.
-pub fn times(zoom: f32) -> str {
-    let s = std.text.fmt_f32_fixed(zoom, 1)
-    s.push("x")
-    s
-}
-
 pub fn cash(x: f64) -> str { "$$${rules.fmt_cash(x)}" }
 /// Cash a second. Small incomes keep their cents, or a new player would read of none.
 pub fn income(x: f64) -> str { "+$$${rules.fmt_number(x)}/s" }
@@ -59,6 +52,14 @@ pub fn Tab.story(t: Tab) -> str {
 pub fn lot_name(lot: rules.Lot) -> str { match lot { .One => "x1", .Ten => "x10", .Max => "Max" } }
 
 pub fn stars(n: u32) -> str { if n == 1 { "1 star" } else { "$n stars" } }
+
+/// A star for each, or one and their number where there are many.
+pub fn pips(n: u32) -> str {
+    if n > 5 { return "★ $n" }
+    let s = ""
+    for _ in 0..n { s.push("★") }
+    s
+}
 
 /// Levels from one star to the next.
 pub fn to_star(level: u32) -> str {
@@ -175,6 +176,12 @@ priv fn won(c: rules.Clear) -> Option<str> {
     let paid = prize(rules.Prize { gems: c.gems, medals: c.medals, tokens: c.tokens })
     if c.opened is .Some(zone) { return .Some("Zone $zone is open. $paid") }
     if paid.is_empty() { .None } else { .Some(paid) }
+}
+
+/// Seconds, or minutes from a hundred seconds on: what fits on a round button.
+pub fn countdown(seconds: f64) -> str {
+    let s = std.f64.ceil(seconds).to_u64()
+    if s < 100 { "$s" } else { "${(s + 59) / 60}m" }
 }
 
 pub fn ready_in(seconds: f64) -> str { "Ready in ${rules.fmt_time(std.f64.ceil(seconds))}" }

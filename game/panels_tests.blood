@@ -5,13 +5,53 @@ test "buying levels takes the lot that is chosen, and pays for it" {
     let b = Bench.tall(.Battle)
     let had = b.app.player.profile.army()[0].level
     let cash_before = b.app.player.profile.cash()
-    b.click_on("Buy x10")
+    b.click_on("Buy x1 at a time")
     b.click_on("Buy 10 levels of Warrior")
     assert b.app.player.profile.army()[0].level == had + 10 && b.app.player.profile.cash() < cash_before
-    b.click_on("Buy Max")
+    b.click_on("Buy x10 at a time")
     let q = b.app.player.profile.quote(0, .Max)?
     b.click_on("Buy ${counted(q.levels.to_u64(), "level", "levels")} of Warrior")
     assert b.app.player.profile.army()[0].level == had + 10 + q.levels
+    b.click_on("Buy Max at a time")
+    assert b.app.lot is .One
+}
+
+test "a unit shows more of itself when it is pressed, and less when it is pressed again" {
+    let b = Bench.tall(.Battle)
+    assert !b.shows("/s, ")
+    b.click_on("Warrior, Level 61, 2 stars")
+    let p = b.app.player.profile
+    let power = "${rules.fmt_number(p.bodies(0))}/s, ${rules.fmt_number(p.soldier_stats(0).damage.to_f64())} damage"
+    assert b.shows(power) && b.shows("14 levels to a star")
+    let second = b.app.player.profile.army()[1].kind.name()
+    b.click_on("$second, Level")
+    assert b.shows("/s, ") && !b.shows(power) && b.app.more == .Some(.Unit(1))
+    b.click_on("$second, Level")
+    assert !b.shows("/s, ")
+}
+
+priv fn numbered(b: Bench, what: str) -> u64 { [f.role for f in b.found() if f.name == what].len() }
+
+test "the base has a number only once it is hurt" {
+    let b = Bench.tall(.Battle)
+    assert numbered(b, "75 / 75") == 0 && b.shows("base 75 / 75")
+    b.app.field.battle.base_hp = 42.5
+    b.look()
+    assert numbered(b, "43 / 75") == 1 && b.shows("base 43 / 75")
+}
+
+test "the choice of a unit takes the place of the army until it is made or put off" {
+    let b = Bench.tall(.Battle)
+    b.app.player.profile.killed(.Elite, 1.0e9)
+    b.look()
+    b.click_on("New unit for")
+    assert !b.shows("Warrior, Level")
+    b.click_on("Swap both")
+    b.click_on("Decide later")
+    assert b.shows("Warrior, Level")
+    b.click_on("New unit for")
+    b.click_on("Take the")
+    assert b.shows("Warrior, Level") && !b.shows("Take the")
 }
 
 test "a unit bought in the middle of a battle marches in that battle" {
@@ -20,6 +60,7 @@ test "a unit bought in the middle of a battle marches in that battle" {
     b.app.player.profile.killed(.Elite, 1.0e9)
     b.look()
     let units = b.app.player.profile.army().len
+    b.click_on("New unit for")
     b.click_on("Take the")
     assert b.app.player.profile.army().len == units + 1
     let kind = b.app.player.profile.army()[units].kind
@@ -55,6 +96,7 @@ test "a refused button says why, and nothing changes" {
     for c in cases {
         b.app.tab = c.0
         b.app.notice = Notice {}
+        if c.1 == "Take the" { b.app.more = .Some(.Offer) }
         b.look()
         std.test.assert_eq(c.1, b.button(c.1).contains(c.2), true)
         b.click_on(c.1)
@@ -70,6 +112,7 @@ test "a first summons is free, can be equipped, and then cast once until it has 
     assert b.app.tab is .Battle && b.app.notice.text == skills_wait()
     for _ in 0..4u64 { b.app.player.profile.level_cleared() }
     // An empty slot leads to the skills.
+    b.look()
     b.click_on("Skill slot 1")
     assert b.app.tab is .Arsenal
     b.click_on("Summon a skill, free")

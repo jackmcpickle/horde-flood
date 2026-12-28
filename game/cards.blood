@@ -1,8 +1,8 @@
 /// What lies over the rest: the banner and the notices on the field, and the two cards that wait for an answer.
 namespace game
 
-/// The banner in the middle of the field and the line at its foot. Neither moves, and presses go through both.
-pub fn field_notes(a: App, mut v: ui.View<Msg>, w: f32) {
+/// How a battle ended, in the middle of the field. Presses go through it.
+pub fn banner(a: App, mut v: ui.View<Msg>, w: f32) {
     if a.banner is .Some(b) {
         v.col("banner", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
             v.col("plate", ui.Box { w: .Hug, max_w: w - 2.0 * GAP, align: .Center, gap: 2.0, style: v.style(glass_style()) }) { mut v =>
@@ -11,28 +11,26 @@ pub fn field_notes(a: App, mut v: ui.View<Msg>, w: f32) {
             }
         }
     }
+}
+
+/// The answer to what the player just did, or a hint, above the buttons at the foot of the field.
+pub fn field_line(a: App, mut v: ui.View<Msg>) {
     let lesson: view str = match a.lesson { .Tap => HINT_TAP, .Zoom => if a.fingers { HINT_PINCH } else { HINT_ZOOM }, .Done => "" }
     let line: view str = if a.notice.text.is_empty() { lesson } else { a.notice.text }
-    if line.is_empty() { return }
-    v.col("notice", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(GAP) }) { mut v =>
-        let plate = v.style(ui.Style { border: .Some(colour(if a.notice.refused { DANGER } else { TORCH })), border_w: 1.0, ..glass_style() })
-        // The zoom buttons keep their corner.
-        v.col("plate", ui.Box { w: .Fixed { pt: std.f32.max(w - TOUCH - 3.0 * GAP, 1.0) }, align: .Center, style: plate }) { mut v =>
+    if !line.is_empty() { plate(a, mut v, line, GAP) }
+}
+
+priv fn plate(a: App, mut v: ui.View<Msg>, line: str, edge: f32) {
+    let glass = v.style(ui.Style { border: .Some(colour(if a.notice.refused { DANGER } else { TORCH })), border_w: 1.0, ..glass_style() })
+    v.col("notice", ui.Box { pad: ui.Insets.xy(edge, 0.0) }) { mut v =>
+        v.col("plate", ui.Box { align: .Center, style: glass }) { mut v =>
             v.text_box("line", line, .Fill, .Hug, v.style(ui.Style { text_align: .Some(.Center), ..text_style(TEXT, ui.FACE_SEMIBOLD, INK) }))
         }
     }
 }
 
 /// The answer to what the player just did on a page, above the tabs. On the battle it is on the field.
-pub fn page_notice(a: App, mut v: ui.View<Msg>) {
-    if a.notice.text.is_empty() { return }
-    let plate = v.style(ui.Style { border: .Some(colour(if a.notice.refused { DANGER } else { TORCH })), border_w: 1.0, ..glass_style() })
-    v.col("notice", ui.Box { pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
-        v.col("plate", ui.Box { align: .Center, style: plate }) { mut v =>
-            v.text_box("line", a.notice.text, .Fill, .Hug, v.style(ui.Style { text_align: .Some(.Center), ..text_style(TEXT, ui.FACE_SEMIBOLD, INK) }))
-        }
-    }
-}
+pub fn page_notice(a: App, mut v: ui.View<Msg>) { if !a.notice.text.is_empty() { plate(a, mut v, a.notice.text, EDGE) } }
 
 /// The button that a question gives the keyboard to.
 pub fn cancel_id() -> ui.Id { ui.key("window").child("card").child("middle").child("panel").child("buttons").child("no").child("action") }

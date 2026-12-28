@@ -1,9 +1,9 @@
 /// The whole window, drawn from an `App`.
 namespace game
 
-/// How wide the field is in a window of this size: as large as fits above the controls, always 3 to 4.
+/// How wide the field is in a window of this size: as large as fits above three rows and the tabs, always 3 to 4.
 pub fn field_width(w: f32, h: f32) -> f32 {
-    let room = h - BASE_H - PANEL_MIN - SKILLS_H - TABS_H
+    let room = h - PANEL_MIN - TABS_H
     std.f32.max(std.f32.min(w, room * 3.0 / 4.0), 1.0)
 }
 
@@ -15,13 +15,9 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(colour(SLATE)) })
     v.stack("window", ui.Box { style: root, ..ui.Box.fill() }) { mut v =>
         v.col("root", ui.Box { h: .Fill, align: .Center }) { mut v =>
-            if !a.paged() { stage(a, mut v, column, field_w) }
+            if !a.paged() { stage(a, mut v, w, field_w) }
             v.col("controls", ui.Box { w: .Fixed { pt: column }, h: .Fill }) { mut v =>
-                if !a.paged() {
-                    base(a, mut v, column)
-                    skill_row(a, mut v)
-                }
-                panel(a, mut v, column - 2.0 * EDGE)
+                if a.paged() { page(a, mut v, column - 2.0 * EDGE) } else { army(a, mut v, column - 2.0 * GAP) }
                 tab_bar(a, mut v, column)
             }
         }
@@ -49,129 +45,42 @@ priv fn keys(a: App, mut v: ui.View<Msg>) {
     for i in 0..casts.len { v.key(.Char { ch: casts[i] }, plain, .Cast(i)) }
 }
 
-/// The field in the middle, and over it, as wide as the controls, what the player must always see.
-priv fn stage(a: App, mut v: ui.View<Msg>, w: f32, field_w: f32) {
-    let h = field_w * 4.0 / 3.0
-    let wide = std.f32.max(w, field_w)
-    v.stack("stage", ui.Box.fixed(wide, h)) { mut v =>
-        v.row("middle", ui.Box { h: .Fill, justify: .Center }) { mut v =>
-            v.stack("field", ui.Box.fixed(field_w, h)) { mut v =>
-                v.image("picture", ui.Size { w: field_w, h }, a.picture)
-                // Clear, with its name in no ink: the picture shows, and a screen reader still has a name.
-                let bare = v.style(ui.Style {
-                    bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
-                    color: .Some(ui.Color.clear())
-                })
-                v.button_box("strike", if a.player.profile.flags().taps { STRIKE } else { FIELD }, .Fill, .Fill, bare, .Struck)
-                // Presses come through on_drag, not on_input: on iOS only on_drag stops a moving finger
-                // from turning into a scroll.
-                v.on_drag { e =>
-                    let x = e.x - e.rect.x
-                    let y = e.y - e.rect.y
-                    let touch: Touch = match e.kind {
-                        .Start => .Down { x, y }
-                        .Move => .Move { x, y }
-                        .End => .Up { x, y }
-                        .Cancel => .Cancel
-                    }
-                    .Some(.Touched { touch, width: e.rect.w })
-                }
-                v.on_input { move e =>
-                    match e.kind {
-                        .Wheel { dy, .. } => .Send(.Touched { touch: .Wheel { x: e.x, y: e.y, dy }, width: e.rect.w })
-                        .Move => .Send(.Hovered { at: .Some(pixel_at(e.x, e.y, e.rect.w)) })
-                        .Leave => .Send(.Hovered { at: .None })
-                        _ => .Pass
-                    }
-                }
-            }
-        }
-        hud(a, mut v)
-        field_notes(a, mut v, wide)
-        zoom_buttons(a, mut v)
+priv fn trouble(a: App, mut v: ui.View<Msg>) {
+    if a.save_trouble.is_empty() { return }
+    v.text_box("trouble", a.save_trouble, .Fill, .Hug, v.style(text_style(TEXT, ui.FACE_MEDIUM, DANGER_INK)))
+}
+
+/// Under the battle: the units, or the choice of a new one. Each remembers how far it was scrolled.
+priv fn army(a: App, mut v: ui.View<Msg>, w: f32) {
+    let choosing = a.choosing()
+    v.scroll(if choosing { "offer" } else { "army" }, ui.Box { h: .Fill, gap: ROW_GAP, pad: ui.Insets.xy(GAP, GAP_SMALL) }) { mut v =>
+        trouble(a, mut v)
+        if choosing { offer_rows(a, mut v) } else { army_rows(a, mut v, w) }
     }
 }
 
-priv fn hud(a: App, mut v: ui.View<Msg>) {
-    v.row("hud", ui.Box { justify: .SpaceBetween, pad: ui.Insets.all(GAP) }) { mut v =>
-        let glass = v.style(glass_style())
-        let small = v.style(count_style(TEXT_SMALL, INK_DIM))
-        let right = v.style(ui.Style { text_align: .Some(.Right), ..count_style(TEXT_SMALL, INK_DIM) })
-        let title = v.style(ui.Style { text_align: .Some(.Right), ..name_style() })
-        // Fixed widths, so that nothing moves as the numbers do.
-        v.col("cash", ui.Box { w: .Fixed { pt: 118.0 }, style: glass }) { mut v =>
-            v.text("amount", cash(a.player.profile.cash()), v.style(count_style(TEXT_BIG, TORCH)))
-            v.text("rate", income(a.player.profile.gold_rate()), small)
-        }
-        gear(mut v)
-        v.col("level", ui.Box { w: .Fixed { pt: 118.0 }, style: glass }) { mut v =>
-            v.text_box("number", level(a.field.level()), .Fill, .Hug, title)
-            v.text_box("orcs", "${rules.fmt_count(a.field.orcs_left().to_u64())} orcs left", .Fill, .Hug, right)
-        }
-    }
-}
-
-priv fn zoom_buttons(a: App, mut v: ui.View<Msg>) {
-    v.col("zoom", ui.Box { h: .Fill, align: .End, justify: .End, gap: GAP_SMALL, pad: ui.Insets.all(GAP) }) { mut v =>
-        round_button(mut v, "in", "Zoom in", "+", TEXT_BIG, .ZoomedIn)
-        round_button(mut v, "reset", "Show the whole field", times(a.field.camera.zoom), TEXT_SMALL, .ZoomReset)
-        round_button(mut v, "out", "Zoom out", "–", TEXT_BIG, .ZoomedOut)
-    }
-}
-
-priv fn round_button(mut v: ui.View<Msg>, key: str, name: str, face: str, size: f32, msg: Msg) {
-    let style = ui.Style { font: ui.Font.sized(size, ui.FACE_BOLD), ..press_style(.Quiet) }
-    faced_button(mut v, key, name, face, ui.Box.fixed(TOUCH, TOUCH), style, false, msg)
-}
-
-/// A button that shows `face` in its middle and tells a screen reader `name`.
-priv fn faced_button(mut v: ui.View<Msg>, key: str, name: str, face: str, size: ui.Box, style: ui.Style, chosen: bool, msg: Msg) {
-    v.stack(key, size) { mut v =>
-        action(mut v, name, style, chosen, msg)
-        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.decorative()
-            v.text("text", face, v.style(ui.Style { font: style.font, color: style.color }))
-        }
-    }
-}
-
-priv fn base(a: App, mut v: ui.View<Msg>, column: f32) {
-    let full = std.f32.max(a.field.base_full(), 1.0)
-    let hp = std.f32.clamp(a.field.base_hp(), 0.0, full)
-    let share = hp / full
-    v.row("base", ui.Box { h: .Fixed { pt: BASE_H }, align: .Center, gap: GAP, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
-        v.text_box("name", "Base", .Fixed { pt: 34.0 }, .Hug, v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, INK_DIM)))
-        bar(mut v, "track", std.f32.max(column - 2.0 * EDGE - 2.0 * GAP - 34.0 - 76.0, 1.0), BAR_H, share.to_f64(), if share > 0.3 { HEALTH } else { DANGER })
-        let right = v.style(ui.Style { text_align: .Some(.Right), ..count_style(TEXT_SMALL, INK) })
-        let left = rules.fmt_count(std.f32.ceil(hp).to_u64())
-        v.text_box("hp", "$left / ${rules.fmt_count(full.to_u64())}", .Fixed { pt: 76.0 }, .Hug, right)
-    }
-}
-
-/// The chosen tab, `w` points wide inside its edges. What is used all the time stays put above the rows.
-priv fn panel(a: App, mut v: ui.View<Msg>, w: f32) {
+/// The chosen page, `w` points wide inside its edges. Its head stays put above the rows.
+priv fn page(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
     let name = if a.tab is .Arsenal { if a.side is .Towers { "Towers" } else { "Skills" } } else { a.tab.name() }
     v.col("panel", ui.Box { h: .Fill, gap: GAP_SMALL }) { mut v =>
         v.row("top", ui.Box { pad: ui.Insets.xy(EDGE, GAP_SMALL), gap: GAP, align: .Center }) { mut v =>
             v.col("title", ui.Box {}) { mut v =>
                 match a.tab {
-                    .Battle => army_tools(a, mut v)
+                    .Battle => ()
                     .Heroes => heading(mut v, name, "${gems(p.gems())}, ${medals(p.medals())}")
                     .Arsenal => if a.champions() { arsenal_top(a, mut v) } else { heading(mut v, name, gems(p.gems())) }
                     .Quests => heading(mut v, name, gems(p.gems()))
                     .Prestige | .Map => heading(mut v, name, crowns(p.crowns()))
                 }
             }
-            if a.paged() { round_button(mut v, "close", BACK, "×", TEXT_BIG, .Closed) }
+            round_button(mut v, "close", BACK, "×", TEXT_BIG, .Closed)
         }
-        // A key of its own for each panel, so that each remembers how far it was scrolled.
+        // A key of its own for each page, so that each remembers how far it was scrolled.
         v.scroll(name, ui.Box { h: .Fill, gap: GAP, pad: ui.Insets { left: EDGE, right: EDGE, top: 0.0, bottom: GAP } }) { mut v =>
-            if !a.save_trouble.is_empty() {
-                v.text_box("trouble", a.save_trouble, .Fill, .Hug, v.style(text_style(TEXT, ui.FACE_MEDIUM, DANGER_INK)))
-            }
+            trouble(a, mut v)
             match a.tab {
-                .Battle => army_rows(a, mut v, w)
+                .Battle => ()
                 .Heroes => heroes_rows(a, mut v)
                 .Arsenal => if a.side is .Towers { towers_rows(a, mut v) } else { skills_rows(a, mut v) }
                 .Prestige => prestige_rows(a, mut v)
@@ -179,6 +88,6 @@ priv fn panel(a: App, mut v: ui.View<Msg>, w: f32) {
                 .Quests => quests_rows(a, mut v, w)
             }
         }
-        if a.paged() { page_notice(a, mut v) }
+        page_notice(a, mut v)
     }
 }

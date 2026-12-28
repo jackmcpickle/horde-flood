@@ -5,6 +5,15 @@ namespace game
 @derive(Copy, Eq, Show)
 pub enum Side { Skills, Towers }
 
+/// What a press shows more of. Only one thing at a time.
+@derive(Copy, Eq, Show)
+pub enum More {
+    /// The unit in this slot.
+    Unit(u64)
+    /// The new units to choose from.
+    Offer
+}
+
 @derive(Copy, Eq, Show)
 pub enum Msg {
     /// `width` is the field's, in points, when it was touched.
@@ -20,6 +29,8 @@ pub enum Msg {
     Chose(Tab)
     /// Back to the battle.
     Closed
+    /// Shows more of this, or less again.
+    Opened(More)
     /// How many levels the buy buttons buy.
     ChoseLot(rules.Lot)
     /// The slot that the equip buttons fill.
@@ -74,6 +85,7 @@ pub struct App {
     hero_slot: u64 = 0
     tower_slot: u64 = 0
     side: Side = .Skills
+    more: Option<More> = .None
     asked: Option<Deed> = .None
     notice: Notice = Notice {}
     banner: Option<(Banner, f64)> = .None
@@ -160,6 +172,7 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             a.go(.Battle)
             a.director.news(.Tab)
         }
+        .Opened(what) => { a.more = if a.more == .Some(what) { .None } else { .Some(what) }; a.director.news(.Tick) }
         .ChoseLot(lot) => { a.lot = lot; a.director.news(.Tick) }
         .ChoseSlot { kit, slot } => {
             match kit { .Skills => a.slot = slot, .Heroes => a.hero_slot = slot, .Towers => a.tower_slot = slot }
@@ -224,6 +237,7 @@ priv fn App.act(mut a: App, deed: Deed) {
     let stars = stars_of(a.player.profile, slot)
     let fruit = deed.perform(mut a.player.profile) catch { r => { a.refuse(r.text()); return } }
     a.director.news(deed.cue(fruit, stars_of(a.player.profile, slot).saturating_sub(stars)))
+    if deed is .TakeUnit(_) { a.more = .None }
     let news = fruit.text()
     if !news.is_empty() { a.tell(move news) }
     match move fruit {
@@ -253,6 +267,7 @@ priv fn App.reinforce(mut a: App) { a.field.reinforce(a.player.profile.troops(),
 /// Shows the battle (`.Battle`) or a page over it. A battle that nobody sees isn't painted.
 pub fn App.go(mut a: App, tab: Tab) {
     a.tab = tab
+    a.more = .None
     a.field.cover(a.paged())
 }
 

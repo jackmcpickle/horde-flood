@@ -1,0 +1,134 @@
+/// The battle: the field, and over it what the player must always see and reach.
+namespace game
+
+/// The field in the middle. What lies over it keeps to a phone's width, so in a wide window it stays together.
+pub fn stage(a: App, mut v: ui.View<Msg>, w: f32, field_w: f32) {
+    let h = field_w * 4.0 / 3.0
+    let over = std.f32.min(w, std.f32.max(field_w, OVER_W))
+    v.stack("stage", ui.Box.fixed(over, h)) { mut v =>
+        v.row("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => field(a, mut v, field_w, h) }
+        hud(a, mut v)
+        banner(a, mut v, over)
+        v.col("foot", ui.Box { h: .Fill, align: .Center, justify: .End, gap: GAP_SMALL }) { mut v =>
+            field_line(a, mut v)
+            hand(a, mut v)
+            base(a, mut v, field_w)
+        }
+    }
+}
+
+priv fn field(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    v.stack("field", ui.Box.fixed(w, h)) { mut v =>
+        v.image("picture", ui.Size { w, h }, a.picture)
+        // Clear, with its name in no ink: the picture shows, and a screen reader still has a name.
+        let bare = v.style(ui.Style {
+            bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
+            color: .Some(ui.Color.clear())
+        })
+        v.button_box("strike", if a.player.profile.flags().taps { STRIKE } else { FIELD }, .Fill, .Fill, bare, .Struck)
+        // The two bars have no words, so they are said here.
+        v.describe(0, "${orcs_left(a)}, base ${health(a)}")
+        // Presses come through on_drag, not on_input: on iOS only on_drag stops a moving finger
+        // from turning into a scroll.
+        v.on_drag { e =>
+            let x = e.x - e.rect.x
+            let y = e.y - e.rect.y
+            let touch: Touch = match e.kind {
+                .Start => .Down { x, y }
+                .Move => .Move { x, y }
+                .End => .Up { x, y }
+                .Cancel => .Cancel
+            }
+            .Some(.Touched { touch, width: e.rect.w })
+        }
+        v.on_input { move e =>
+            match e.kind {
+                .Wheel { dy, .. } => .Send(.Touched { touch: .Wheel { x: e.x, y: e.y, dy }, width: e.rect.w })
+                .Move => .Send(.Hovered { at: .Some(pixel_at(e.x, e.y, e.rect.w)) })
+                .Leave => .Send(.Hovered { at: .None })
+                _ => .Pass
+            }
+        }
+    }
+}
+
+priv fn orcs_left(a: App) -> str { counted(a.field.orcs_left().to_u64(), "orc left", "orcs left") }
+
+/// `43 / 75`
+priv fn health(a: App) -> str {
+    let full = a.field.base_full()
+    "${rules.fmt_count(std.f32.ceil(std.f32.clamp(a.field.base_hp(), 0.0, full)).to_u64())} / ${rules.fmt_count(full.to_u64())}"
+}
+
+/// Cash at the left; the level, how much of its horde is left, the gear and the Boost at the right.
+priv fn hud(a: App, mut v: ui.View<Msg>) {
+    v.row("hud", ui.Box { justify: .SpaceBetween, pad: ui.Insets.xy(GAP, GAP_SMALL) }) { mut v =>
+        let glass = v.style(ui.Style { pad: ui.Insets.xy(GAP, 2.0), ..glass_style() })
+        v.col("cash", ui.Box { w: .Hug, style: glass }) { mut v =>
+            v.text("amount", cash(a.player.profile.cash()), v.style(count_style(TEXT_BIG, TORCH)))
+            let rate = a.player.profile.gold_rate()
+            if rate > 0.0 { v.text("rate", income(rate), v.style(count_style(TEXT_SMALL, INK_DIM))) }
+        }
+        v.col("right", ui.Box { w: .Hug, align: .End }) { mut v =>
+            v.row("top", ui.Box { w: .Hug, align: .Center }) { mut v =>
+                v.col("level", ui.Box { w: .Hug, align: .End, gap: 3.0, pad: ui.Insets.xy(GAP, 5.0), style: glass }) { mut v =>
+                    v.text("number", level(a.field.level()), v.style(name_style()))
+                    bar(mut v, "orcs", LEVEL_BAR_W, 4.0, a.field.orcs_left().to_f64() / std.f64.max(a.field.orcs_all().to_f64(), 1.0), DANGER)
+                }
+                gear(mut v)
+            }
+            boost(a, mut v)
+        }
+    }
+}
+
+/// It stands out while there is none, and then only tells the time left. More can always be had.
+priv fn boost(a: App, mut v: ui.View<Msg>) {
+    let left = a.player.profile.boost_left()
+    let on = left > 0.0
+    let name = "Boost: twice the soldiers for 5 more minutes. ${rules.fmt_time(left)} left"
+    v.stack("boost", ui.Box.fixed(BOOST_W, TOUCH)) { mut v =>
+        let refused = Deed.StartBoost.refusal(a.player.profile)
+        action(mut v, if refused is .Some(r) { "$name. ${r.text()}" } else { name.clone() }, flat_style(), false, .Did(.StartBoost))
+        v.col("face", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+            v.decorative()
+            let pill = ui.Style { corners: .Capsule, pad: ui.Insets.zero(), ..glass_style() }
+            if !on { pill.bg = .Some(colour(BLUE)) }
+            v.col("pill", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: v.style(pill) }) { mut v =>
+                if on { v.text("left", rules.fmt_time(std.f64.ceil(left)), v.style(count_style(TEXT_SMALL, INK))) }
+                else { v.text("word", "Boost", v.style(name_style())) }
+            }
+        }
+    }
+}
+
+/// What the thumb needs, along the foot of the field: the skills, AUTO, the way out of a zoom, and how much a
+/// press buys, above the buttons that buy.
+priv fn hand(a: App, mut v: ui.View<Msg>) {
+    v.row("hand", ui.Box { h: .Fixed { pt: TOUCH }, gap: GAP_SMALL, pad: ui.Insets.xy(GAP, 0.0) }) { mut v =>
+        if Tab.Arsenal.open(a.player.profile) { skill_buttons(a, mut v) }
+        v.space()
+        if a.field.camera.zoom > 1.0 {
+            disc(mut v, "whole", "Show the whole field", .Quiet, .ZoomReset) { mut v => icon(a, mut v, "sign", .Badge(.Whole), 22.0) }
+        }
+        let lot = lot_name(a.lot)
+        disc(mut v, "lot", "Buy $lot at a time. Change to ${lot_name(next_lot(a.lot))}", .Quiet, .ChoseLot(next_lot(a.lot))) { mut v =>
+            v.text("word", lot, v.style(name_style()))
+        }
+    }
+}
+
+/// The health of the base, as a line along the foot of the field. Only once it is hurt is there a number in it.
+priv fn base(a: App, mut v: ui.View<Msg>, w: f32) {
+    let share = std.f32.clamp(a.field.base_hp() / std.f32.max(a.field.base_full(), 1.0), 0.0, 1.0)
+    let rgb = if share > 0.3 { HEALTH } else { DANGER }
+    v.stack("base", ui.Box.fixed(w, BASE_H)) { mut v =>
+        let hurt = share < 1.0
+        v.col("line", ui.Box { h: .Fill, justify: .End }) { mut v => bar(mut v, "track", w, if hurt { BASE_H } else { 5.0 }, share.to_f64(), rgb) }
+        if hurt {
+            v.col("number", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.text("hp", health(a), v.style(count_style(TEXT_TINY, INK)))
+            }
+        }
+    }
+}

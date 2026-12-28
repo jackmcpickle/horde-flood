@@ -218,22 +218,22 @@ static void play(NSString *folder) {
     NSString *first = [box find:@"Warrior"].accessibilityLabel;
     CGPoint buy = CGPointZero;
     for (UIAccessibilityElement *e in box.surface.accessibilityElements)
-        if (e.accessibilityTraits & UIAccessibilityTraitButton && [e.accessibilityLabel containsString:@"Warrior"])
+        if (e.accessibilityTraits & UIAccessibilityTraitButton && [e.accessibilityLabel hasPrefix:@"Buy 1 level of Warrior"])
             buy = middle(e);
     check(first && buy.x > 0, @"VoiceOver finds the first unit and its button");
-    NSString *level = [box find:@"Level 6"].accessibilityLabel;
+    NSString *level = [box find:@"Warrior, Level"].accessibilityLabel;
     [box tap:buy];
-    check(level && ![[box find:@"Level 6"].accessibilityLabel isEqual:level], @"a tap on the button buys a level");
+    check(level && ![[box find:@"Warrior, Level"].accessibilityLabel isEqual:level], @"a tap on the button buys a level");
     CGPoint tab = [box middle:@"Arsenal"];
     [box tap:tab];
-    check([box find:@"Summon"] != nil && [box find:@"Zoom in"] == nil, @"a tap on a tab opens its page over the battle");
+    check([box find:@"Summon"] != nil && [box find:@"Battlefield"] == nil, @"a tap on a tab opens its page over the battle");
     CGFloat top = [box middle:@"Summon"].y;
     [box drag:@[ pt(180, 560), pt(180, 540), pt(180, 500), pt(180, 460) ] every:0.016];
     [box still];
     UIAccessibilityElement *after = [box find:@"Summon"];
     check(!after || CGRectGetMidY(after.accessibilityFrameInContainerSpace) < top - 60, @"a drag scrolls the panel, and buys nothing");
     [box tap:[box middle:@"Back to the battle"]];
-    check([box find:@"Zoom in"] != nil && [box find:@"Summon"] == nil, @"and its close button leads back");
+    check([box find:@"Battlefield"] != nil && [box find:@"Summon"] == nil, @"and its close button leads back");
 
     // Two fingers. Nothing moves in a battle while the clock stands still, so a picture can be compared with itself.
     [box still];
@@ -245,6 +245,8 @@ static void play(NSString *folder) {
     check([[box pixels] isEqual:whole], @"a pinch on the panel does nothing");
     [box pinch:2.5 at:CGPointMake(188, 170)];
     [box pass:0.04];
+    [box still];
+    check([box find:@"Zoom"] == nil && [box find:@"Show the whole field"] != nil, @"there is a way out of the zoom, and no zoom buttons");
     [box still];
     NSData *close = [box pixels];
     check(![close isEqual:whole], @"a pinch on the field zooms");
@@ -258,7 +260,7 @@ static void play(NSString *folder) {
     [box pinch:0.1 at:CGPointMake(188, 170)];
     [box.surface touchesEnded:[NSSet setWithObject:finger] withEvent:nil];
     [box frames:30];
-    check([box find:@"Zoom in"] != nil, @"a pinch takes over from a finger already down");
+    check([box find:@"Show the whole field"] == nil, @"a pinch takes over from a finger already down");
 
     // Memory.
     [box pinch:4 at:CGPointMake(188, 170)];
