@@ -62,32 +62,32 @@ priv fn army(a: App, mut v: ui.View<Msg>, w: f32) {
 /// The chosen page, `w` points wide inside its edges. Its head stays put above the rows.
 priv fn page(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
-    let name = if a.tab is .Arsenal { if a.side is .Towers { "Towers" } else { "Skills" } } else { a.tab.name() }
+    // A key of its own for each page, so that each remembers how far it was scrolled.
+    let name = if a.about is .Some(kind) { kind.name() } else if a.tab is .Arsenal { "${a.side}" } else { a.tab.name() }
     v.col("panel", ui.Box { h: .Fill, gap: GAP_SMALL }) { mut v =>
         v.row("top", ui.Box { pad: ui.Insets.xy(EDGE, GAP_SMALL), gap: GAP, align: .Center }) { mut v =>
             v.col("title", ui.Box {}) { mut v =>
-                match a.tab {
+                if a.about is .Some(_) { heading(mut v, name, "") } else { match a.tab {
                     .Battle => ()
                     .Heroes => heading(mut v, name, "")
-                    .Arsenal => if a.champions() { arsenal_top(a, mut v) } else { heading(mut v, name, "") }
+                    .Arsenal => arsenal_top(a, mut v)
                     .Quests => heading(mut v, name, gems(p.gems()))
                     .Prestige => heading(mut v, name, crowns(p.crowns()))
                     .Map => heading(mut v, name, "")
-                }
+                } }
             }
-            round_button(mut v, "close", BACK, "×", TEXT_BIG, .Closed)
+            round_button(mut v, "close", if a.about is .Some(_) && a.tab is .Arsenal { BACK_TO_TROOPS } else { BACK }, "×", TEXT_BIG, .Closed)
         }
-        // A key of its own for each page, so that each remembers how far it was scrolled.
         v.scroll(name, ui.Box { h: .Fill, gap: GAP_SMALL, pad: ui.Insets { left: EDGE, right: EDGE, top: 0.0, bottom: GAP } }) { mut v =>
             trouble(a, mut v)
-            match a.tab {
+            if a.about is .Some(kind) { soldier_page(a, mut v, kind, w) } else { match a.tab {
                 .Battle => ()
                 .Heroes => heroes_rows(a, mut v)
-                .Arsenal => if a.side is .Towers { towers_rows(a, mut v) } else { skills_rows(a, mut v) }
+                .Arsenal => match a.side { .Troops => troops_rows(a, mut v), .Skills => skills_rows(a, mut v), .Towers => towers_rows(a, mut v) }
                 .Prestige => prestige_rows(a, mut v)
                 .Map => map_rows(a, mut v)
                 .Quests => quests_rows(a, mut v, w)
-            }
+            } }
         }
         page_notice(a, mut v)
     }

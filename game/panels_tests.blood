@@ -95,6 +95,7 @@ test "a refused button says why, and nothing changes" {
     let before = b.app.player.profile.encode()
     for c in cases {
         b.app.tab = c.0
+        b.app.side = .Skills
         b.app.notice = Notice {}
         if c.1 == "Take the" { b.app.more = .Some(.Offer) }
         b.look()
@@ -114,7 +115,7 @@ test "a first summons is free, can be equipped, and then cast once until it has 
     // An empty slot leads to the skills.
     b.look()
     b.click_on("Skill slot 1")
-    assert b.app.tab is .Arsenal
+    assert b.app.tab is .Arsenal && b.app.side is .Skills
     b.click_on("Summon a skill, free")
     assert b.app.drawn.len() == 1 && b.shows("You got")
     let skill = b.app.drawn[0]

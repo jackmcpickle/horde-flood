@@ -47,14 +47,17 @@ priv fn buy_button(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row, name:
 
 priv fn unit_details(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row, w: f32) {
     let p = a.player.profile
-    v.col("more", ui.Box { gap: GAP_SMALL, pad: ui.Insets { left: GAP, right: GAP, top: 0.0, bottom: GAP } }) { mut v =>
-        let damage = rules.fmt_number(p.soldier_stats(slot).damage.to_f64())
-        note(mut v, "power", "${rules.fmt_number(p.bodies(slot))}/s, $damage damage")
-        v.row("star", ui.Box { gap: GAP, align: .Center }) { mut v =>
-            let share = (row.level % rules.STAR_LEVELS).to_f64() / rules.STAR_LEVELS.to_f64()
-            bar(mut v, "to star", std.f32.min(w * 0.4, 160.0), 5.0, share, TORCH)
-            v.text("left", to_star(row.level), v.style(dim_style()))
+    v.row("more", ui.Box { gap: GAP, align: .Center, pad: ui.Insets { left: GAP, right: GAP, top: 0.0, bottom: ROW_GAP } }) { mut v =>
+        v.col("numbers", ui.Box { gap: GAP_SMALL }) { mut v =>
+            let damage = rules.fmt_number(p.soldier_stats(slot).damage.to_f64())
+            note(mut v, "power", "${rules.fmt_number(p.bodies(slot))}/s, $damage damage")
+            v.row("star", ui.Box { gap: GAP, align: .Center }) { mut v =>
+                let share = (row.level % rules.STAR_LEVELS).to_f64() / rules.STAR_LEVELS.to_f64()
+                bar(mut v, "to star", w * 0.2, 5.0, share, TORCH)
+                v.text("left", to_star(row.level), v.style(dim_style()))
+            }
         }
+        press(mut v, "about", .Fixed { pt: BUY_W }, Press { name: about(row.kind), main: "About", quiet: true }, .LookedUp(row.kind))
     }
 }
 
@@ -100,6 +103,9 @@ priv fn candidate(a: App, mut v: ui.View<Msg>, key: str, kind: rules.Soldier, co
     v.row(key, ui.Box { style: v.style(slab_style()), ..row_box() }) { mut v =>
         icon(a, mut v, "icon", .Unit(kind), ICON)
         lines(mut v, "text", kind.name(), [pitch(kind)])
-        deed_button(a, mut v, "take", .Fixed { pt: BUY_W }, Press { name: "Take the ${kind.name()} for ${price(cost)}: ${pitch(kind)}", main: "Choose" }, .TakeUnit(kind))
+        round_button(mut v, "about", about(kind), "i", TEXT, .LookedUp(kind))
+        deed_button(a, mut v, "take", .Fixed { pt: BUY_W }, take_press(kind, cost, "Choose"), .TakeUnit(kind))
     }
 }
+
+priv fn about(kind: rules.Soldier) -> str { "About the ${kind.name()}" }

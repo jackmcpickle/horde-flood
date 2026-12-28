@@ -205,7 +205,7 @@ test "closing the window saves, and pays for the time since the last frame" {
         let wire = Wire.deaf()
         live(mut sh, mut a, .Some(FOLDER), mut wire)
         wire.close()
-        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len() + rules.HEROES.len() + rules.TOWERS.len() + art.BADGES.len()
+        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len() + rules.HEROES.len() + rules.TOWERS.len() + art.BADGES.len() + rules.SOLDIERS.len()
         assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
     }
 }

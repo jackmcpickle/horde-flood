@@ -4,6 +4,7 @@ namespace game
 pub const STRIKE: str = "Battlefield, strike the middle"
 /// While taps strike nothing.
 pub const BACK: str = "Back to the battle"
+pub const BACK_TO_TROOPS: str = "Back to the troops"
 pub const FIELD: str = "Battlefield"
 pub const HINT_TAP: str = "Tap the orcs to strike them"
 pub const HINT_ZOOM: str = "Zoom in with + or the wheel"
@@ -44,7 +45,7 @@ pub fn Tab.name(t: Tab) -> str {
 /// What a tab is for, for the player who sees it the first time.
 pub fn Tab.story(t: Tab) -> str {
     match t {
-        .Battle => "", .Quests => "Gems every day", .Arsenal => "Summon skills and cast them", .Prestige => "Start again, stronger"
+        .Battle => "", .Quests => "Gems every day", .Arsenal => "Troops, skills and towers", .Prestige => "Start again, stronger"
         .Heroes => "They lead your battles", .Map => "Travel to other zones"
     }
 }

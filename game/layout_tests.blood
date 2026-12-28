@@ -58,7 +58,8 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     let size = SIZES[t.pick(5)]
     let tabs = a.tabs()
     if t.bool() { a.go(tabs[t.pick(tabs.len())]) }
-    a.side = [Side.Skills, .Towers][t.pick(2)]
+    a.side = any_side(mut t)
+    if t.pick(4) == 0 { a.look_up(.Some(any_soldier(mut t))) }
     let mores = all_mores()
     if t.bool() { a.more = .Some(mores[t.pick(mores.len())]) }
     a.lot = [rules.Lot.One, .Ten, .Max][t.pick(3)]
@@ -75,7 +76,7 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     let shell = ui.FakeShell {}
     let text = ui.OutlineText { advance: letters }
     let _ = if crowded { scene.step_with(a, mut shell, text, heap) } else { scene.step_with(a, mut shell, text, draw) }
-    let at = "${a.tab}, ${a.side}, ${a.more}, ${size.0}"
+    let at = "${a.tab}, ${a.about}, ${a.side}, ${a.more}, ${size.0}"
     let wrong = faults(scene, size.0, size.1)
     if wrong.is_empty() { "" } else { "$at: $wrong" }
 }

@@ -8,7 +8,7 @@ priv fn any_hero(mut t: std.Tape) -> rules.Hero { rules.HEROES[t.pick(15)] }
 priv fn any_tower(mut t: std.Tape) -> rules.Tower { rules.TOWERS[t.pick(15)] }
 priv fn any_pull(mut t: std.Tape) -> rules.Pull { if t.bool() { .Ten } else { .One } }
 priv fn any_kit(mut t: std.Tape) -> Kit { [Kit.Skills, .Heroes, .Towers][t.pick(3)] }
-priv fn any_side(mut t: std.Tape) -> Side { [Side.Skills, .Towers][t.pick(2)] }
+priv fn any_side(mut t: std.Tape) -> Side { [Side.Troops, .Skills, .Towers][t.pick(3)] }
 priv fn any_lot(mut t: std.Tape) -> rules.Lot { [rules.Lot.One, .Ten, .Max][t.pick(3)] }
 priv fn any_point(mut t: std.Tape) -> (f32, f32) { (t.int_span(-50, 450).to_f32(), t.int_span(-50, 600).to_f32()) }
 
@@ -48,7 +48,7 @@ priv fn any_touch(mut t: std.Tape) -> Touch {
 }
 
 priv fn any_msg(mut t: std.Tape) -> Msg {
-    match t.pick(21) {
+    match t.pick(23) {
         0 | 1 => .Touched { touch: any_touch(mut t), width: 400.0 }
         2 => .Struck
         3 => .ZoomedIn
@@ -62,6 +62,8 @@ priv fn any_msg(mut t: std.Tape) -> Msg {
         11 => .Asked(any_deed(mut t))
         12 => .Dismissed
         13 => .Hovered { at: if t.bool() { .Some(any_point(mut t)) } else { .None } }
+        15 => .LookedUp(any_soldier(mut t))
+        16 => .Closed
         14 => .ChoseSide(any_side(mut t))
         _ => .Did(any_deed(mut t))
     }

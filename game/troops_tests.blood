@@ -1,0 +1,146 @@
+/// Looking up soldiers: what the page says is what marches, every one can be found, and looking costs nothing.
+namespace game
+
+/// The page as the battle under way would have it. `raw` plants the mistake of taking the numbers from the table.
+priv fn told_truly(mut t: std.Tape, players: [Player], mut b: Bench, raw: bool) -> bool {
+    b.app = App.new(players[t.pick(players.len)].clone(), 1)
+    b.app.allow(rules.SHIPPED)
+    for _ in 0..t.pick(6) { let _ = on(mut b.app, .Did(any_deed(mut t)), ui.Cmds.new<Msg>()) }
+    b.app.asked = .None
+    let _ = Deed.ClaimAway.attempt(mut b.app.player.profile)
+    // Who is on offer is chosen first, on the page itself, after reading it.
+    let p = b.app.player.profile
+    let offered: Option<rules.Soldier> = match p.offer() { .Two { a, b: other, .. } => .Some(if t.bool() { a } else { other }), .One(a) => .Some(a), .Full => .None }
+    let kind = if offered is .Some(k) && t.bool() { k } else { p.army()[t.pick(p.army().len)].kind }
+    let _ = on(mut b.app, .LookedUp(kind), ui.Cmds.new<Msg>())
+    b.look()
+    let said = [f.name.clone() for f in b.found()]
+    if raw { said = [f.value.clone() for f in soldier_facts(rules.Troop { kind, rate: kind.base_rate().to_f32(), stats: kind.stats() })] }
+    let _ = Deed.TakeUnit(kind).attempt(mut b.app.player.profile)
+    let _ = on(mut b.app, .Did(.StartBoost), ui.Cmds.new<Msg>())
+    // The Boost has just doubled how many come; the page was read before.
+    for troop in b.app.field.battle.plan().troops {
+        if troop.kind != kind { continue }
+        let s = troop.stats
+        for number in [s.hp.to_f64(), s.damage.to_f64()] { if !said.contains(rules.fmt_number(number)) { return false } }
+        if !(s.attack is .Suicide) && !said.contains("${rules.fmt_number(1.0 / s.interval.to_f64())}/s") { return false }
+        for f in soldier_facts(rules.Troop { rate: 0.0, ..troop }) { if f.name != "Come out" && !said.contains(f.value) { return false } }
+        return said.contains(effects(s)) || raw
+    }
+    // Not enough cash, so he didn't join.
+    true
+}
+
+test "a soldier's page tells the numbers that march in the battle" {
+    let players = [Player.new(1, SAMPLE_NOW), sample_leader(), tycoon()]
+    let b = Bench.plain(375.0, 3000.0)
+    verify.property(seed: 51, trials: 120) { mut t => told_truly(mut t, players, mut b, false) }
+    let raw = verify.check(.{ seed: 51, trials: 300, shrink_replays: 30 }) { mut t => told_truly(mut t, players, mut b, true) }
+    verify.breaks("numbers from the table", raw, .{}).assert_caught()
+}
+
+test "the page tells how many of him come, with the Boost too" {
+    let b = Bench.tall(.Battle)
+    let kind = b.app.player.profile.army()[1].kind
+    let _ = on(mut b.app, .LookedUp(kind), ui.Cmds.new<Msg>())
+    b.look()
+    assert b.shows("${rules.fmt_number(b.app.field.battle.plan().troops[1].rate.to_f64())}/s")
+}
+
+/// Everything that only looks.
+priv fn any_look(mut t: std.Tape) -> Msg {
+    match t.pick(6) {
+        0 | 1 => .LookedUp(any_soldier(mut t)), 2 => .Closed, 3 => .Chose(PAGES[t.pick(5)]), 4 => .ChoseSide(any_side(mut t))
+        _ => { let mores = all_mores(); .Opened(mores[t.pick(mores.len())]) }
+    }
+}
+
+/// `nosy` plants the mistake of a page that uses up the reroll.
+priv fn only_looks(mut t: std.Tape, players: [Player], nosy: bool) -> bool {
+    let a = App.new(players[t.pick(players.len)].clone(), 1)
+    a.allow(rules.SHIPPED)
+    let before = a.player.profile.encode()
+    for _ in 0..1 + t.pick(12) {
+        let msg = any_look(mut t)
+        let _ = on(mut a, msg, ui.Cmds.new<Msg>())
+        if nosy && msg is .LookedUp(_) { let _ = Deed.Reroll.attempt(mut a.player.profile) }
+    }
+    a.player.profile.encode() == before
+}
+
+test "looking something up never changes the profile" {
+    let players = [Player.new(1, SAMPLE_NOW), sample_leader()]
+    verify.property(seed: 52, trials: 200) { mut t => only_looks(mut t, players, false) }
+    verify.breaks("a page that costs the reroll", verify.check(.{ seed: 52, trials: 200 }) { mut t => only_looks(mut t, players, true) }, .{}).assert_caught()
+}
+
+/// Looks a random soldier up by presses alone, and goes back. `gone` is a button that the screen has lost.
+priv fn found_by_presses(mut t: std.Tape, players: [Player], mut b: Bench, gone: str) -> bool {
+    b.app = App.new(players[t.pick(players.len)].clone(), 1)
+    b.app.allow(rules.SHIPPED)
+    for _ in 0..t.pick(3) { let _ = b.app.player.profile.level_cleared() }
+    let _ = Deed.Reroll.attempt(mut b.app.player.profile)
+    b.look()
+    let p = b.app.player.profile.clone()
+    match t.pick(3) {
+        0 => {
+            if !Tab.Arsenal.open(p) { return true }
+            let kind = any_soldier(mut t)
+            // The troops are the first side there is.
+            b.finds("Arsenal", "", gone) && b.finds("${kind.name()}. ", "", gone) && b.app.about == .Some(kind) && b.shows(story(kind))
+                && b.finds(BACK_TO_TROOPS, "", gone) && b.app.tab is .Arsenal && b.app.about is .None
+        }
+        1 => {
+            let .Two { a, b: other, .. } = p.offer() else { return true }
+            let kind = if t.bool() { a } else { other }
+            if !b.finds("New unit", "", gone) || !b.finds("About the ${kind.name()}", "", gone) || !b.shows(story(kind)) { return false }
+            if !b.shows("Take the ${kind.name()}") { return false }
+            // Back to the choice, not just to the battle.
+            b.finds(BACK, "", gone) && !b.app.paged() && b.shows("Take the ${a.name()}") && b.shows("Take the ${other.name()}")
+        }
+        _ => {
+            let kind = p.army()[t.pick(p.army().len)].kind
+            b.finds("${kind.name()}, Level", "", gone) && b.finds("About the ${kind.name()}", "", gone) && b.shows(story(kind)) && b.finds(BACK, "", gone) && !b.app.paged()
+        }
+    }
+}
+
+test "every soldier can be looked up in the Arsenal, on the offer and in the army, and the way back is short" {
+    let players = [Player.new(1, SAMPLE_NOW), sample_leader()]
+    let b = Bench.plain(375.0, 3000.0)
+    verify.property(seed: 53, trials: 200) { mut t => found_by_presses(mut t, players, mut b, "") }
+    for gone in ["About the", "Sapper. ", "Back to the troops"] {
+        verify.breaks("a screen without $gone", verify.check(.{ seed: 53, trials: 300, shrink_replays: 20 }) { mut t => found_by_presses(mut t, players, mut b, gone) }, .{}).assert_caught()
+    }
+}
+
+test "a soldier can be chosen on the page, and the battle is back" {
+    let b = Bench.tall(.Battle)
+    b.app.player.profile.killed(.Elite, 1.0e9)
+    b.look()
+    let units = b.app.player.profile.army().len
+    b.click_on("New unit")
+    b.click_on("About the")
+    b.click_on("Take the")
+    assert b.app.player.profile.army().len == units + 1 && !b.app.paged() && !b.app.choosing()
+}
+
+/// Whether nobody has more of it than this one.
+priv fn most(kind: rules.Soldier, of: fn(rules.Soldier) -> f64) -> bool {
+    for s in rules.SOLDIERS { if of(s) > of(kind) { return false } }
+    true
+}
+
+test "the words about the soldiers agree with the table" {
+    assert most(.Archer, { s => -s.stats().hp.to_f64() }) && most(.Valkyrie, { s => s.stats().hp.to_f64() })
+    assert most(.Grenadier, { s => s.stats().depth.to_f64() }) && most(.Minigunner, { s => -s.stats().speed.to_f64() })
+    assert most(.Shocker, { s => -s.base_rate() }) && most(.Sapper, { s => s.stats().damage.to_f64() })
+    assert most(.Flamer, { s => if s.stats().attack is .Shot | .Lob | .Cone { -s.stats().aggro.to_f64() } else { -99.0 } })
+    assert rules.Soldier.Warrior.path()[0].gain is .Area && rules.Soldier.Warrior.stats().splash == 0.0
+    for s in rules.SOLDIERS {
+        let told = effects(s.stats())
+        assert (s.stats().stun > 0.0) == told.contains("Stuns") && s.stats().burns == told.contains("fire")
+        for words in [job(s), story(s), good_against(s), weak_at(s)] { assert words.len() > 10 && !words.contains("  ") }
+        for share in [f.share ?? 1.0 for f in about_soldier(Player.new(1, 0).profile, s)] { assert share >= 0.0 && share <= 1.0 }
+    }
+}

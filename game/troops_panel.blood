@@ -1,0 +1,70 @@
+/// The soldiers to look up: a list of all ten, and a page for each.
+namespace game
+
+pub fn troops_rows(a: App, mut v: ui.View<Msg>) {
+    for kind in rules.SOLDIERS {
+        v.row_ix(kind.ix(), line_box(mut v)) { mut v =>
+            let mine = a.enlisted(kind)
+            opener(mut v, "what", "${kind.name()}. ${job(kind)}${if mine.is_empty() { "" } else { ". $mine" }}", false, .LookedUp(kind)) { mut v =>
+                icon(a, mut v, "icon", .Unit(kind), ICON)
+                v.col("text", ui.Box { gap: 1.0 }) { mut v =>
+                    v.row("top", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("name", kind.name(), v.style(name_style()))
+                        if !mine.is_empty() { v.text("mine", mine, v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, TORCH))) }
+                    }
+                    v.text_box("job", job(kind), .Fill, .Hug, v.style(dim_style()))
+                }
+            }
+        }
+    }
+}
+
+/// `In your army, level 12`, or nothing.
+priv fn App.enlisted(a: App, kind: rules.Soldier) -> str {
+    for row in a.player.profile.army() { if row.kind == kind { return "In your army, level ${row.level}" } }
+    ""
+}
+
+/// All about one soldier: in words, in numbers, and his crown path. Where he is on offer he can be chosen here.
+pub fn soldier_page(a: App, mut v: ui.View<Msg>, kind: rules.Soldier, w: f32) {
+    let p = a.player.profile
+    let mine = a.enlisted(kind)
+    v.row("who", ui.Box { gap: EDGE, align: .Center }) { mut v =>
+        figure(a, mut v, .Figure(kind))
+        v.col("words", ui.Box { gap: GAP_SMALL }) { mut v =>
+            note(mut v, "story", story(kind))
+            if !mine.is_empty() { v.text_box("mine", mine, .Fill, .Hug, v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, TORCH))) }
+        }
+    }
+    if p.offer_price() is .Some(cost) && Deed.TakeUnit(kind).refusal(p) != .Some(.NotOffered) {
+        deed_button(a, mut v, "take", .Fill, take_press(kind, cost, "Choose for ${price(cost)}"), .TakeUnit(kind))
+    }
+    said(mut v, "good", "Good against", good_against(kind))
+    said(mut v, "weak", "Weak at", weak_at(kind))
+    v.col("facts", ui.Box { pad: ui.Insets.all(GAP), ..card_box(mut v) }) { mut v =>
+        let facts = about_soldier(p, kind)
+        for i in 0..facts.len() { fact_row(mut v, i, facts[i], w - 2.0 * GAP) }
+        note(mut v, "effects", effects(p.scouted(kind).stats))
+    }
+    note(mut v, "bars", "The bars compare the ten soldiers at one level.")
+    subheading(mut v, "path title", "Crown path")
+    path_row(a, mut v, kind)
+}
+
+/// A large picture in a frame, for a glow may reach past its edge.
+pub fn figure(a: App, mut v: ui.View<Msg>, who: Portrait) {
+    let frame = v.style(ui.Style { clip_children: true, pad: ui.Insets.all(GAP_SMALL), ..slab_style() })
+    v.stack("frame", ui.Box { style: frame, ..ui.Box.fixed(FIGURE, FIGURE) }) { mut v => icon(a, mut v, "figure", who, FIGURE - 2.0 * GAP_SMALL) }
+}
+
+pub fn take_press(kind: rules.Soldier, cost: f64, main: str) -> Press {
+    Press { name: "Take the ${kind.name()} for ${price(cost)}: ${pitch(kind)}", main: main.clone() }
+}
+
+/// A few words under a name of their own.
+pub fn said(mut v: ui.View<Msg>, key: str, name: str, words: str) {
+    v.col(key, ui.Box { gap: 1.0 }) { mut v =>
+        v.text("name", name, v.style(name_style()))
+        note(mut v, "words", words)
+    }
+}

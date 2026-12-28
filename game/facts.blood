@@ -1,0 +1,86 @@
+/// The numbers of a body in words, and how they compare with the others of its kind. All of them from `rules`.
+namespace game
+
+/// One line of a page about a body.
+pub struct Fact {
+    name: str
+    value: str
+    /// How long its bar is, from 0 to 1. None has no bar.
+    share: Option<f64> = .None
+}
+
+/// A shove of less than this is not worth telling of.
+priv const SHOVES: f32 = 1.0
+
+/// How far off a body can hurt another: past its own edge if it has to come close.
+priv fn range(s: rules.Stats) -> f64 { (if s.attack is .Shot | .Lob | .Cone { s.aggro } else { s.reach }).to_f64() }
+
+priv fn attacks(s: rules.Stats) -> f64 { if s.attack is .Suicide { 0.0 } else { 1.0 / std.f64.max(s.interval.to_f64(), 0.01) } }
+
+/// How many orcs one blow can hit.
+priv fn hits(s: rules.Stats) -> str {
+    let wide = rules.fmt_number(s.splash.to_f64())
+    match s.attack {
+        .Melee => if s.splash <= 0.0 { "1" } else { "All within $wide" }
+        .Shot => "Up to ${std.num.max(s.pierce, 1) * std.num.max(s.shots, 1)}"
+        .Lob => if s.shots > 1 { "${s.shots} times all within $wide" } else { "All within $wide" }
+        .Spin => "All within ${rules.fmt_number((s.reach + s.splash).to_f64())}"
+        .Cone => "All in the flames"
+        .Suicide => "All within $wide"
+    }
+}
+
+/// What a blow does besides harm.
+pub fn effects(s: rules.Stats) -> str {
+    let all: Vec<str> = []
+    if s.shots > 1 { all.push("${s.shots} shots at once") }
+    if s.attack is .Shot && s.pierce > 1 { all.push("Goes through ${s.pierce} at a time") }
+    if s.attack is .Lob | .Suicide { all.push("Blasts") }
+    if s.stun > 0.0 { all.push("Stuns for ${rules.fmt_number(s.stun.to_f64())}s") }
+    if s.burns { all.push("Sets on fire") }
+    if s.knockback >= SHOVES { all.push("Throws back") }
+    if all.is_empty() { "Nothing but the blow" } else { std.text.join(all, ". ") }
+}
+
+/// The numbers of a soldier who marches like this, without the bars.
+pub fn soldier_facts(t: rules.Troop) -> Vec<Fact> {
+    let s = t.stats
+    [
+        Fact { name: "Health", value: rules.fmt_number(s.hp.to_f64()) }
+        Fact { name: "Damage", value: rules.fmt_number(s.damage.to_f64()) }
+        Fact { name: "Attacks", value: if s.attack is .Suicide { "Once" } else { "${rules.fmt_number(attacks(s))}/s" } }
+        Fact { name: "Range", value: if s.attack is .Shot | .Lob | .Cone { rules.fmt_number(range(s)) } else { "Close up" } }
+        Fact { name: "Come out", value: "${rules.fmt_number(t.rate.to_f64())}/s" }
+        Fact { name: "Hits", value: hits(s) }
+    ]
+}
+
+/// The first five of `soldier_facts` as numbers, for the bars.
+priv fn measures(p: rules.Profile, kind: rules.Soldier) -> [f64; 5] {
+    let s = kind.stats()
+    p.path(kind).improve(kind, mut s)
+    [s.hp.to_f64(), s.damage.to_f64(), attacks(s), range(s), kind.base_rate()]
+}
+
+/// A soldier as the player has or would get him now. The bars compare the ten as if all had the same level and
+/// slot, or they would only tell which one was bought first.
+pub fn about_soldier(p: rules.Profile, kind: rules.Soldier) -> Vec<Fact> {
+    let out = soldier_facts(p.scouted(kind))
+    let best: [f64; 5] = [0.0; 5]
+    for s in rules.SOLDIERS {
+        let m = measures(p, s)
+        for i in 0..best.len { best[i] = std.f64.max(best[i], m[i]) }
+    }
+    let mine = measures(p, kind)
+    for i in 0..best.len { out[i].share = .Some(mine[i] / best[i]) }
+    out
+}
+
+/// One fact: its name, its bar and its number.
+pub fn fact_row(mut v: ui.View<Msg>, ix: u64, f: Fact, w: f32) {
+    v.row_ix(ix, ui.Box { h: .Fixed { pt: 22.0 }, gap: GAP, align: .Center }) { mut v =>
+        v.text_box("name", f.name, .Fixed { pt: 64.0 }, .Hug, v.style(dim_style()))
+        if f.share is .Some(share) { bar(mut v, "share", w * 0.4, 6.0, share, TORCH) }
+        v.text_box("value", f.value, .Fill, .Hug, v.style(ui.Style { text_align: .Some(.Right), ..count_style(TEXT, INK) }))
+    }
+}

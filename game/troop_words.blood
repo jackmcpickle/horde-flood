@@ -1,0 +1,58 @@
+/// What each soldier is like, in words. Numbers never stand here: the page takes them from `rules`.
+namespace game
+
+/// What they do, on a line of the list.
+pub fn job(s: rules.Soldier) -> str {
+    match s {
+        .Warrior => "Holds the line with a sword", .Archer => "Shoots orcs from far off", .Wizard => "Lobs blasts into the pack"
+        .Grenadier => "Bombs the orcs behind the front", .Flamer => "Burns the orcs in front", .Ninja => "Throws stars through a row"
+        .Valkyrie => "Spins, and hits all around", .Minigunner => "Fires without a pause", .Shocker => "Stuns a pack for the others"
+        .Sapper => "Runs in and blows up"
+    }
+}
+
+/// The whole of it.
+pub fn story(s: rules.Soldier) -> str {
+    match s {
+        .Warrior => "Walks up to the orcs and strikes one after another. What a blow has left after a kill goes on to the next orc."
+        .Archer => "Stops at a distance and shoots. An arrow goes on through the orc it hits."
+        .Wizard => "Lobs a blast over the front line onto the thickest pack a little behind it."
+        .Grenadier => "Throws bombs over the front line, further back into the horde than any other soldier."
+        .Flamer => "Walks up close and sprays fire. All orcs in the flames are hurt, and burn on for a while."
+        .Ninja => "Throws stars that go on through a whole row of orcs."
+        .Valkyrie => "Jumps into the horde and spins. Every turn hits all orcs around her."
+        .Minigunner => "Plants himself and fires many small shots a second. Each goes on through the orc it hits."
+        .Shocker => "Lobs a spark onto the thickest pack. The orcs that it hits stand still for a moment."
+        .Sapper => "Runs at the horde with a keg and blows himself up in it."
+    }
+}
+
+pub fn good_against(s: rules.Soldier) -> str {
+    match s {
+        .Warrior => "A steady stream of plain orcs. He comes out fast, so there is always another."
+        .Archer => "Orcs that are still far away, before they reach anybody."
+        .Wizard => "Orcs that stand close together."
+        .Grenadier => "Orcs that wait or throw from behind the front line."
+        .Flamer => "Full front rows, where the flames touch many at once."
+        .Ninja => "Long files of orcs, as in a narrow tunnel."
+        .Valkyrie => "Crowds around her. She has the most health of all."
+        .Minigunner => "Orcs with a lot of health, worn down shot by shot."
+        .Shocker => "A rush that the rest of the army needs time for."
+        .Sapper => "Thick packs. No other soldier hits as hard at once."
+    }
+}
+
+pub fn weak_at(s: rules.Soldier) -> str {
+    match s {
+        .Warrior => "Crowds, until his crown path widens his blow."
+        .Archer => "Orcs that reach her. No soldier has less health."
+        .Wizard => "Single orcs, and any that get close: slow blasts, little health."
+        .Grenadier => "Single orcs, and any that get close. Bombs are slow."
+        .Flamer => "Orcs with a longer reach. Of those who shoot, none has to go so close."
+        .Ninja => "Orcs with a lot of health. One star does little."
+        .Valkyrie => "Orcs that throw or shoot past her. Few like her come out of the base."
+        .Minigunner => "Getting there: no soldier walks slower."
+        .Shocker => "Fighting alone. The sparks hurt little, and no soldier comes out more slowly."
+        .Sapper => "Single orcs. Each one is gone after one blast."
+    }
+}

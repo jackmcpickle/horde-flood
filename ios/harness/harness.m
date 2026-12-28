@@ -226,6 +226,8 @@ static void play(NSString *folder) {
     check(level && ![[box find:@"Warrior, Level"].accessibilityLabel isEqual:level], @"a tap on the button buys a level");
     CGPoint tab = [box middle:@"Arsenal"];
     [box tap:tab];
+    check([box find:@"Warrior. "] != nil, @"the Arsenal begins with the troops");
+    [box tap:[box middle:@"Show skills"]];
     check([box find:@"Summon"] != nil && [box find:@"Battlefield"] == nil, @"a tap on a tab opens its page over the battle");
     [box tap:[box middle:@"Prestige"]];
     CGFloat top = [box middle:@"Prestige for"].y;

@@ -1,9 +1,9 @@
 /// The state behind the window, and what each message and each moment does to it.
 namespace game
 
-/// The two sides of the Arsenal. Towers only show with `Flags.champions`.
+/// The sides of the Arsenal. Towers only show with `Flags.champions`.
 @derive(Copy, Eq, Show)
-pub enum Side { Skills, Towers }
+pub enum Side { Troops, Skills, Towers }
 
 /// What a press shows more of. Only one thing at a time.
 @derive(Copy, Eq, Show)
@@ -40,6 +40,8 @@ pub enum Msg {
     Chose(Tab)
     /// Back to the battle.
     Closed
+    /// Opens the page of a soldier over whatever shows now.
+    LookedUp(rules.Soldier)
     /// Shows more of this, or less again.
     Opened(More)
     /// How many levels the buy buttons buy.
@@ -95,7 +97,9 @@ pub struct App {
     slot: u64 = 0
     hero_slot: u64 = 0
     tower_slot: u64 = 0
-    side: Side = .Skills
+    side: Side = .Troops
+    /// The soldier that is looked up, over the battle or over the Arsenal.
+    about: Option<rules.Soldier> = .None
     more: Option<More> = .None
     asked: Option<Deed> = .None
     notice: Notice = Notice {}
@@ -154,7 +158,7 @@ pub fn App.allow(mut a: App, flags: rules.Flags) {
     a.player.profile.set_flags(flags)
     if !flags.champions {
         if a.tab is .Heroes { a.go(.Battle) }
-        a.side = .Skills
+        if a.side is .Towers { a.side = .Skills }
     }
     // Heroes and towers join only when a battle is planned, so one that hasn't begun is planned again.
     if a.field.battle.time == 0.0 { a.field.fight(a.player.profile.plan(a.seed)) } else { a.reinforce() }
@@ -180,9 +184,11 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             a.director.news(.Tab)
         }
         .Closed => {
-            a.go(.Battle)
+            // A soldier's page leads back to where it was opened.
+            if a.about is .Some(_) { a.look_up(.None) } else { a.go(.Battle) }
             a.director.news(.Tab)
         }
+        .LookedUp(kind) => { a.look_up(.Some(kind)); a.director.news(.Tab) }
         .Opened(what) => { a.more = if a.more == .Some(what) { .None } else { .Some(what) }; a.director.news(.Tick) }
         .ChoseLot(lot) => { a.lot = lot; a.director.news(.Tick) }
         .ChoseSlot { kit, slot } => {
@@ -248,7 +254,10 @@ priv fn App.act(mut a: App, deed: Deed) {
     let stars = stars_of(a.player.profile, slot)
     let fruit = deed.perform(mut a.player.profile) catch { r => { a.refuse(r.text()); return } }
     a.director.news(deed.cue(fruit, stars_of(a.player.profile, slot).saturating_sub(stars)))
-    if deed is .TakeUnit(_) { a.more = .None }
+    if deed is .TakeUnit(_) {
+        a.more = .None
+        a.look_up(.None)
+    }
     let news = fruit.text()
     if !news.is_empty() { a.tell(move news) }
     match move fruit {
@@ -279,11 +288,17 @@ priv fn App.reinforce(mut a: App) { a.field.reinforce(a.player.profile.troops(),
 pub fn App.go(mut a: App, tab: Tab) {
     a.tab = tab
     a.more = .None
+    a.look_up(.None)
+}
+
+/// Shows the page of a soldier, or goes back from it.
+fn App.look_up(mut a: App, kind: Option<rules.Soldier>) {
+    a.about = kind
     a.field.cover(a.paged())
 }
 
 /// Whether a page covers the battle.
-pub fn App.paged(a: App) -> bool { !(a.tab is .Battle) }
+pub fn App.paged(a: App) -> bool { !(a.tab is .Battle) || a.about is .Some(_) }
 /// Whether a card waits for an answer.
 pub fn App.carded(a: App) -> bool { a.tuning || a.asked is .Some(_) || a.player.profile.offline_cash() > 0.0 }
 

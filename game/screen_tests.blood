@@ -225,8 +225,9 @@ priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
     let a = App.new(Player.new(1, 0), 1)
     a.allow(rules.SHIPPED)
     for _ in 0..t.pick(20) {
-        match t.pick(5) {
+        match t.pick(6) {
             0 => a.go(PAGES[t.pick(5)])
+            5 => a.look_up(if t.bool() { .Some(.Archer) } else { .None })
             1 => a.field.step()
             2 => a.field.zoom_at(300.0, 400.0, 1.2)
             3 => a.field.forget()
@@ -234,7 +235,7 @@ priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
             _ => { if a.field.shows_change() { a.field.stale = false } }
         }
         let painted = if always { a.field.stale } else { a.field.shows_change() }
-        if painted != (a.field.stale && a.tab is .Battle) { return false }
+        if painted != (a.field.stale && !a.paged()) { return false }
     }
     true
 }

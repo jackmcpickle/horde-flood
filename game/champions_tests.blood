@@ -51,6 +51,7 @@ test "heroes have no tab before level 10, and towers say when they come" {
     b.press(.Char { ch: '4' })
     assert b.app.tab is .Battle
     b.click_on("Arsenal")
+    assert b.shows(job(.Warrior))
     b.click_on("Show towers")
     assert b.shows(TOWERS_WAIT) && !b.shows("Summon a tower")
     b.click_on("Show skills")

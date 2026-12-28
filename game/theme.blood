@@ -38,6 +38,8 @@ pub const COST_W: f32 = 88.0
 pub const LEVEL_W: f32 = 78.0
 pub const EQUIP_W: f32 = 52.0
 pub const SIDE_W: f32 = 72.0
+/// The large picture on a page about one body.
+pub const FIGURE: f32 = 104.0
 pub const ICON: f32 = 38.0
 
 pub const TEXT_HUGE: f32 = 24.0

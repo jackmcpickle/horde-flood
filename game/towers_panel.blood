@@ -1,10 +1,12 @@
-/// The Arsenal: skills on one side, towers on the other.
+/// The Arsenal's switch between its sides, and the towers.
 namespace game
 
 /// Which side shows. It stays put above the rows.
 pub fn arsenal_top(a: App, mut v: ui.View<Msg>) {
     v.row("sides", ui.Box { gap: GAP_SMALL }) { mut v =>
+        press(mut v, "troops", .Fixed { pt: SIDE_W }, Press { name: "Show troops", main: "Troops", chosen: a.side is .Troops, quiet: true }, .ChoseSide(.Troops))
         press(mut v, "skills", .Fixed { pt: SIDE_W }, Press { name: "Show skills", main: "Skills", chosen: a.side is .Skills, quiet: true }, .ChoseSide(.Skills))
+        if !a.champions() { return }
         press(mut v, "towers", .Fixed { pt: SIDE_W }, Press { name: "Show towers", main: "Towers", chosen: a.side is .Towers, quiet: true }, .ChoseSide(.Towers))
     }
 }
