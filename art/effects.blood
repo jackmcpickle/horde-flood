@@ -120,7 +120,7 @@ pub fn Effects.flashing(e: Effects) -> bool {
     false
 }
 
-/// How white a body at (`x`, `y`) flashes, in 256ths: it was just hit by a blast or a tap.
+/// How white a body at (`x`, `y`) flashes, out of 256: it was just hit by a blast or a tap.
 pub fn Effects.flash_at(e: Effects, x: f32, y: f32) -> u32 {
     let best: f32 = 0.0
     for f in e.blasts { if f.age < 0.12 { best = best.max(struck(f, x, y, f.size)) } }

@@ -14,7 +14,7 @@ fn ragged(f: Field, x: i32, y: i32, close: bool) -> i32 {
     d + rough * std.num.min(std.num.min(d, 256 - d), 64) / 64
 }
 
-/// The ground at a grain, as an opaque RGBA word. `zoom` is in 256ths.
+/// The ground at a grain, as an opaque RGBA word. `zoom` is 256 at 1x.
 @overflow(wrap)
 pub fn ground(f: Field, x: i32, y: i32, zoom: i32) -> u32 {
     let close = zoom > 400

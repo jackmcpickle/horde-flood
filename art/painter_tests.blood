@@ -137,7 +137,7 @@ test "however the camera got there, the settled picture is the same" {
     for _ in 0..4 { a.draw(rows, marks, [], 0.0) }
     a.look(end)
     b.look(end)
-    for _ in 0..32 {
+    for _ in 0..40 {
         a.draw(rows, marks, [], 0.0)
         b.draw(rows, marks, [], 0.0)
     }
@@ -154,7 +154,7 @@ test "ground first seen later has healed as much as ground watched all along" {
         hits.push(.Blast { x: 5.0 + chance(i) * 4.0, y: 6.0 + chance(i + 60) * 5.0, radius: 0.5 })
     }
     a.look(close)
-    for _ in 0..36 { a.draw(rows, [], [], 0.0) }
+    for _ in 0..40 { a.draw(rows, [], [], 0.0) }
     for i in 0..30u64 {
         let now = hits.view_of()[(if i % 5 == 0 && i < 20 { i / 5 * 6 } else { 0 })..(if i % 5 == 0 && i < 20 { i / 5 * 6 + 6 } else { 0 })]
         a.draw(rows, [], now, 0.13)
@@ -172,7 +172,7 @@ test "every skill can be seen, near and far, and so can what it does to a body" 
     p.draw(rows, [], [], 0.0)
     for zoom in [1.0f32, 2.0] {
         p.look(View { zoom, ..View {} })
-        for _ in 0..34 { p.draw(rows, [], [], 0.0) }
+        for _ in 0..40 { p.draw(rows, [], [], 0.0) }
         let calm = p.pixels.clone()
         for skill in SKILLS {
             // Lightning is an event.

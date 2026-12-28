@@ -17,6 +17,7 @@ pub struct Near {
     pub close: Atlas
     /// 0 when the 1x sprites serve.
     pub size: u64 = 0
+    zoom: f32 = 1.0
     pen: Pen
     baker: Baker
     /// Bytes of sprites drawn in this paint.
@@ -46,7 +47,9 @@ fn size_for(zoom: f32) -> u64 {
 
 /// Gets ready for one paint at `zoom`.
 pub fn Near.begin(mut n: Near, zoom: f32) {
-    n.spent = 0
+    // While the zoom moves, the figures that stand in cost more, so fewer are drawn sharp.
+    n.spent = if zoom == n.zoom { 0 } else { BAKE_A_PAINT * 2 / 3 }
+    n.zoom = zoom
     n.stand_ins = 0
     let size = size_for(zoom)
     if size != n.size {

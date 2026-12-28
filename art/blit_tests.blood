@@ -88,7 +88,7 @@ test "four pixels at a time draws what one at a time does, wherever the sprite f
         { c: Case => drawn(c) }, { c: Case => plain(c, .None) })
 }
 
-/// How big the grown sprite is, in 16ths.
+/// The sprite at `grow` sixteenths of its size.
 fn grown(c: Case) -> Vec<u8> {
     let (s, cel) = cel_of(c)
     let v = board()
