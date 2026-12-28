@@ -1,0 +1,18 @@
+/// `blood bench sound`: 10 ms of sound with every voice busy, and listening to a full field.
+namespace sound
+
+pub fn bench_ten_ms(mut b: std.perf.Bencher) -> u64 {
+    let d = plain_desk(3.0)
+    d.score.heat = 1.0
+    d.hear(.Air(Air { heat: 1.0, music: 1.0, effects: 1.0, loops: [1.0, 1.0, 1.0] }))
+    let _ = hear_for(mut d, 6.0)
+    let out = block()
+    let cues = all_cues()
+    let k: u64 = 0
+    while b.step() {
+        // Enough to keep all the effects going.
+        for _ in 0..4u64 { d.hear(play(cues[k % CUES])); k += 1 }
+        for _ in 0..8u64 { d.render(mut out) }
+    }
+    std.num.min(d.stats.effects, EFFECT_VOICES)
+}

@@ -1,0 +1,85 @@
+/// Where it all sounds: the canyon, which answers, and the limiter that nothing gets past.
+namespace sound
+
+/// Frames made at a time.
+pub const BLOCK: u64 = 64
+const BLOCK_F: f32 = 64.0
+/// The highest sample that ever leaves the desk. What a converter draws between two samples can be higher, and
+/// has to stay under -1 dB too.
+pub const CEILING: f32 = 0.82
+
+/// One wall far away that throws a sound back once, and eight delays that feed each other for the rest.
+struct Canyon { wall: Vec<f32>, step: u64, lines: Vec<Vec<f32>>, head: [u64; 8], low: [f32; 8], back: [f32; 8], cut: Svf, far: f32 }
+
+/// `secs` is how long the canyon takes to fall quiet.
+fn Canyon.new(secs: f32) -> Canyon {
+    let sizes: [u64; 8] = [1499, 1777, 2083, 2399, 2741, 3089, 3457, 3851]
+    let lines: Vec<Vec<f32>> = []
+    let back: [f32; 8] = [0.0; 8]
+    for k in 0..8u64 {
+        lines.push(Vec.filled<f32>(sizes[k], 0.0))
+        back[k] = db(-60.0 * sizes[k].to_f32() / (secs * RATE))
+    }
+    Canyon { wall: Vec.filled<f32>(13440, 0.0), step: 0, lines: move lines, head: [0; 8], low: [0.0; 8], back, cut: Svf.new(170.0, 0.7), far: 0.0 }
+}
+
+fn Canyon.still(mut v: Canyon) {
+    for x in mut v.wall { x = 0.0 }
+    for line in mut v.lines { for x in mut line { x = 0.0 } }
+    v.low = [0.0; 8]
+    v.cut = Svf.new(170.0, 0.7)
+    v.far = 0.0
+}
+
+fn Canyon.answer(mut v: Canyon, x: f32) -> (f32, f32) {
+    // The floor keeps the numbers from getting too small to be quick.
+    let near = v.cut.high(x) + 0.000000000001
+    v.far += (v.wall[v.step] - v.far) * 0.25
+    v.wall[v.step] = near
+    v.step = if v.step + 1 == v.wall.len() { 0 } else { v.step + 1 }
+    let y = near + v.far * 0.5
+    let d: [f32; 8] = [0.0; 8]
+    let sum: f32 = 0.0
+    for k in 0..8u64 {
+        // Air takes the top off a little more each time round.
+        let l = v.low[k] + (v.lines[k][v.head[k]] - v.low[k]) * 0.42
+        v.low[k] = l
+        d[k] = l * v.back[k]
+        sum += d[k]
+    }
+    sum *= 0.25
+    for k in 0..8u64 {
+        v.lines[k][v.head[k]] = y + d[k] - sum
+        v.head[k] = if v.head[k] + 1 == v.lines[k].len() { 0 } else { v.head[k] + 1 }
+    }
+    ((d[0] - d[2] + d[4] - d[6] + d[1]) * 0.42 + v.far * 0.30, (d[1] - d[3] + d[5] - d[7] + d[0]) * 0.42 + v.far * 0.22)
+}
+
+/// Turns everything down before a peak comes, for it holds each block back until the next is known.
+struct Limiter { held: Vec<f32>, need: f32 = 1.0, edge: f32 = 1.0 }
+
+fn Limiter.new() -> Limiter { Limiter { held: Vec.filled<f32>(BLOCK * 2, 0.0) } }
+
+/// Takes a block and gives out the one before, never above the ceiling. Says whether it had to act.
+fn Limiter.pass(mut l: Limiter, mix: [f32], mut out: [f32]) -> bool {
+    let top = peak(mix)
+    let need = if top > CEILING { CEILING / top } else { 1.0 }
+    // The gain runs between two levels that both suit the block going out.
+    let next = sim.fmin(sim.fmin(l.need, need), l.edge + (1.0 - l.edge) * 0.010)
+    for i in 0..BLOCK {
+        let g = l.edge + (next - l.edge) * i.to_f32() / BLOCK_F
+        out[i * 2] = l.held[i * 2] * g
+        out[i * 2 + 1] = l.held[i * 2 + 1] * g
+        l.held[i * 2] = mix[i * 2]
+        l.held[i * 2 + 1] = mix[i * 2 + 1]
+    }
+    l.need = need
+    l.edge = next
+    next < 0.999
+}
+
+fn Limiter.still(mut l: Limiter) {
+    for x in mut l.held { x = 0.0 }
+    l.need = 1.0
+    l.edge = 1.0
+}

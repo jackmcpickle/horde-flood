@@ -1,0 +1,213 @@
+/// The workbench: a strip of samples to paint tones, noise, struck metal and plucked strings on.
+namespace sound
+
+/// Frames a second, of everything.
+pub const RATE: f32 = 48000.0
+const PI: f32 = 3.1415927
+
+/// Sine of a phase counted in whole turns.
+@inline
+pub fn sin01(p: f32) -> f32 {
+    let t = p - p.floor()
+    let v = if t >= 0.25 { t - 0.25 } else { t + 0.75 }
+    let y = 4.0 * (v - 0.5).abs() - 1.0
+    let q = y * y
+    y * ((((0.0001515 * q - 0.0046738) * q + 0.0796897) * q - 0.6459637) * q + 1.5707963)
+}
+
+/// Bends a signal softly towards 1. Never leaves -1..1.
+@inline
+pub fn soft(x: f32) -> f32 {
+    let v = sim.clampf(x, -3.0, 3.0)
+    v * (27.0 + v * v) / (27.0 + 9.0 * v * v)
+}
+
+/// What a level shrinks by each sample to fall to a third in `secs`.
+pub fn fall(secs: f32) -> f32 { std.f32.exp(-1.0 / (sim.fmax(secs, 0.0002) * RATE)) }
+
+pub fn db(x: f32) -> f32 { std.f32.exp(x * 0.115129255) }
+pub fn hz(midi: f32) -> f32 { 440.0 * std.f32.exp((midi - 69.0) * 0.057762265) }
+
+/// White noise and small choices.
+@derive(Copy)
+pub struct Dice { s: u32 }
+
+pub fn Dice.new(seed: u64) -> Dice { Dice { s: ((seed * 7919 + 77003) % 4294967291).to_u32() | 1 } }
+
+@overflow(wrap) @inline
+pub fn Dice.bits(mut d: Dice) -> u32 {
+    let x = d.s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    d.s = x
+    x
+}
+
+/// Between -1 and 1.
+@inline
+pub fn Dice.noise(mut d: Dice) -> f32 { (d.bits() >> 8).to_f32() * 0.00000011920929 - 1.0 }
+pub fn Dice.span(mut d: Dice, lo: f32, hi: f32) -> f32 { lo + (d.noise() * 0.5 + 0.5) * (hi - lo) }
+
+/// A resonant filter that stays steady while its cutoff moves.
+@derive(Copy)
+pub struct Svf { a: f32 = 0.0, b: f32 = 0.0, a1: f32 = 0.0, a2: f32 = 0.0, a3: f32 = 0.0, k: f32 = 1.0 }
+
+pub fn Svf.new(cut: f32, q: f32) -> Svf {
+    let f = Svf {}
+    f.tune(cut, q)
+    f
+}
+
+pub fn Svf.tune(mut f: Svf, cut: f32, q: f32) {
+    let x = PI * sim.clampf(cut, 10.0, 20000.0) / RATE
+    let g = std.f32.sin(x) / std.f32.cos(x)
+    f.k = 1.0 / q
+    f.a1 = 1.0 / (1.0 + g * (g + f.k))
+    f.a2 = g * f.a1
+    f.a3 = g * f.a2
+}
+
+/// Feeds one sample. Returns the low and the band output; high is `x - k * band - low`.
+@inline
+pub fn Svf.feed(mut f: Svf, x: f32) -> (f32, f32) {
+    let v3 = x - f.b
+    let v1 = f.a1 * f.a + f.a2 * v3
+    let v2 = f.b + f.a2 * f.a + f.a3 * v3
+    f.a = 2.0 * v1 - f.a
+    f.b = 2.0 * v2 - f.b
+    (v2, v1)
+}
+
+@inline
+pub fn Svf.high(mut f: Svf, x: f32) -> f32 {
+    let (low, band) = f.feed(x)
+    x - f.k * band - low
+}
+
+/// A sound being made.
+pub struct Take { s: Vec<f32>, dice: Dice }
+
+pub fn Take.new(secs: f32, seed: u64) -> Take { Take { s: Vec.filled<f32>((secs * RATE).to_u64(), 0.0), dice: Dice.new(seed) } }
+
+/// From when to when, in samples, a part that starts at `at` and lasts `secs` runs.
+fn Take.window(t: Take, at: f32, secs: f32) -> (u64, u64) {
+    let from = std.num.min((at * RATE).to_u64(), t.s.len())
+    (from, std.num.min(from + (secs * RATE).to_u64(), t.s.len()))
+}
+
+/// A sine that slides from `f0` to `f1`, most of the way in `slide` seconds, and dies away over `tau`.
+pub fn Take.tone(mut t: Take, at: f32, f0: f32, f1: f32, slide: f32, amp: f32, att: f32, tau: f32) {
+    let (from, to) = t.window(at, att + tau * 7.0)
+    let up = 1.0 / sim.fmax(att * RATE, 1.0)
+    let (down, near) = (fall(tau), fall(slide))
+    let (p, e, rise, off): (f32, f32, f32, f32) = (0.0, amp, 0.0, f0 - f1)
+    for i in from..to {
+        t.s[i] = t.s[i] + sin01(p) * e * rise
+        p += (f1 + off) / RATE
+        if p >= 1.0 { p -= 1.0 }
+        off *= near
+        if rise < 1.0 { rise = sim.fmin(rise + up, 1.0) } else { e *= down }
+    }
+}
+
+/// A knock of noise in a band round `cut`, gone after about `tau`.
+pub fn Take.knock(mut t: Take, at: f32, cut: f32, q: f32, amp: f32, tau: f32) {
+    let (from, to) = t.window(at, tau * 7.0)
+    let f = Svf.new(cut, q)
+    let down = fall(tau)
+    let (e, rise): (f32, f32) = (amp, 0.0)
+    for i in from..to {
+        let (_, band) = f.feed(t.dice.noise())
+        t.s[i] = t.s[i] + band * e * rise
+        rise = sim.fmin(rise + 0.02, 1.0)
+        e *= down
+    }
+}
+
+/// Moving air: noise that swells to its height at `peak` (a share of `secs`) and slides in pitch.
+pub fn Take.whoosh(mut t: Take, at: f32, secs: f32, peak: f32, f0: f32, f1: f32, q: f32, amp: f32) {
+    let (from, to) = t.window(at, secs)
+    let f = Svf.new(f0, q)
+    let n = (secs * RATE)
+    for i in from..to {
+        let u = (i - from).to_f32() / n
+        if (i - from) % 32 == 0 { f.tune(f0 + (f1 - f0) * u, q) }
+        let e = if u < peak { u / peak } else { (1.0 - u) / (1.0 - peak) }
+        let (_, band) = f.feed(t.dice.noise())
+        t.s[i] = t.s[i] + band * amp * e * e
+    }
+}
+
+/// Something rigid being struck: one dying sine for each of `parts`, higher ones dying sooner.
+pub fn Take.strike(mut t: Take, at: f32, base: f32, parts: [f32], amp: f32, tau: f32, bright: f32) {
+    let g = amp
+    for r in parts {
+        let f = base * r * (1.0 + t.dice.noise() * 0.004)
+        if f < 18000.0 { t.tone(at, f, f, 1.0, g, 0.0006, tau / (1.0 + (r - parts[0]) * 0.35)) }
+        g *= bright
+    }
+}
+
+/// A plucked string: a burst of noise going round a loop that dulls it.
+pub fn Take.pluck(mut t: Take, at: f32, f: f32, amp: f32, tau: f32, bright: f32, place: f32) {
+    let (from, to) = t.window(at, tau * 6.0)
+    // Less dulling up high, where the loop is short and each trip round takes its toll.
+    let damp = sim.clampf(0.5 - f / 6000.0, 0.22, 0.5)
+    // The dulling itself holds the wave back by `damp` samples.
+    let trip = RATE / f - damp
+    let n = trip.to_u64()
+    let part = trip - n.to_f32()
+    let line = Vec.filled<f32>(n, 0.0)
+    let raw = Vec.filled<f32>(n, 0.0)
+    let low: f32 = 0.0
+    for k in 0..n {
+        low += (t.dice.noise() - low) * bright
+        raw[k] = low
+    }
+    // Where the string is plucked decides which overtones are missing.
+    let gap = std.num.max((place * trip).to_u64(), 1)
+    let top: f32 = 0.0001
+    for k in 0..n {
+        line[k] = raw[k] - raw[(k + n - gap) % n]
+        top = sim.fmax(top, line[k].abs())
+    }
+    let g = std.f32.exp(-1.0 / (tau * f))
+    let (head, last, old): (u64, f32, f32) = (0, 0.0, 0.0)
+    for i in from..to {
+        let x = line[head] * (1.0 - part) + last * part
+        last = line[head]
+        line[head] = (x * (1.0 - damp) + old * damp) * g
+        old = x
+        t.s[i] = t.s[i] + x * amp / top
+        head = if head + 1 == n { 0 } else { head + 1 }
+    }
+}
+
+/// Grit, embers and falling stones: `rate` small knocks a second at random.
+pub fn Take.crackle(mut t: Take, at: f32, secs: f32, rate: f32, lo: f32, hi: f32, amp: f32, tau: f32) {
+    let n = (secs * rate).to_u64()
+    for k in 0..n {
+        let u = t.dice.span(0.0, 1.0)
+        // More of them early, louder early.
+        let when = at + secs * u * u
+        t.knock(when, t.dice.span(lo, hi), 3.0, amp * t.dice.span(0.25, 1.0) * (1.0 - u * 0.8), tau * t.dice.span(0.5, 1.5))
+        if k > 4000 { return }
+    }
+}
+
+/// Pushes the whole take into a soft clip.
+pub fn Take.drive(mut t: Take, k: f32) { for x in mut t.s { x = soft(x * k) } }
+
+pub fn Take.lowpass(mut t: Take, cut: f32) {
+    let f = Svf.new(cut, 0.7)
+    for x in mut t.s {
+        let (low, _) = f.feed(x)
+        x = low
+    }
+}
+
+pub fn Take.highpass(mut t: Take, cut: f32) {
+    let f = Svf.new(cut, 0.7)
+    for x in mut t.s { x = f.high(x) }
+}

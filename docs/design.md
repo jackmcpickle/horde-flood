@@ -30,7 +30,7 @@ Buttons are at least 44 points tall.
 | `rules` | numbers, profile, purchases, prestige, quests, offline, save format, maps | nothing |
 | `sim` | one battle: movement, crowding, targets, blows, skills | `rules` |
 | `art` | the battlefield as pixels, sprites made in code | `rules`, `sim` |
-| `sound` | effects and music, made in code, and which events play what | `rules`, `sim` |
+| `sound` | effects and music, made in code; the mixer; and the director, which decides what a battle sounds like | `rules`, `sim` |
 | `headless` | bots that play runs, for balance | `rules`, `sim` |
 | `game` | window, UI, input, clock, save file | everything |
 

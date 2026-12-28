@@ -1,0 +1,93 @@
+/// Finished sounds: trimmed, free of clicks, and measured, so that the mixer can set their levels.
+namespace sound
+
+/// A finished sound at full scale.
+pub struct Clip {
+    s: Vec<i16>
+    /// How loud it is at that scale.
+    loud: f32
+    /// Samples for each frame played: dull sounds are kept at half the rate, in half the memory.
+    step: f32 = 1.0
+}
+
+/// Takes out whatever is too slow to hear, which would only push the rest off centre.
+priv fn Take.centre(mut t: Take) {
+    // A gentle slope, run twice.
+    for _ in 0..2u64 {
+        let (x0, y0): (f32, f32) = (0.0, 0.0)
+        for x in mut t.s {
+            let y = x - x0 + 0.9975 * y0
+            x0 = x
+            y0 = y
+            x = y
+        }
+    }
+}
+
+/// The highest sample, either way.
+pub fn peak(s: [f32]) -> f32 {
+    let top: f32 = 0.0
+    for x in s { top = sim.fmax(top, x.abs()) }
+    top
+}
+
+/// Softens both ends, trims the silence and measures. `half` keeps every other sample, for sounds without
+/// anything much above 5 kHz.
+pub fn Take.done(move t: Take, half: bool) -> Clip {
+    t.centre()
+    let top = sim.fmax(peak(t.s), 0.000001)
+    let end = t.s.len()
+    while end > 512 && t.s[end - 1].abs() < top * 0.0006 { end -= 1 }
+    t.s.truncate(end)
+    let tail = std.num.min(end / 4, 1440)
+    for i in 0..end { t.s[i] = t.s[i] * sim.fmin(i.to_f32() / 24.0, 1.0) * sim.fmin((end - 1 - i).to_f32() / tail.to_f32(), 1.0) }
+    t.pack(half)
+}
+
+/// Joins the end to the start: the last `secs` fade out under the first ones, so that going round has no seam.
+pub fn Take.joined(move t: Take, secs: f32, half: bool) -> Clip {
+    t.centre()
+    let n = std.num.min((secs * RATE).to_u64(), t.s.len() / 2)
+    let keep = (t.s.len() - n) / 2 * 2
+    for i in 0..n {
+        // Two different stretches of noise: keep the sum of their powers level.
+        let u = i.to_f32() / n.to_f32() * 0.25
+        t.s[i] = t.s[i] * sin01(u) + t.s[keep + i] * sin01(0.25 - u)
+    }
+    t.s.truncate(keep)
+    t.pack(half)
+}
+
+priv fn Take.pack(move t: Take, half: bool) -> Clip {
+    if half {
+        // Twice over, for a steep enough slope before every other sample goes.
+        t.lowpass(9000.0)
+        t.lowpass(9000.0)
+    }
+    let k = 0.98 * 32767.0 / sim.fmax(peak(t.s), 0.000001)
+    let out: Vec<i16> = Vec.with_capacity<i16>(t.s.len())
+    let by: u64 = if half { 2 } else { 1 }
+    for i in 0..t.s.len() / by { out.push((t.s[i * by] * k).to_i16()) }
+    let loud = loudness(out, 2880 / by)
+    Clip { s: move out, loud, step: if half { 0.5 } else { 1.0 } }
+}
+
+/// The level of the loudest `window` samples, weighted roughly as ears do: less bass, a little more presence.
+priv fn loudness(s: [i16], window: u64) -> f32 {
+    let f = Svf.new(140.0 * 2880.0 / window.to_f32(), 0.6)
+    let shelf: f32 = 0.0
+    let (sum, best, n): (f32, f32, u64) = (0.0, 0.0, 0)
+    for v in s {
+        let h = f.high(v.to_f32() / 32768.0)
+        shelf += (h - shelf) * 0.18
+        let y = h + (h - shelf) * 0.4
+        sum += y * y
+        n += 1
+        if n == window {
+            best = sim.fmax(best, sum)
+            sum = 0.0
+            n = 0
+        }
+    }
+    sim.fmax((sim.fmax(best, sum) / window.to_f32()).sqrt(), 0.0001)
+}

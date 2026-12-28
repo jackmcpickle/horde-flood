@@ -7,7 +7,7 @@ blood check || exit 1
 sh tools/lint-blood.sh >/tmp/lint 2>&1 &
 lint=$!
 status=0
-blood test rules sim art headless || { echo "docker: tests failed" >&2; status=1; }
+blood test rules sim art sound headless || { echo "docker: tests failed" >&2; status=1; }
 wait "$lint" || { cat /tmp/lint >&2; echo "docker: strict lint failed" >&2; status=1; }
 [ "$status" -ne 0 ] || echo "ok: check, test and lint on $(uname -sm)"
 exit "$status"

@@ -1,0 +1,138 @@
+/// The score, read note by note: what it plays, when it changes, and that it never tires.
+namespace sound
+
+priv fn all_of(tunes: [str], cells: u64, known: |u8| -> bool) -> bool {
+    for tune in tunes {
+        if tune.len() != cells { return false }
+        for i in 0..cells { if !known(tune.byte(i)) { return false } }
+    }
+    true
+}
+
+test "every tune, figure and beat is whole bars of what the band can read" {
+    for tunes in [DUSK_AIRS.to_vec(), CALLS.to_vec(), CHANTS.to_vec(), TRIUMPHS.to_vec(), DEFEATS.to_vec()] {
+        assert all_of(tunes, 32, { c => degree(c) is .Some(_) || c == 95 || c == 46 })
+    }
+    for lines in [SPARSE.to_vec(), FULL.to_vec(), WIRE.to_vec(), DRIVE.to_vec()] { assert all_of(lines, 16, { c => chord_step(c, 0) is .Some(_) || c == 46 }) }
+    assert all_of(SKINS, 16, { c => c == 68 || c == 100 || c == 116 || c == 107 || c == 46 })
+    assert all_of(GREAT, 16, { c => c == 79 || c == 111 || c == 46 })
+    assert read("1_5.", 0) == .Some((7, 2)) && read("1_5.", 1) is .None && read("a", 0) == .Some((14, 1))
+}
+
+test "a long note on the beat is a note of the chord, one step away at most" {
+    for step in 0..21u64 { for root in 0..7u64 {
+        let on = fit(step, root)
+        let above = (on + 7 - root) % 7
+        assert above == 0 || above == 2 || above == 4 || step == 0
+        assert on + 1 >= step && on <= step + 1
+    } }
+}
+
+/// Plays `n` sixteenths at a heat, and hands each one's notes to `look`.
+priv fn play_on(mut s: Score, n: u64, heat: f32, look: |u64, [Note]| -> ()) {
+    let out: Vec<Note> = []
+    s.warm(heat)
+    for t in 0..n {
+        out.clear()
+        s.step(mut out)
+        look(t, out)
+    }
+}
+
+/// Who plays at a heat, once the band has warmed to it, and how many notes there are.
+priv fn players_at(heat: f32) -> (Vec<bool>, u64) {
+    let s = Score.new(3)
+    s.heat = heat
+    let seen = Vec.filled<bool>(13, false)
+    let total: u64 = 0
+    play_on(mut s, VERSE * 4, heat) { _, notes =>
+        total += notes.len
+        for n in notes { seen[n.who.ix()] = true }
+    }
+    (seen, total)
+}
+
+test "the band grows as the horde closes in, and nobody leaves for good but the soloists" {
+    let last: u64 = 0
+    for heat in [0.0f32, 0.35, 0.6, 1.0] {
+        let n = players_at(heat).1
+        assert n > last
+        last = n
+    }
+    let (dusk, storm) = (players_at(0.0).0, players_at(1.0).0)
+    assert dusk[Player.Guitar.ix()] && !dusk[Player.Drum.ix()] && !dusk[Player.Horns.ix()] && !dusk[Player.Frame.ix()]
+    assert storm[Player.Drum.ix()] && storm[Player.Horns.ix()] && storm[Player.Choir.ix()] && storm[Player.Strings.ix()]
+}
+
+test "in an hour there is never a hole, never a note out of reach, and never the same verse twice running" {
+    for heat in [0.0f32, 0.5, 1.0] {
+        let s = Score.new(4)
+        let (quiet, worst, bad): (u64, u64, u64) = (0, 0, 0)
+        let (now, before, same, most): (u64, u64, u64, u64) = (0, 1, 0, 0)
+        // 21,094 sixteenths to the hour.
+        play_on(mut s, 21094, heat) { t, notes =>
+            quiet = if notes.len == 0 { quiet + 1 } else { 0 }
+            worst = std.num.max(worst, quiet)
+            most = std.num.max(most, notes.len)
+            if t % VERSE == 0 {
+                if now == before { same += 1 }
+                before = now
+                now = 0
+            }
+            for n in notes {
+                let seat = n.who.seat()
+                if !(n.vel > 0.0 && n.vel < 1.4 && n.late >= 0.0 && n.late < STEP_SECS * 5.0 && n.pan.abs() <= 1.0) { bad += 1 }
+                // A recording bent by more than a fourth sounds like something else.
+                if seat.every > 0.0 && (n.midi < seat.low - 5.5 || n.midi > seat.low + seat.every * (seat.count - 1).to_f32() + 7.5) { bad += 1 }
+                now = (now * 31 + (n.midi * 4.0).to_u64() * (n.who.ix() + 1)) % 1000003
+            }
+        }
+        std.test.assert_eq("notes out of reach", bad, 0)
+        // Two bars at the most, and never more notes in a step than there is room for.
+        assert worst < 32 && same == 0 && most < 64
+    }
+}
+
+test "the music stops for a win or a loss within a beat, and starts again after it" {
+    for turn in [Turn.Won { great: true }, .Won { great: false }, .Lost] {
+        for wait in 0..5u64 {
+            let s = Score.new(6)
+            play_on(mut s, 101 + wait, 0.9, { _, _ => () })
+            s.stop_for(turn)
+            let (cut_at, horns): (u64, u64) = (99, 0)
+            let out: Vec<Note> = []
+            for t in 0..turn.length() + 4 {
+                out.clear()
+                s.step(mut out)
+                if s.cut { cut_at = std.num.min(cut_at, t) }
+                for n in out { if n.who is .Horns { horns += 1 } }
+            }
+            assert cut_at < 4 && s.turn is .None
+            assert (horns > 0) == (turn is .Won { .. })
+            // It begins again calmly, however hot it was.
+            assert s.heat < 0.4
+        }
+    }
+}
+
+test "a win while one is being played doesn't start it over" {
+    let s = Score.new(6)
+    let out: Vec<Note> = []
+    s.stop_for(.Won { great: true })
+    let cuts: u64 = 0
+    for _ in 0..80u64 {
+        s.stop_for(.Won { great: true })
+        s.step(mut out)
+        if s.turn is .Some(_) && s.cut { cuts += 1 }
+        if s.turn is .None { break }
+    }
+    assert cuts == 1
+}
+
+test "a heat that is no number is no heat" {
+    let s = Score.new(1)
+    s.warm(std.f32.from_bits(0x7FC0_0000))
+    assert s.want == 0.0
+    s.warm(7.0)
+    assert s.want == 1.0
+}

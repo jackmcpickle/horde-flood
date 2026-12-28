@@ -20,9 +20,9 @@ if [ -n "$save" ] || [ ! -f "$base" ]; then
   new=$(mktemp "$dir/bench.XXXXXX")
   trap 'rm -f "$new" "$new.lock"' EXIT
   # Without --hw the baseline has no instruction counts, and nothing could regress.
-  blood bench --hw --save "$new" "$@" rules sim art headless
+  blood bench --hw --save "$new" "$@" rules sim art sound headless
   mv "$new" "$base"
   echo "bench: this run is now the baseline"
 else
-  exec blood bench --hw --compare "$base" "$@" rules sim art headless
+  exec blood bench --hw --compare "$base" "$@" rules sim art sound headless
 fi

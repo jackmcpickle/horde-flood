@@ -1,0 +1,121 @@
+/// The desk, one behaviour at a time. What always holds is in laws_tests.blood.
+namespace sound
+
+test "a loud and important cue takes the place of a lesser one, never the other way round" {
+    let d = plain_desk(1.0)
+    d.hear(levels(0.0, 1.0))
+    // Twelve of the field at once is all there may be.
+    for h in 0..8u64 { d.hear(play(.Ability(HEROES[h]))) }
+    for s in 0..4u64 { d.hear(play(.Skill(rules.SKILLS[s]))) }
+    assert d.sounding(.Field) == 12
+    d.hear(play(.Shot(.Archers)))
+    assert d.stats.refused == 1 && d.copies(.Shot(.Archers)) == 0
+    d.hear(play(.Skill(.Dragon)))
+    assert d.copies(.Skill(.Dragon)) == 1 && d.stats.stolen == 1 && d.sounding(.Field) == 12
+}
+
+test "news is heard over a flood of the crowd" {
+    let d = plain_desk(0.5)
+    d.hear(levels(0.0, 1.0))
+    for _ in 0..200u64 {
+        for c in [Cue.OrcFall, .Clash, .Blast, .ManFall, .Attack(.Warrior), .Attack(.Archer), .Attack(.Ninja), .Attack(.Wizard)] { d.hear(play(c)) }
+        let _ = hear_for(mut d, 0.01)
+    }
+    assert d.sounding(.Crowd) <= Class.Crowd.limit()
+    d.hear(play(.Horn))
+    let _ = hear_for(mut d, 0.2)
+    // It is played, and the flood stands back for it. How far it stands out is for `tools.listen` to measure.
+    assert d.copies(.Horn) == 1 && d.bus[1] < 0.5
+}
+
+test "a big moment pushes the music and the crowd down, and lets them back" {
+    let d = plain_desk(0.5)
+    d.hear(levels(1.0, 1.0))
+    let _ = hear_for(mut d, 4.0)
+    assert d.bus[0] > 0.95 && d.bus[1] > 0.95
+    d.hear(play(.Lost))
+    let _ = hear_for(mut d, 0.4)
+    assert d.bus[0] < 0.4 && d.bus[1] < 0.4 && d.bus[2] > 0.95
+    let _ = hear_for(mut d, 6.0)
+    assert d.bus[0] > 0.95
+}
+
+test "sounds come from where they are, and the crowd's are duller from afar" {
+    let sides_of: [(f32, bool); 2] = [(-0.8, true), (0.8, false)]
+    for (pan, left) in sides_of {
+        let d = plain_desk(0.3)
+        d.hear(levels(0.0, 1.0))
+        let _ = hear_for(mut d, 0.5)
+        d.hear(.Play(Play { cue: .Tap, pan }))
+        let s = hear_for(mut d, 0.1)
+        let (l, r): (f32, f32) = (0.0, 0.0)
+        for i in 0..s.len() / 2 { l += s[i * 2] * s[i * 2]; r += s[i * 2 + 1] * s[i * 2 + 1] }
+        assert if left { l > r * 4.0 } else { r > l * 4.0 }
+    }
+}
+
+test "both volumes at nothing is as good as nobody there" {
+    let d = plain_desk(0.5)
+    d.hear(levels(0.5, 0.5))
+    let _ = hear_for(mut d, 1.0)
+    assert !d.still
+    d.hear(levels(0.0, 0.0))
+    let _ = hear_for(mut d, 0.7)
+    assert d.still
+    d.hear(levels(0.5, 0.0))
+    assert !d.still && peak(hear_for(mut d, 4.0)) > 0.01
+}
+
+test "the loops follow the battle without a jump" {
+    let d = plain_desk(0.5)
+    d.hear(levels(0.0, 1.0))
+    let _ = hear_for(mut d, 1.0)
+    d.hear(.Air(Air { music: 0.0, effects: 1.0, loops: [1.0, 1.0, 1.0], pan: [-1.0, 1.0, 0.0] }))
+    let s = hear_for(mut d, 1.0)
+    let jump: f32 = 0.0
+    for i in 2..s.len() { jump = sim.fmax(jump, (s[i] - s[i - 2]).abs()) }
+    assert power(s) > 0.0001 && jump < 0.08
+}
+
+test "until the band is complete it waits, and the player is answered already" {
+    let (b, jobs) = Bank.plan()
+    let d = Desk.new(move b, 1)
+    d.hear(levels(1.0, 1.0))
+    d.hear(play(.Buy))
+    assert peak(hear_for(mut d, 0.2)) < 0.00001
+    let tone = stand_in(0.4)
+    let k: u64 = 0
+    while d.bank.waiting > 0 {
+        d.bank.keep(jobs[k].slot, Clip { s: tone.s.clone(), loud: tone.loud })
+        if jobs[k].slot == d.bank.cues[Cue.Buy.ix()] {
+            d.hear(play(.Buy))
+            assert peak(hear_for(mut d, 0.2)) > 0.01 && d.notes_held() == 0
+        }
+        k += 1
+    }
+    // The band is in before the battle's own sounds.
+    assert k < jobs.len()
+    let _ = hear_for(mut d, 0.2)
+    assert d.notes_held() > 0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn busy(mut d: Desk, mut r: Director, b: sim.Battle, mut out: Vec<f32>) {
+    for _ in 0..30u64 {
+        r.listen(b, Ears {})
+        d.hear(.Air(r.air))
+        for p in r.out { d.hear(.Play(p)) }
+        r.out.clear()
+        for _ in 0..25u64 { d.render(mut out) }
+    }
+}
+
+test "once warm, neither the director nor the desk takes memory" {
+    let (d, r, b, out) = (plain_desk(0.4), Director.new(1), still_battle(), block())
+    for k in 0..40u64 { b.events.push(.Kill { kind: rules.FOES[k % 7], gold: 1.0, x: 5.0, y: 5.0 }) }
+    for k in 0..15u64 { b.events.push(.TowerFires { kind: TOWERS[k], x: 5.0, y: 5.0 }) }
+    d.score.heat = 1.0
+    r.air.heat = 1.0
+    busy(mut d, mut r, b, mut out)
+    assert d.stats.played > 30 && peak(out) > 0.0
+}
