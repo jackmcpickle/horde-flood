@@ -25,6 +25,39 @@ pub fn skill_icon(skill: rules.Skill, size: u64) -> Vec<u8> {
     px
 }
 
+/// A hero on the plate of his rarity, looking up and to the right.
+pub fn hero_icon(kind: rules.Hero, size: u64) -> Vec<u8> {
+    let pen = Pen.new()
+    hero(mut pen, kind, Pose { walk: 0.1, fine: true })
+    on_plate(pen, kind.rarity(), size, -1.05, 0.9)
+}
+
+/// A tower on the plate of its rarity, loaded and aiming up and to the right.
+pub fn tower_icon(kind: rules.Tower, size: u64) -> Vec<u8> {
+    let pen = Pen.new()
+    tower_base(mut pen, kind, Pose { fine: true }, false)
+    let still = pen.parts.len()
+    tower_head(mut pen, kind, Pose { walk: 0.8, fine: true })
+    // Only the upper part turns.
+    let (s, c) = std.f32.sin_cos(-0.9)
+    for i in still..pen.parts.len() {
+        for k in 0..4u64 {
+            let (x, y) = (pen.parts[i].at[k * 2], pen.parts[i].at[k * 2 + 1])
+            pen.parts[i].at[k * 2] = x * c - y * s
+            pen.parts[i].at[k * 2 + 1] = x * s + y * c
+        }
+    }
+    on_plate(pen, kind.rarity(), size, 0.0, 0.88)
+}
+
+fn on_plate(pen: Pen, rarity: rules.Rarity, size: u64, angle: f32, part: f32) -> Vec<u8> {
+    let px = Vec.filled(size * size * 4, 0u8)
+    plate(mut px, size, rarity_plate(rarity))
+    fit(mut px, size, pen, angle, part)
+    straight(mut px)
+    px
+}
+
 /// A rounded square, lighter in the middle, with a bright top edge and a dark rim.
 fn plate(mut px: Vec<u8>, size: u64, colors: (u32, u32)) {
     let half = size.to_f32() * 0.5
@@ -48,14 +81,16 @@ fn plate(mut px: Vec<u8>, size: u64, colors: (u32, u32)) {
     }
 }
 
+fn plate_of(skill: rules.Skill) -> (u32, u32) { rarity_plate(skill.rarity()) }
+
 /// Common grey, uncommon green, rare blue, legendary violet, mythic crimson.
-fn plate_of(skill: rules.Skill) -> (u32, u32) {
-    match skill {
-        .ArrowRain | .Airstrike | .Meteor => (0x3a4254u32, 0x6d7a94u32)
-        .Gale | .Lightning | .Log => (0x23503c, 0x4a9a6c)
-        .Missiles | .Snowball | .Static => (0x1f4478, 0x4688d8)
-        .Domino | .GhostArmy | .Rage => (0x4a2a74, 0x9058d0)
-        .Dragon | .Freeze | .Reinforcements => (0x742032, 0xd04a58)
+fn rarity_plate(rarity: rules.Rarity) -> (u32, u32) {
+    match rarity {
+        .Common => (0x3a4254u32, 0x6d7a94u32)
+        .Uncommon => (0x23503c, 0x4a9a6c)
+        .Rare => (0x1f4478, 0x4688d8)
+        .Legendary => (0x4a2a74, 0x9058d0)
+        .Mythic => (0x742032, 0xd04a58)
     }
 }
 
