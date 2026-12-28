@@ -79,9 +79,10 @@ test "sound reaches the device, stops when nobody is there, and comes back" {
             answered = loud(c) > 0
         }
         assert answered
+        // Counted before asking, as the other thread may rest at once.
+        let had = rests(c)
         d.hush(true)
         wire.send(mut d)
-        let had = rests(c)
         assert comes() { => rests(c) > had }
         let still = pushed(c)
         d.hush(false)

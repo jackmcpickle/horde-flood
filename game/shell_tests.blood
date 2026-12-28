@@ -207,3 +207,18 @@ test "closing the window saves, and pays for the time since the last frame" {
         assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
     }
 }
+
+test "the game as it ships has heroes and towers, no taps, and a summoned hero marches in the next battle" {
+    let a = App.new(Player.new(1, 0), 1)
+    a.allow(rules.SHIPPED)
+    assert !a.player.profile.flags().taps && a.player.profile.heroes_closed() is .Some(_)
+    for _ in 0..9u64 { let _ = a.player.profile.level_cleared() }
+    assert a.player.profile.heroes_closed() is .None
+    let _ = a.player.profile.summon_heroes(.One)?
+    let owned = [h for h in rules.HEROES if a.player.profile.hero(h) is .Some(_)]
+    assert owned.len() == 1
+    if a.player.profile.hero_slots()[0] is .None { a.player.profile.equip_hero(0, owned[0])? }
+    assert a.field.battle.plan().heroes.len() == 0
+    finish(mut a, .Cleared)
+    assert a.field.battle.plan().heroes.len() == 1 && a.field.battle.plan().heroes[0].kind == owned[0]
+}
