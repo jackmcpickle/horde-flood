@@ -2,7 +2,8 @@
 ///
 /// HORDE_SHOT=file.png draws one frame into a file. HORDE_SMOKE=seconds plays that much game time
 /// as fast as it goes, with taps, zooms and pans, and prints what each frame cost; with both, the
-/// picture is of the end. HORDE_SIZE=320x600 is the window's size.
+/// picture is of the end. HORDE_SIZE=320x600 is the window's size, HORDE_TAB=skills the panel to begin with,
+/// HORDE_SAMPLE=1 a player some days in instead of a new one, and HORDE_CARD=away or prestige the card on top.
 namespace game
 
 /// 60 frames to a second of play.
@@ -14,6 +15,9 @@ pub struct Errand {
     seconds: u64 = 0
     w: f32 = WINDOW_W
     h: f32 = WINDOW_H
+    tab: Tab = .Army
+    sample: bool = false
+    card: str = ""
 }
 
 /// The errand, or nothing for a normal start.
@@ -27,7 +31,21 @@ pub fn errand() -> Option<Errand> needs { std.sys.Env } {
         e.w = (std.num.parse_u64(size[0]) ?? 400).to_f32()
         e.h = (std.num.parse_u64(size[1]) ?? 860).to_f32()
     }
+    let tab = std.sys.Env.var("HORDE_TAB") ?? ""
+    for t in TABS { if t.name().lower() == tab { e.tab = t } }
+    e.sample = std.sys.Env.var("HORDE_SAMPLE") is .Some(_)
+    e.card = std.sys.Env.var("HORDE_CARD") ?? ""
     .Some(e)
+}
+
+/// The state that an errand begins with.
+pub fn Errand.app(e: Errand) -> App {
+    let a = App.new(if e.sample { sample_player() } else { Player.new(1, SAMPLE_NOW) }, 1)
+    if !e.sample { a.teach() }
+    if e.card == "away" { a.pass(AWAY, SAMPLE_NOW + 7200) }
+    if e.card == "prestige" { a.asked = .Some(.Prestige) }
+    a.tab = e.tab
+    a
 }
 
 /// What the pretend player does on frame `n`, in a field `w` points wide.
@@ -52,17 +70,17 @@ pub fn run(e: Errand) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio 
     let sh = ui.Window.open(e.w, e.h, "Horde Flood", .Dark, .Headless {})
     if !sh.is_open() { return 2 }
     defer sh.close()
-    let a = App.new(Player {})
+    let a = e.app()
     let scene = ui.Scene.new<Msg>(e.w, e.h)
     show(mut a, mut sh, mut scene, 0.0, true)
     let costs: Vec<u64> = []
-    let field_w = field_width(e.w, e.h)
+    let field_w = field_width(e.w, e.h, a.tab)
     for n in 0..e.seconds * 60 {
         let start = std.sys.Clock.now()
         if scripted(n, field_w) is .Some(input) {
             scene.input_with(mut a, input, draw, on)
         }
-        a.pass(FRAME_SECONDS)
+        a.pass(FRAME_SECONDS, SAMPLE_NOW + 20 + n / 60)
         show(mut a, mut sh, mut scene, FRAME_SECONDS.to_f32(), true)
         costs.push(std.sys.Clock.now() - start)
     }

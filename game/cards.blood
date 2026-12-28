@@ -1,0 +1,68 @@
+/// What lies over the rest: the banner and the notices on the field, and the two cards that wait for an answer.
+namespace game
+
+/// The banner in the middle of the field and the line at its foot. Neither moves, and presses go through both.
+pub fn field_notes(a: App, mut v: ui.View<Msg>, w: f32) {
+    if a.banner is .Some(b) {
+        v.col("banner", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("plate", ui.Box { w: .Hug, max_w: w - 2.0 * GAP, align: .Center, gap: 2.0, style: v.style(glass_style()) }) { mut v =>
+                v.text("title", b.0.title(), v.style(text_style(TEXT_HUGE, ui.FACE_BOLD, if b.0 is .BaseLost { .. } { DANGER_INK } else { TORCH })))
+                v.text("detail", b.0.detail(), v.style(text_style(TEXT, ui.FACE_MEDIUM, INK)))
+            }
+        }
+    }
+    let lesson: view str = match a.lesson { .Tap => HINT_TAP, .Zoom => HINT_ZOOM, .Done => "" }
+    let line: view str = if a.notice.text.is_empty() { lesson } else { a.notice.text }
+    if line.is_empty() { return }
+    v.col("notice", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(GAP) }) { mut v =>
+        let plate = v.style(ui.Style { border: .Some(colour(if a.notice.refused { DANGER } else { TORCH })), border_w: 1.0, ..glass_style() })
+        // The zoom buttons keep their corner.
+        v.col("plate", ui.Box { w: .Fixed { pt: std.f32.max(w - TOUCH - 3.0 * GAP, 1.0) }, align: .Center, style: plate }) { mut v =>
+            v.text_box("line", line, .Fill, .Hug, v.style(ui.Style { text_align: .Some(.Center), ..text_style(TEXT, ui.FACE_SEMIBOLD, INK) }))
+        }
+    }
+}
+
+/// The button that a question gives the keyboard to.
+pub fn cancel_id() -> ui.Id { ui.key("window").child("card").child("middle").child("panel").child("buttons").child("no").child("action") }
+
+/// The question or the welcome that waits for an answer, if there is one.
+pub fn card(a: App, mut v: ui.View<Msg>, w: f32) {
+    let p = a.player.profile
+    let earned = p.offline_cash()
+    if a.asked is .Some(deed) {
+        let due = p.crowns_due()
+        let to = if deed is .Travel(zone) { zone } else { p.zone() }
+        let title = if deed is .Travel(_) { "Travel to zone $to?" } else { "Prestige for ${crowns(due)}?" }
+        let pay = if deed is .Travel(_) {
+            if due > 0 { "A new run begins there, and this one pays ${crowns(due)}." } else { "A new run begins there. Before level ${rules.PRESTIGE_LEVEL} this one pays no crowns." }
+        } else { "A new run begins at level 1 of zone $to." }
+        modal(mut v, w, title, [pay, KEPT, LOST], .Dismissed) { mut v =>
+            press(mut v, "no", .Fill, Press { name: "Not now", main: "Not now", quiet: true }, .Dismissed)
+            press(mut v, "yes", .Fill, Press { name: title.clone(), main: if deed is .Travel(_) { "Travel" } else { "Prestige" } }, .Did(deed))
+        }
+    } else if earned > 0.0 {
+        modal(mut v, w, "Welcome back", ["Your soldiers fought on and earned ${cash(earned)}."], .Did(.ClaimAway)) { mut v =>
+            press(mut v, "yes", .Fill, Press { name: "Claim ${cash(earned)}", main: "Claim", sub: cash(earned) }, .Did(.ClaimAway))
+        }
+    }
+}
+
+/// A card over a darkened window. Escape is `leave`.
+priv fn modal(mut v: ui.View<Msg>, w: f32, title: str, story: [str], leave: Msg, buttons: |mut ui.View<Msg>| -> ()) {
+    let scrim = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.from_rgb(0, 0.6)) })
+    v.stack("card", ui.Box { style: scrim, ..ui.Box.fill() }) { mut v =>
+        v.key(.Escape, ui.Mods {}, leave)
+        v.col("middle", ui.Box { align: .Center, justify: .Center, ..ui.Box.fill() }) { mut v =>
+            let slab = v.style(ui.Style { overlay: true, ..slab_style() })
+            v.col("panel", ui.Box { w: .Fixed { pt: std.f32.min(w - 2.0 * EDGE, 340.0) }, gap: EDGE, pad: ui.Insets.all(2.0 * GAP), style: slab }) { mut v =>
+                v.describe_dialog()
+                v.text_box("title", title, .Fill, .Hug, v.style(text_style(TEXT_BIG, ui.FACE_BOLD, TORCH)))
+                v.describe_heading()
+                let ink = v.style(text_style(TEXT, ui.FACE_MEDIUM, INK))
+                for i in 0..story.len { v.col_ix(i, ui.Box {}) { mut v => v.text_box("line", story[i], .Fill, .Hug, ink) } }
+                v.row("buttons", ui.Box { gap: GAP }) { mut v => buttons(mut v) }
+            }
+        }
+    }
+}

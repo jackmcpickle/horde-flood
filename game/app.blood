@@ -6,16 +6,6 @@ pub enum Tab { Army, Skills, Prestige, Map, Quests }
 
 pub const TABS: [Tab; 5] = [.Army, .Skills, .Prestige, .Map, .Quests]
 
-pub fn Tab.name(t: Tab) -> str {
-    match t {
-        .Army => "Army"
-        .Skills => "Skills"
-        .Prestige => "Prestige"
-        .Map => "Map"
-        .Quests => "Quests"
-    }
-}
-
 @derive(Copy, Eq, Show)
 pub enum Msg {
     /// `width` is the field's, in points, when it was touched.
@@ -28,15 +18,61 @@ pub enum Msg {
     ZoomedOut
     ZoomReset
     Chose(Tab)
+    /// How many levels the buy buttons buy.
+    ChoseLot(rules.Lot)
+    /// The skill slot that the equip buttons fill.
+    ChoseSlot(u64)
+    /// The skill in this slot.
+    Cast(u64)
+    ToggledAuto
+    /// A deed that wants a second thought first.
+    Asked(Deed)
+    Dismissed
+    Did(Deed)
 }
 
 /// One press of + or -, and one key.
 pub const ZOOM_STEP: f32 = 1.5
 
+/// Seconds that a banner and a notice stay.
+priv const BANNER_SECONDS: f64 = 2.5
+priv const NOTICE_SECONDS: f64 = 2.5
+/// A new player has the hints for this long at most.
+priv const LESSON_SECONDS: f64 = 60.0
+
+/// What a new player is being shown.
+@derive(Copy, Eq, Show)
+pub enum Lesson { Tap, Zoom, Done }
+
+/// A line over the field that goes away by itself. No text is no notice.
+@derive(Eq)
+pub struct Notice {
+    text: str = ""
+    /// Something was refused.
+    refused: bool = false
+    left: f64 = NOTICE_SECONDS
+}
+
 pub struct App {
     player: Player
     field: Field
+    /// Makes each battle different; it counts up.
+    seed: u64
     tab: Tab = .Army
+    lot: rules.Lot = .One
+    slot: u64 = 0
+    asked: Option<Deed> = .None
+    notice: Notice = Notice {}
+    banner: Option<(Banner, f64)> = .None
+    /// The skills of the last summons.
+    drawn: Vec<rules.Skill> = []
+    /// Seconds until each of `rules.SKILLS` can be cast again.
+    cooldowns: [f64; 15] = [0.0; 15]
+    /// Seconds until the next battle, once this one is over.
+    rest: f32 = 0.0
+    /// Done unless `teach` says otherwise, so only a new game has it.
+    lesson: Lesson = .Done
+    lesson_left: f64 = 0.0
     gesture: Gesture = .Idle
     /// Where the + and - keys aim. Nothing means the middle.
     hover: Option<(f32, f32)> = .None
@@ -48,7 +84,16 @@ pub struct App {
     save_trouble: str = ""
 }
 
-pub fn App.new(player: Player) -> App { App { player, field: Field.new(player.plan()) } }
+pub fn App.new(move player: Player, seed: u64) -> App {
+    let field = Field.new(player.profile.plan(seed))
+    App { player: move player, field: move field, seed }
+}
+
+/// Shows the hints of the first minute.
+pub fn App.teach(mut a: App) {
+    a.lesson = .Tap
+    a.lesson_left = LESSON_SECONDS
+}
 
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
@@ -58,11 +103,23 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             a.obey(intent, width)
         }
         .Hovered { at } => a.hover = at
-        .Struck => { let (x, y) = middle(); a.field.tap(x, y) }
+        .Struck => { let (x, y) = middle(); a.strike(x, y) }
         .ZoomedIn => a.zoom(ZOOM_STEP)
         .ZoomedOut => a.zoom(1.0 / ZOOM_STEP)
         .ZoomReset => a.field.reset()
         .Chose(tab) => a.tab = tab
+        .ChoseLot(lot) => a.lot = lot
+        .ChoseSlot(slot) => a.slot = slot
+        .Cast(slot) => a.cast(slot)
+        .ToggledAuto => a.player.auto = !a.player.auto
+        .Asked(deed) => {
+            if deed.refusal(a.player.profile) is .Some(r) { a.refuse(r.text()) } else {
+                a.asked = .Some(deed)
+                cmds.focus(cancel_id())
+            }
+        }
+        .Dismissed => a.asked = .None
+        .Did(deed) => a.act(deed)
     }
     cmds
 }
@@ -71,14 +128,23 @@ priv fn middle() -> (f32, f32) { (art.WIDTH.to_f32() / 2.0, art.HEIGHT.to_f32() 
 
 priv fn App.zoom(mut a: App, factor: f32) {
     let (x, y) = a.hover ?? middle()
-    a.field.zoom_at(x, y, factor)
+    a.zoom_at(x, y, factor)
+}
+
+priv fn App.zoom_at(mut a: App, px: f32, py: f32, factor: f32) {
+    a.field.zoom_at(px, py, factor)
+    if a.lesson is .Zoom { a.lesson = .Done }
+}
+
+priv fn App.strike(mut a: App, px: f32, py: f32) {
+    if a.field.tap(px, py) && a.lesson is .Tap { a.lesson = .Zoom }
 }
 
 priv fn App.obey(mut a: App, intent: Intent, width: f32) {
     match intent {
         .Nothing => ()
-        .Tap { x, y } => { let (px, py) = pixel_at(x, y, width); a.field.tap(px, py) }
-        .Zoom { x, y, factor } => { let (px, py) = pixel_at(x, y, width); a.field.zoom_at(px, py, factor) }
+        .Tap { x, y } => { let (px, py) = pixel_at(x, y, width); a.strike(px, py) }
+        .Zoom { x, y, factor } => { let (px, py) = pixel_at(x, y, width); a.zoom_at(px, py, factor) }
         .Pan { dx, dy } => {
             let scale = art.WIDTH.to_f32() / std.f32.max(width, 1.0)
             a.field.pan(dx * scale, dy * scale)
@@ -86,23 +152,111 @@ priv fn App.obey(mut a: App, intent: Intent, width: f32) {
     }
 }
 
-/// Lets `seconds` of real time pass.
-pub fn App.pass(mut a: App, seconds: f64) {
-    match a.pacer.pass(seconds) {
-        .Away { seconds: gone } => {
-            a.player.away(gone)
+priv fn App.tell(mut a: App, move text: str) { a.notice = Notice { text: move text } }
+priv fn App.refuse(mut a: App, move text: str) { a.notice = Notice { text: move text, refused: true } }
+
+priv fn App.act(mut a: App, deed: Deed) {
+    a.asked = .None
+    let fruit = deed.perform(mut a.player.profile) catch { r => { a.refuse(r.text()); return } }
+    let news = fruit.text()
+    if !news.is_empty() { a.tell(move news) }
+    match move fruit {
+        .NewRun(_) => {
+            a.banner = .None
+            a.fight()
             a.save_now = true
         }
-        .Play { steps } => for _ in 0..steps { a.step() }
+        .Skills(got) => a.drawn = move got
+        .Nothing | .Gems(_) | .Cash(_) => a.reinforce()
     }
+}
+
+/// The army changed in the middle of a battle.
+priv fn App.reinforce(mut a: App) { a.field.reinforce(a.player.profile.troops(), a.player.profile.tap()) }
+
+/// The next battle, whatever became of this one.
+priv fn App.fight(mut a: App) {
+    a.seed = a.seed.wrapping_add(1)
+    a.rest = 0.0
+    a.field.fight(a.player.profile.plan(a.seed))
+}
+
+/// Casts the skill in a slot, or says why not.
+priv fn App.cast(mut a: App, slot: u64) {
+    if slot >= a.player.profile.skill_slots().len() { a.refuse(rules.Refusal.SlotClosed.text()); return }
+    let .Some(skill) = a.player.profile.skill_slots()[slot] else {
+        a.slot = slot
+        a.tab = .Skills
+        a.tell(EMPTY_SLOT.clone())
+        return
+    }
+    let wait = a.cooldowns[skill.ix()]
+    if wait > 0.0 { a.refuse(ready_in(wait)); return }
+    if !a.fighting() { a.refuse(NOT_FIGHTING.clone()); return }
+    let spell = a.player.profile.spell(skill) catch { r => { a.refuse(r.text()); return } }
+    a.field.cast(spell)
+    a.cooldowns[skill.ix()] = a.player.profile.cooldown(skill)
+    a.player.profile.skill_cast()
+}
+
+pub fn App.fighting(a: App) -> bool { a.field.outcome() is .Fighting }
+
+/// Lets `seconds` of real time pass, until `now` in seconds since 1970, local time.
+pub fn App.pass(mut a: App, seconds: f64, now: u64) {
+    let boosted = a.player.profile.boost_left() > 0.0
+    match a.pacer.pass(seconds) {
+        .Away { .. } => {
+            // Nobody played, so for the rules it is a gap and not play.
+            a.player.profile.pass(0.0, now)
+            a.save_now = true
+        }
+        .Play { steps } => {
+            for _ in 0..steps { a.step() }
+            a.player.profile.pass(seconds, now)
+            a.fade(seconds)
+        }
+    }
+    if boosted != (a.player.profile.boost_left() > 0.0) { a.reinforce() }
+}
+
+/// What goes away by itself does.
+priv fn App.fade(mut a: App, seconds: f64) {
+    if a.banner is .Some(b) { a.banner = if b.1 > seconds { .Some((b.0, b.1 - seconds)) } else { .None } }
+    a.notice.left -= seconds
+    if a.notice.left <= 0.0 { a.notice = Notice {} }
+    a.lesson_left -= seconds
+    if a.lesson_left <= 0.0 { a.lesson = .Done }
 }
 
 priv fn App.step(mut a: App) {
     a.field.step()
-    a.player.earn(a.field.events())
-    let outcome = a.field.outcome()
-    if outcome is .Fighting { return }
-    a.player.settle(outcome)
-    a.field.fight(a.player.plan())
+    a.player.note(a.field.events())
+    for c in mut a.cooldowns { c = std.f64.max(c - sim.DT.to_f64(), 0.0) }
+    if a.rest > 0.0 {
+        a.rest -= sim.DT
+        if a.rest <= 0.0 { a.fight() }
+        return
+    }
+    let banner: Banner = match a.field.outcome() {
+        .Fighting => {
+            if a.player.auto { a.cast_ready() }
+            return
+        }
+        .Cleared => .Cleared { level: a.field.level(), clear: a.player.profile.level_cleared() }
+        .Lost => {
+            a.player.profile.base_lost()
+            .BaseLost { back_to: a.player.profile.level() }
+        }
+    }
+    a.banner = .Some((banner, BANNER_SECONDS))
+    a.rest = rules.CLEAR_PAUSE
     a.save_now = true
+}
+
+/// AUTO casts whatever is ready, as soon as there is an orc to cast it at.
+priv fn App.cast_ready(mut a: App) {
+    if a.field.orcs_here() == 0 { return }
+    for slot in 0..a.player.profile.skill_slots().len() {
+        if a.player.profile.skill_slots()[slot] is .Some(s) && a.cooldowns[s.ix()] <= 0.0 { a.cast(slot) }
+    }
 }

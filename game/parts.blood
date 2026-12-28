@@ -1,0 +1,105 @@
+/// The pieces that every panel is made of.
+namespace game
+
+/// What a button shows and says.
+pub struct Press {
+    /// For a screen reader: everything the button does, in words.
+    name: str
+    main: str
+    /// A second, smaller line, such as the price.
+    sub: str = ""
+    /// Why pressing it would do nothing. It can still be pressed, and then says so.
+    refused: Option<rules.Refusal> = .None
+    chosen: bool = false
+    /// It spends nothing, so it stands back.
+    quiet: bool = false
+}
+
+priv fn Press.tone(p: Press) -> Tone { if p.chosen { .Chosen } else if p.refused is .Some(_) { .Refused } else if p.quiet { .Quiet } else { .Blue } }
+
+/// A button for a deed: it looks and reads as the profile would answer now.
+pub fn deed_button(a: App, mut v: ui.View<Msg>, key: str, w: ui.Sizing, move p: Press, deed: Deed) {
+    let refused = deed.refusal(a.player.profile)
+    press(mut v, key, w, Press { refused, ..p }, .Did(deed))
+}
+
+pub fn press(mut v: ui.View<Msg>, key: str, w: ui.Sizing, move p: Press, msg: Msg) {
+    let style = press_style(p.tone())
+    let name = if p.refused is .Some(r) { "${p.name}. ${r.text()}" } else { p.name.clone() }
+    v.stack(key, ui.Box { w, h: .Fixed { pt: TOUCH } }) { mut v =>
+        action(mut v, name, style, p.chosen, msg)
+        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.text("main", p.main, v.style(ui.Style { font: ui.Font.sized(TEXT, ui.FACE_SEMIBOLD), color: style.color }))
+            if !p.sub.is_empty() {
+                v.text("sub", p.sub, v.style(ui.Style { font: ui.Font.sized(TEXT_SMALL, ui.FACE_MEDIUM), color: style.color }))
+            }
+        }
+    }
+}
+
+/// A button without a face: it has the shape and the name, and what it shows is drawn over it.
+pub fn action(mut v: ui.View<Msg>, name: str, style: ui.Style, chosen: bool, msg: Msg) {
+    let bare = v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0), ..style })
+    v.button_box("action", name, .Fill, .Fill, bare, msg)
+    if chosen { v.describe(ui.SELECTED, "") }
+}
+
+/// Whose picture an icon is.
+@derive(Copy)
+pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill) }
+
+/// STAND-IN: a plate with two letters. Becomes the image of `art.icon` or `art.skill_icon`.
+pub fn icon(mut v: ui.View<Msg>, key: str, who: Portrait, size: f32) {
+    let (name, ink) = match who {
+        .Unit(s) => (s.name(), TORCH)
+        .Skill(s) => (s.name(), rarity_ink(s.rarity()))
+    }
+    let plate = v.style(ui.Style { bg: .Some(colour(SLATE)), border: .Some(colour(ink)), border_w: 1.0, radius: RADIUS })
+    v.col(key, ui.Box { align: .Center, justify: .Center, style: plate, ..ui.Box.fixed(size, size) }) { mut v =>
+        v.decorative()
+        v.text("letters", name[0..2], v.style(text_style(size * 0.4, ui.FACE_BOLD, ink)))
+    }
+}
+
+/// A row on raised slate.
+pub fn slab(mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { gap: GAP, align: .Center, pad: ui.Insets.all(GAP), style: v.style(slab_style()) }
+}
+
+/// Two or three lines that share what width is left.
+pub fn lines(mut v: ui.View<Msg>, key: str, name: str, more: [str]) {
+    v.col(key, ui.Box { gap: 1.0 }) { mut v =>
+        v.text_box("name", name, .Fill, .Hug, v.style(name_style()))
+        let dim = v.style(dim_style())
+        for i in 0..more.len { if !more[i].is_empty() { v.col_ix(i, ui.Box {}) { mut v => v.text_box("line", more[i], .Fill, .Hug, dim) } } }
+    }
+}
+
+/// How much of something is done, `w` points wide.
+pub fn bar(mut v: ui.View<Msg>, key: str, w: f32, h: f32, share: f64, rgb: u32) {
+    let done = std.f64.clamp(share, 0.0, 1.0).to_f32()
+    let track = v.style(ui.Style { bg: .Some(colour(SLATE_LINE)), corners: .Capsule, clip_children: true })
+    let fill = v.style(ui.Style { bg: .Some(colour(rgb)), corners: .Capsule })
+    v.row(key, ui.Box { style: track, ..ui.Box.fixed(w, h) }) { mut v =>
+        v.decorative()
+        v.rect("fill", ui.Box { style: fill, ..ui.Box.fixed(w * done, h) })
+    }
+}
+
+/// The name of a panel, and what the player has to spend there.
+pub fn heading(mut v: ui.View<Msg>, name: str, purse: str) {
+    v.row("heading", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text("title", name, v.style(text_style(TEXT_BIG, ui.FACE_BOLD, INK)))
+        v.describe_heading()
+        v.text("purse", purse, v.style(count_style(TEXT, TORCH)))
+    }
+}
+
+/// The name of a part of a panel.
+pub fn subheading(mut v: ui.View<Msg>, key: str, name: str) {
+    v.text(key, name, v.style(text_style(TEXT, ui.FACE_BOLD, INK_DIM)))
+    v.describe_heading()
+}
+
+pub fn note(mut v: ui.View<Msg>, key: str, text: str) { v.text_box(key, text, .Fill, .Hug, v.style(dim_style())) }

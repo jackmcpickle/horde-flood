@@ -11,8 +11,8 @@ pub struct Field {
     lens: Lens = Lens {}
     /// The picture no longer shows what is there.
     priv stale: bool = true
-    /// STAND-IN: the last strike, which `Battle.tap` will show as an effect.
-    struck: Option<(f32, f32)> = .None
+    /// The army grew, and the battle under way does not have it yet.
+    army_due: bool = false
 }
 
 pub fn Field.new(move plan: rules.Plan) -> Field {
@@ -22,6 +22,7 @@ pub fn Field.new(move plan: rules.Plan) -> Field {
 /// The next battle. The camera stays where the player put it.
 pub fn Field.fight(mut f: Field, move plan: rules.Plan) {
     f.battle = sim.Battle.new(move plan)
+    f.army_due = false
     f.stale = true
 }
 
@@ -35,7 +36,7 @@ pub fn Field.paint(mut f: Field, seconds: f32) -> bool {
     if !f.stale { return false }
     f.stale = false
     // STAND-IN: becomes `art.Painter.look(mut f.painter, f.lens)`.
-    paint_ground(mut f.painter.pixels, f.lens, f.struck)
+    paint_ground(mut f.painter.pixels, f.lens, .None)
     art.Painter.paint(mut f.painter, f.battle, seconds)
     true
 }
@@ -50,12 +51,17 @@ pub fn pixel_at(x: f32, y: f32, width: f32) -> (f32, f32) {
     (std.f32.clamp(x * scale, 0.0, w), std.f32.clamp(y * scale, 0.0, h))
 }
 
-/// Strikes the world under a pixel. The battle decides whether it counts.
-pub fn Field.tap(mut f: Field, px: f32, py: f32) {
-    // STAND-IN: becomes `sim.Battle.tap(mut f.battle, x, y)`.
-    f.struck = .Some(f.lens.to_world(px, py))
-    f.stale = true
+/// Strikes the world under a pixel. The battle decides whether it counts, and says so.
+pub fn Field.tap(mut f: Field, px: f32, py: f32) -> bool {
+    let (x, y) = f.lens.to_world(px, py)
+    sim.Battle.tap(mut f.battle, x, y)
 }
+
+pub fn Field.cast(mut f: Field, s: rules.Spell) { sim.Battle.cast(mut f.battle, s) }
+
+/// Gives the battle under way the army and the tap as they are now.
+/// STAND-IN: becomes `f.battle.reinforce(move troops, tap)`. Until then the next battle brings them.
+pub fn Field.reinforce(mut f: Field, move _troops: Vec<rules.Troop>, _tap: rules.Tap) { f.army_due = true }
 
 pub fn Field.zoom_at(mut f: Field, px: f32, py: f32, factor: f32) {
     f.lens.zoom_at(px, py, factor)
@@ -75,6 +81,9 @@ pub fn Field.reset(mut f: Field) {
 
 pub fn Field.outcome(f: Field) -> sim.Outcome { f.battle.outcome }
 pub fn Field.events(f: Field) -> [sim.Event] { f.battle.events.view_of() }
+pub fn Field.level(f: Field) -> u32 { f.battle.plan.level }
+/// Orcs on the field now.
+pub fn Field.orcs_here(f: Field) -> u32 { f.battle.foes }
 pub fn Field.orcs_left(f: Field) -> u32 { f.battle.left }
 pub fn Field.base_hp(f: Field) -> f32 { f.battle.base_hp }
 pub fn Field.base_full(f: Field) -> f32 { f.battle.plan.base_hp }

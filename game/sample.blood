@@ -1,0 +1,51 @@
+/// A player some days in, with a bit of everything, for pictures and tests. Made only by playing: every
+/// step is one the rules allow, so it is a profile that a real player could have.
+namespace game
+
+/// A Wednesday in 2025, in seconds since 1970.
+pub const SAMPLE_NOW: u64 = 1_750_000_000
+
+priv fn do_it(mut p: rules.Profile, d: Deed) { let _ = d.perform(mut p) catch { _ => Fruit.Nothing } }
+
+pub fn sample_player() -> Player {
+    let p = rules.Profile.new(11, SAMPLE_NOW - 7 * rules.DAY_SECONDS)
+    // A week of chests, for the gems.
+    for day in 0..7u64 {
+        for n in 0..rules.CHESTS_A_DAY.to_u64() {
+            p.pass(rules.CHEST_SECONDS, SAMPLE_NOW - (7 - day) * rules.DAY_SECONDS + (n + 1) * 60)
+            do_it(mut p, .OpenChest)
+        }
+    }
+    p.pass(0.0, SAMPLE_NOW)
+    // A first run through all of zone 1.
+    for _ in 0..20u64 { p.level_cleared() }
+    p.killed(.Elite, 1.0e15)
+    do_it(mut p, .Prestige)
+    for u in [rules.Upgrade.UnitSlots, .UnitSlots, .UnitSlots, .CashMultiplier, .CashMultiplier, .SpawnRate] { do_it(mut p, .BuyUpgrade(u)) }
+    for _ in 0..3u64 { do_it(mut p, .Reveal) }
+    do_it(mut p, .BuyUpgrade(.HeavyHand))
+    for _ in 0..5u64 { do_it(mut p, .BuyStep(.Warrior)) }
+    for s in [rules.Soldier.Archer, .Valkyrie] { do_it(mut p, .OpenPath(s)) }
+    do_it(mut p, .Summon(.One))
+    do_it(mut p, .Summon(.Ten))
+    do_it(mut p, .BuySkillSlot)
+    let slot: u64 = 0
+    for s in rules.SKILLS {
+        if slot < p.skill_slots().len() && !(p.mastery(s) is .Unknown) {
+            do_it(mut p, .Equip { slot, skill: s })
+            slot += 1
+        }
+    }
+    // A second run, now in zone 2.
+    do_it(mut p, .Travel(2))
+    for _ in 0..11u64 { p.level_cleared() }
+    p.killed(.Elite, 3.0e6)
+    for _ in 0..4u64 { if p.offer() is .Two { a, .. } { do_it(mut p, .TakeUnit(a)) } }
+    for _ in 0..6u64 { for slot in 0..p.army().len { do_it(mut p, .BuyLevels { slot, lot: .Ten }) } }
+    for _ in 0..460u64 { p.killed(.Orc, 90.0) }
+    p.killed(.Brute, 12_345.0)
+    p.pass(20.0, SAMPLE_NOW + 20)
+    do_it(mut p, .StartBoost)
+    do_it(mut p, .ClaimQuest(0))
+    Player { profile: move p }
+}

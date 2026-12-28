@@ -19,16 +19,24 @@ pub const BASE_H: f32 = 32.0
 pub const BAR_H: f32 = 10.0
 pub const SKILLS_H: f32 = 60.0
 pub const TABS_H: f32 = 56.0
-/// The panel never shrinks below about one and a half rows.
-pub const PANEL_MIN: f32 = 100.0
+/// The army panel always has room for its tools and two rows.
+pub const PANEL_MIN: f32 = 176.0
+/// The other panels take this share of the window, for they are read rather than glanced at.
+pub const PANEL_SHARE: f32 = 0.42
+/// The buttons that buy.
+pub const BUY_W: f32 = 88.0
+pub const ICON: f32 = 40.0
 
+pub const TEXT_HUGE: f32 = 24.0
 pub const TEXT_BIG: f32 = 20.0
 pub const TEXT: f32 = 14.0
 pub const TEXT_SMALL: f32 = 12.0
+pub const TEXT_TINY: f32 = 11.0
 
 pub const SLATE: u32 = 0x14181f
 pub const SLATE_RAISED: u32 = 0x1e242e
 pub const SLATE_LINE: u32 = 0x343d4b
+pub const SLATE_EDGE: u32 = 0x4b576a
 pub const INK: u32 = 0xf2ede4
 pub const INK_DIM: u32 = 0xa9b2c0
 pub const TORCH: u32 = 0xffb347
@@ -37,6 +45,8 @@ pub const BLUE_LIT: u32 = 0x3b7ae0
 pub const BLUE_DEEP: u32 = 0x1b4a99
 pub const HEALTH: u32 = 0x57b36a
 pub const DANGER: u32 = 0xe0563f
+/// Danger as words, bright enough to read on glass.
+pub const DANGER_INK: u32 = 0xff8a75
 
 pub fn colour(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
 
@@ -74,4 +84,33 @@ pub fn tab_style(chosen: bool) -> ui.Style {
         pad: ui.Insets.zero()
         ..text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, if chosen { TORCH } else { INK_DIM })
     }
+}
+
+/// Words of a panel: names, then everything about them.
+pub fn name_style() -> ui.Style { text_style(TEXT, ui.FACE_SEMIBOLD, INK) }
+pub fn dim_style() -> ui.Style { text_style(TEXT_SMALL, ui.FACE_MEDIUM, INK_DIM) }
+/// Digits of one width, for numbers that change while they are looked at.
+pub fn count_style(size: f32, rgb: u32) -> ui.Style { text_style(size, ui.FACE_TABULAR_MONO, rgb) }
+
+/// Blue is for spending and going on; a quiet button only changes what is shown or how things are done.
+@derive(Copy, Eq)
+pub enum Tone { Blue, Quiet, Refused, Chosen }
+
+pub fn press_style(tone: Tone) -> ui.Style {
+    let (bg, edge, ink) = match tone {
+        .Blue => { return button_style() }
+        .Quiet => (SLATE_LINE, SLATE_EDGE, INK)
+        .Refused => (SLATE_RAISED, SLATE_LINE, INK_DIM)
+        .Chosen => (SLATE_LINE, TORCH, TORCH)
+    }
+    ui.Style {
+        bg: .Some(colour(bg)), hover_bg: .Some(colour(SLATE_EDGE)), pressed_bg: .Some(colour(BLUE_DEEP))
+        border: .Some(colour(edge)), border_w: if tone is .Chosen { 1.5 } else { 1.0 }, color: .Some(colour(ink))
+        ..button_style()
+    }
+}
+
+/// Ink that tells rarities apart; the word is always there as well.
+pub fn rarity_ink(r: rules.Rarity) -> u32 {
+    match r { .Common => 0xc3cad6, .Uncommon => 0x7fd09a, .Rare => 0x7fb2f5, .Legendary => 0xc79bf2, .Mythic => 0xff8a8a }
 }

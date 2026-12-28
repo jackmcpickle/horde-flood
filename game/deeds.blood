@@ -1,0 +1,118 @@
+/// Everything a panel can do to the profile. A deed either happens or is refused, and then nothing changes.
+namespace game
+
+@derive(Copy, Eq, Show)
+pub enum Deed {
+    BuyLevels { slot: u64, lot: rules.Lot }
+    TakeUnit(rules.Soldier)
+    Reroll
+    StartBoost
+    Summon(rules.Pull)
+    LevelSkill(rules.Skill)
+    Equip { slot: u64, skill: rules.Skill }
+    BuySkillSlot
+    Reveal
+    BuyUpgrade(rules.Upgrade)
+    OpenPath(rules.Soldier)
+    BuyStep(rules.Soldier)
+    Prestige
+    Travel(u32)
+    ClaimQuest(u64)
+    OpenChest
+    ClaimAway
+}
+
+/// What a deed brought that the player should hear of.
+@derive(Eq)
+pub enum Fruit {
+    Nothing
+    Gems(u64)
+    Cash(f64)
+    /// Crowns, for a run that is over.
+    NewRun(u64)
+    Skills(Vec<rules.Skill>)
+}
+
+pub fn Deed.perform(d: Deed, mut p: rules.Profile) -> Fruit fails { rules.Refusal } {
+    match d {
+        .BuyLevels { slot, lot } => { let _ = p.buy_levels(slot, lot)? }
+        .TakeUnit(kind) => p.take_unit(kind)?
+        .Reroll => p.reroll()?
+        .StartBoost => p.start_boost()?
+        .Summon(pull) => { return .Skills(p.summon(pull)?) }
+        .LevelSkill(s) => p.level_skill(s)?
+        .Equip { slot, skill } => p.equip(slot, skill)?
+        .BuySkillSlot => p.buy_skill_slot()?
+        .Reveal => { let _ = p.reveal()? }
+        .BuyUpgrade(u) => p.buy_upgrade(u)?
+        .OpenPath(s) => p.open_path(s)?
+        .BuyStep(s) => { let _ = p.buy_step(s)? }
+        .Prestige => { return .NewRun(p.prestige()?) }
+        .Travel(zone) => { return .NewRun(p.travel(zone)?) }
+        .ClaimQuest(ix) => { return .Gems(p.claim_quest(ix)?) }
+        .OpenChest => { return match p.open_chest()? { .Gems(n) => .Gems(n), .Cash(x) => .Cash(x) } }
+        .ClaimAway => { return .Cash(p.claim_offline()?) }
+    }
+    .Nothing
+}
+
+/// Why the profile would refuse a deed now, without trying it: a button says so before it is pressed.
+/// The rules decide again when it is.
+pub fn Deed.refusal(d: Deed, p: rules.Profile) -> Option<rules.Refusal> {
+    match d {
+        .BuyLevels { slot, lot } => {
+            let q = p.quote(slot, lot) catch { r => return .Some(r) }
+            short_of(q.price > p.cash(), .NotEnoughCash)
+        }
+        .TakeUnit(kind) => {
+            let offered = match p.offer() { .Full => false, .One(a) => a == kind, .Two { a, b, .. } => a == kind || b == kind }
+            if !offered { .Some(.NotOffered) } else { short_of((p.offer_price() ?? 0.0) > p.cash(), .NotEnoughCash) }
+        }
+        .Reroll => short_of(!(p.offer() is .Two { reroll: true, .. }), .NoReroll)
+        .StartBoost => short_of(p.boost_left() >= rules.BOOST_FULL, .BoostFull)
+        .Summon(pull) => short_of(p.summon_price(pull) > p.gems(), .NotEnoughGems)
+        .LevelSkill(s) => match p.mastery(s) {
+            .Unknown => .Some(.SkillUnknown)
+            .Known { level, copies } => {
+                if level >= rules.MAX_SKILL_LEVEL { .Some(.Maxed) } else { short_of(copies < rules.copies_needed(level), .NotEnoughCopies) }
+            }
+        }
+        .Equip { slot, skill } => {
+            if p.mastery(skill) is .Unknown { .Some(.SkillUnknown) } else { short_of(slot >= p.skill_slots().len(), .SlotClosed) }
+        }
+        .BuySkillSlot => match p.skill_slot_price() {
+            .None => .Some(.AllSlotsOpen)
+            .Some(price) => short_of(price > p.gems(), .NotEnoughGems)
+        }
+        .Reveal => match p.next_reveal() {
+            .None => .Some(.AllRevealed)
+            .Some(u) => short_of(u.reveal_price() > p.crowns(), .NotEnoughCrowns)
+        }
+        .BuyUpgrade(u) => {
+            if !p.is_revealed(u) { return .Some(.StillHidden) }
+            match u.price(p.rank(u)) { .None => .Some(.Maxed), .Some(price) => short_of(price > p.crowns(), .NotEnoughCrowns) }
+        }
+        .OpenPath(s) => match p.path_next(s) {
+            .Opening { price } => short_of(price > p.crowns(), .NotEnoughCrowns)
+            .Buying(_) | .Finished => .Some(.PathOpen)
+        }
+        .BuyStep(s) => match p.path_next(s) {
+            .Opening { .. } => .Some(.PathClosed)
+            .Buying(step) => short_of(step.price > p.crowns(), .NotEnoughCrowns)
+            .Finished => .Some(.Maxed)
+        }
+        .Prestige => short_of(p.peak() < rules.PRESTIGE_LEVEL, .LevelTooLow)
+        .Travel(zone) => {
+            if zone == p.zone() { .Some(.AlreadyThere) } else { short_of(zone == 0 || zone > p.zones_open(), .ZoneClosed) }
+        }
+        .ClaimQuest(ix) => {
+            if ix >= rules.DAILY { return .Some(.NoSuchQuest) }
+            let q = p.quests()[ix]
+            if q.progress is .Claimed { .Some(.QuestClaimed) } else { short_of(!q.ready(), .QuestUnfinished) }
+        }
+        .OpenChest => match p.chest() { .Ready => .None, .Waiting(_) => .Some(.ChestNotReady), .Gone => .Some(.NoChestsToday) }
+        .ClaimAway => short_of(p.offline_cash() <= 0.0, .NothingToClaim)
+    }
+}
+
+priv fn short_of(lacking: bool, r: rules.Refusal) -> Option<rules.Refusal> { if lacking { .Some(r) } else { .None } }
