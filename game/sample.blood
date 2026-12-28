@@ -1,0 +1,49 @@
+/// A player some days in, with a bit of everything, for pictures and tests. Made only by playing: every
+/// step is one the rules allow, so it is a profile that a real player could have.
+namespace game
+
+/// A Wednesday in 2025, in seconds since 1970.
+pub const SAMPLE_NOW: u64 = 1_750_000_000
+
+pub fn sample_player() -> Player {
+    let p = rules.Profile.new(11, SAMPLE_NOW - 7 * rules.DAY_SECONDS)
+    // A week of chests, for the gems.
+    for day in 0..7u64 {
+        for n in 0..rules.CHESTS_A_DAY.to_u64() {
+            p.pass(rules.CHEST_SECONDS, SAMPLE_NOW - (7 - day) * rules.DAY_SECONDS + (n + 1) * 60)
+            let _ = Deed.OpenChest.attempt(mut p)
+        }
+    }
+    p.pass(0.0, SAMPLE_NOW)
+    // A first run through all of zone 1.
+    for _ in 0..20u64 { p.level_cleared() }
+    p.killed(.Elite, 1.0e15)
+    let _ = Deed.Prestige.attempt(mut p)
+    for u in [rules.Upgrade.UnitSlots, .UnitSlots, .UnitSlots, .CashMultiplier, .CashMultiplier, .SpawnRate] { let _ = Deed.BuyUpgrade(u).attempt(mut p) }
+    for _ in 0..3u64 { let _ = Deed.Reveal.attempt(mut p) }
+    let _ = Deed.BuyUpgrade(.HeavyHand).attempt(mut p)
+    for _ in 0..5u64 { let _ = Deed.BuyStep(.Warrior).attempt(mut p) }
+    for s in [rules.Soldier.Archer, .Valkyrie] { let _ = Deed.OpenPath(s).attempt(mut p) }
+    let _ = Deed.Summon(.One).attempt(mut p)
+    let _ = Deed.Summon(.Ten).attempt(mut p)
+    let _ = Deed.BuySkillSlot.attempt(mut p)
+    let slot: u64 = 0
+    for s in rules.SKILLS {
+        if slot < p.skill_slots().len() && !(p.mastery(s) is .Unknown) {
+            let _ = Deed.Equip { slot, skill: s }.attempt(mut p)
+            slot += 1
+        }
+    }
+    // A second run, now in zone 2.
+    let _ = Deed.Travel(2).attempt(mut p)
+    for _ in 0..11u64 { p.level_cleared() }
+    p.killed(.Elite, 3.0e6)
+    for _ in 0..4u64 { if p.offer() is .Two { a, .. } { let _ = Deed.TakeUnit(a).attempt(mut p) } }
+    for _ in 0..6u64 { for slot in 0..p.army().len { let _ = Deed.BuyLevels { slot, lot: .Ten }.attempt(mut p) } }
+    for _ in 0..460u64 { p.killed(.Orc, 90.0) }
+    p.killed(.Brute, 12_345.0)
+    p.pass(20.0, SAMPLE_NOW + 20)
+    let _ = Deed.StartBoost.attempt(mut p)
+    let _ = Deed.ClaimQuest(0).attempt(mut p)
+    Player { profile: move p, auto: true }
+}

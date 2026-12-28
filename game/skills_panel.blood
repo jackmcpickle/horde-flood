@@ -1,0 +1,124 @@
+/// The skills panel, and the row of skill buttons under the battlefield.
+namespace game
+
+/// Slots there can ever be.
+pub const SKILL_SLOTS: u64 = 3
+
+/// Three skills and AUTO, always in reach.
+pub fn skill_row(a: App, mut v: ui.View<Msg>) {
+    v.row("skills", ui.Box { h: .Fixed { pt: SKILLS_H }, gap: GAP, pad: ui.Insets.xy(EDGE, GAP) }) { mut v =>
+        for slot in 0..SKILL_SLOTS { v.col_ix(slot, ui.Box {}) { mut v => cast_button(a, mut v, slot) } }
+        let auto = a.player.auto
+        let press_auto = Press { name: "Cast skills by themselves", main: "AUTO", sub: if auto { "on" } else { "off" }, chosen: auto, quiet: true }
+        press(mut v, "auto", .Fill, press_auto, .ToggledAuto)
+    }
+}
+
+priv fn cast_button(a: App, mut v: ui.View<Msg>, slot: u64) {
+    let slots = a.player.profile.skill_slots()
+    if slot >= slots.len {
+        press(mut v, "cast", .Fill, Press { name: "Skill slot ${slot + 1}", main: "Locked", refused: .Some(.SlotClosed) }, .Cast(slot))
+        return
+    }
+    let .Some(skill) = slots[slot] else {
+        press(mut v, "cast", .Fill, Press { name: "Skill slot ${slot + 1} is empty. Pick a skill", main: "Empty", sub: "pick one", quiet: true }, .Cast(slot))
+        return
+    }
+    let wait = a.cooldowns[skill.ix()]
+    let ready = wait <= 0.0
+    let name = if ready { "Cast ${skill.name()}" } else { "${skill.name()}. ${ready_in(wait)}" }
+    v.stack("cast", ui.Box { h: .Fixed { pt: TOUCH } }) { mut v =>
+        action(mut v, name, press_style(if ready && a.fighting() { .Blue } else { .Refused }), false, .Cast(slot))
+        v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: GAP_SMALL }) { mut v =>
+            v.decorative()
+            icon(a, mut v, "icon", .Skill(skill), 30.0)
+            let state = if ready { "Cast" } else { rules.fmt_time(std.f64.ceil(wait)) }
+            v.text_box("state", state, .Fixed { pt: 30.0 }, .Hug, v.style(count_style(TEXT_SMALL, if ready { INK } else { INK_DIM })))
+        }
+    }
+}
+
+pub fn skills_rows(a: App, mut v: ui.View<Msg>) {
+    summoner(a, mut v)
+    slot_picker(a, mut v)
+    for i in 0..rules.SKILLS.len {
+        let skill = rules.SKILLS[i]
+        if a.player.profile.mastery(skill) is .Known { level: n, copies } { v.row_ix(i, slab(mut v)) { mut v => known(a, mut v, skill, n, copies) } }
+    }
+    subheading(mut v, "unknown", "Not found yet")
+    for i in 0..rules.SKILLS.len {
+        let skill = rules.SKILLS[i]
+        if a.player.profile.mastery(skill) is .Unknown { v.row_ix(i, slab(mut v)) { mut v =>
+            icon(a, mut v, "icon", .Skill(skill), 30.0)
+            lines(mut v, "text", skill.name(), ["${rarity(skill.rarity())}. ${effect(skill)}"])
+        } }
+    }
+}
+
+priv fn known(a: App, mut v: ui.View<Msg>, skill: rules.Skill, n: u32, copies: u32) {
+    icon(a, mut v, "icon", .Skill(skill), ICON)
+    v.col("text", ui.Box { gap: 1.0 }) { mut v =>
+        v.text_box("name", skill.name(), .Fill, .Hug, v.style(name_style()))
+        v.text("rarity", rarity(skill.rarity()), v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, rarity_ink(skill.rarity()))))
+        v.text("level", level(n), v.style(dim_style()))
+    }
+    let need = rules.copies_needed(n)
+    let up = Press { name: "Level up ${skill.name()}, $copies of $need copies", main: "Level up", sub: "$copies/$need copies" }
+    deed_button(a, mut v, "level", .Fixed { pt: 80.0 }, up, .LevelSkill(skill))
+    let at: Option<u64> = .None
+    let slots = a.player.profile.skill_slots()
+    for i in 0..slots.len { if slots[i] == .Some(skill) { at = .Some(i) } }
+    let equip = match at {
+        .Some(i) => Press { name: "${skill.name()} is in slot ${i + 1}", main: "Slot ${i + 1}", chosen: true }
+        .None => Press { name: "Put ${skill.name()} in slot ${a.slot + 1}", main: "Equip", sub: "slot ${a.slot + 1}", quiet: true }
+    }
+    deed_button(a, mut v, "equip", .Fixed { pt: 60.0 }, equip, .Equip { slot: a.slot, skill })
+}
+
+/// Which slot the equip buttons fill, and buying the next.
+priv fn slot_picker(a: App, mut v: ui.View<Msg>) {
+    let slots = a.player.profile.skill_slots()
+    subheading(mut v, "slots title", "Your skills")
+    v.row("slots", ui.Box { gap: GAP }) { mut v =>
+        for i in 0..SKILL_SLOTS {
+            v.col_ix(i, ui.Box {}) { mut v =>
+                if i < slots.len {
+                    let what = if slots[i] is .Some(s) { s.name() } else { "Empty" }
+                    press(mut v, "slot", .Fill, Press { name: "Fill slot ${i + 1}, now ${what}", main: "Slot ${i + 1}", sub: short_name(what), chosen: i == a.slot, quiet: true }, .ChoseSlot(i))
+                } else if i == slots.len {
+                    let cost = gems(a.player.profile.skill_slot_price() ?? 0)
+                    deed_button(a, mut v, "slot", .Fill, Press { name: "Open skill slot ${i + 1} for $cost", main: "Open slot", sub: cost.clone() }, .BuySkillSlot)
+                } else {
+                    press(mut v, "slot", .Fill, Press { name: "Skill slot ${i + 1}", main: "Locked", refused: .Some(.SlotClosed) }, .ChoseSlot(i))
+                }
+            }
+        }
+    }
+}
+
+priv fn summoner(a: App, mut v: ui.View<Msg>) {
+    let p = a.player.profile
+    let at = p.summoner()
+    let odds = rules.SUMMONER[(at.level - 1).to_u64()]
+    v.col("summon", ui.Box { align: .Start, ..slab(mut v) }) { mut v =>
+        let more = if odds.summons == 0 { "Best odds reached" } else { "${odds.summons - at.done} more for better odds" }
+        lines(mut v, "title", "Summoner level ${at.level}", [more])
+        v.row("odds", ui.Box { justify: .SpaceBetween }) { mut v =>
+            for i in 0..rules.RARITIES.len {
+                let r = rules.RARITIES[i]
+                v.col_ix(i, ui.Box { w: .Hug }) { mut v =>
+                    v.text("chance", "${odds.chance[i]}%", v.style(name_style()))
+                    v.text("name", rarity(r), v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, rarity_ink(r))))
+                }
+            }
+        }
+        v.row("buttons", ui.Box { gap: GAP }) { mut v =>
+            let one = p.summon_price(.One)
+            let cost = if one == 0 { "free" } else { gems(one) }
+            deed_button(a, mut v, "one", .Fill, Press { name: "Summon a skill, $cost", main: "Summon 1", sub: cost.clone() }, .Summon(.One))
+            let ten = gems(p.summon_price(.Ten))
+            deed_button(a, mut v, "ten", .Fill, Press { name: "Summon ten skills, $ten", main: "Summon 10", sub: ten.clone() }, .Summon(.Ten))
+        }
+        if a.drawn.len() > 0 { note(mut v, "drawn", "You got ${drawn(a.drawn)}") }
+    }
+}

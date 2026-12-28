@@ -92,10 +92,19 @@ pub fn Profile.skill_cast(mut p: Profile) { tally(mut p, .SkillsCast, 1.0) }
 
 /// An orc died. `gold` is the band's, with every multiplier in it already.
 pub fn Profile.killed(mut p: Profile, foe: Foe, gold: f64) {
-    if gold > 0.0 { p.fresh_gold = std.f64.min(p.fresh_gold + gold, MAX_CASH) }
-    earn(mut p, gold)
+    spoils(mut p, gold)
     tally(mut p, .OrcsKilled, 1.0)
     if foe.big() { tally(mut p, .BigOrcsKilled, 1.0) }
+}
+
+/// The army broke through. `gold` is what the orcs left behind would have paid; none of them died, so no
+/// quest counts them.
+pub fn Profile.broke_through(mut p: Profile, gold: f64) { spoils(mut p, gold) }
+
+/// Gold won in battle counts towards the gold rate too.
+priv fn spoils(mut p: Profile, gold: f64) {
+    if gold > 0.0 { p.fresh_gold = std.f64.min(p.fresh_gold + gold, MAX_CASH) }
+    earn(mut p, gold)
 }
 
 /// What a cleared level brought besides gold.

@@ -1,0 +1,199 @@
+/// Each panel's buttons do what they say, and say why when they can't.
+namespace game
+
+test "buying levels takes the lot that is chosen, and pays for it" {
+    let b = Bench.tall(.Army)
+    let had = b.app.player.profile.army()[0].level
+    let cash_before = b.app.player.profile.cash()
+    b.click_on("Buy x10")
+    b.click_on("Buy 10 levels of Warrior")
+    assert b.app.player.profile.army()[0].level == had + 10 && b.app.player.profile.cash() < cash_before
+    b.click_on("Buy Max")
+    let q = b.app.player.profile.quote(0, .Max)?
+    b.click_on("Buy ${counted(q.levels.to_u64(), "level", "levels")} of Warrior")
+    assert b.app.player.profile.army()[0].level == had + 10 + q.levels
+}
+
+test "a unit bought in the middle of a battle marches in that battle" {
+    let b = Bench.tall(.Army)
+    b.wait()
+    b.app.player.profile.killed(.Elite, 1.0e9)
+    b.look()
+    let units = b.app.player.profile.army().len
+    b.click_on("Take the")
+    assert b.app.player.profile.army().len == units + 1
+    let kind = b.app.player.profile.army()[units].kind
+    let time = b.app.field.battle.time
+    let marches = false
+    for _ in 0..20u64 {
+        b.wait()
+        let marks: Vec<sim.Mark> = []
+        b.app.field.battle.marks(mut marks)
+        for m in marks { if m.look == .Soldier(kind) { marches = true } }
+        if marches { break }
+    }
+    assert marches && b.app.field.battle.time > time
+}
+
+test "the Boost doubles the soldiers of the battle under way, and stops doing so when it ends" {
+    let b = Bench.new(400.0, 3000.0)
+    let plain = b.app.field.battle.plan().troops[0].rate
+    b.click_on("Boost")
+    assert near(b.app.field.battle.plan().troops[0].rate, plain * 2.0) && b.button("Boost").contains("5m 00s left")
+    b.app.player.profile.pass(299.0, SAMPLE_NOW + 299)
+    for _ in 0..3u64 { b.app.pass(0.9, SAMPLE_NOW + 300) }
+    assert b.app.player.profile.boost_left() == 0.0 && near(b.app.field.battle.plan().troops[0].rate, plain)
+}
+
+test "a refused button says why, and nothing changes" {
+    let b = Bench.new(400.0, 3000.0)
+    let cases: [(Tab, str, str); 6] = [
+        (.Army, "Buy 1 level", "Not enough cash"), (.Army, "Take the", "Not enough cash"), (.Skills, "Summon ten", "Not enough gems")
+        (.Prestige, "Prestige for", "Reach level 10 first"), (.Map, "Travel to zone 2", "Clear level 20"), (.Prestige, "Raise Cash", "Not enough crowns")
+    ]
+    let before = b.app.player.profile.encode()
+    for c in cases {
+        b.app.tab = c.0
+        b.app.notice = Notice {}
+        b.look()
+        std.test.assert_eq(c.1, b.button(c.1).contains(c.2), true)
+        b.click_on(c.1)
+        std.test.assert_eq(c.1, b.app.notice.refused && b.app.notice.text.contains(c.2), true)
+        assert b.app.asked is .None
+    }
+    assert b.app.player.profile.encode() == before
+}
+
+test "a first summons is free, can be equipped, and then cast once until it has cooled" {
+    let b = Bench.new(400.0, 3000.0)
+    // An empty slot leads to the skills.
+    b.click_on("Skill slot 1")
+    assert b.app.tab is .Skills
+    b.click_on("Summon a skill, free")
+    assert b.app.drawn.len() == 1 && b.shows("You got")
+    let skill = b.app.drawn[0]
+    b.click_on("Put ${skill.name()} in slot 1")
+    assert b.app.player.profile.skill_slots()[0] == .Some(skill)
+    b.click_on("Cast ${skill.name()}")
+    assert b.app.field.battle.casts.len() > 0 && b.app.cooldowns[skill.ix()] > 0.0
+    let casts = b.app.field.battle.casts_made
+    b.press(.Char { ch: 'q' })
+    assert b.app.field.battle.casts_made == casts && b.app.notice.text.contains("Ready in")
+}
+
+test "AUTO casts by itself once there are orcs" {
+    let b = Bench.tall(.Army)
+    b.click_on("Cast skills by themselves")
+    assert b.app.player.auto && b.app.field.battle.casts_made == 0
+    for _ in 0..3u64 { b.wait() }
+    assert b.app.field.battle.casts_made >= 2
+}
+
+test "equipping fills the chosen slot" {
+    let b = Bench.tall(.Skills)
+    let second = b.app.player.profile.skill_slots()[1]
+    b.click_on("Fill slot 2")
+    b.click_on("Put ")
+    let now = b.app.player.profile.skill_slots()[1]
+    assert b.app.slot == 1 && now is .Some(_) && now != second
+}
+
+test "a prestige asks first, and no means no" {
+    let b = Bench.tall(.Prestige)
+    let before = b.app.player.profile.encode()
+    b.click_on("Prestige for")
+    assert b.app.asked == .Some(.Prestige) && b.shows(KEPT) && b.shows(LOST)
+    b.press(.Escape)
+    assert b.app.asked is .None
+    b.click_on("Prestige for")
+    b.click_on("Not now")
+    assert b.app.asked is .None && b.app.player.profile.encode() == before
+}
+
+test "a question takes the keyboard, and Enter alone never ends a run" {
+    let b = Bench.tall(.Prestige)
+    b.click_on("Prestige for")
+    b.look()
+    assert b.scene.focused() == cancel_id()
+    b.press(.Enter)
+    assert b.app.asked is .None && b.app.player.profile.peak() > 1
+}
+
+test "a prestige keeps and resets the right things, and saves at once" {
+    let b = Bench.tall(.Prestige)
+    let p = b.app.player.profile.clone()
+    let due = p.crowns_due()
+    b.click_on("Prestige for")
+    b.click_on("Prestige for ${crowns(due)}?")
+    let q = b.app.player.profile
+    assert q.cash() == 0.0 && q.level() == 1 && q.army().len == 1 && q.army()[0].level == 1 && b.app.field.level() == 1
+    assert q.crowns() == p.crowns() + due && q.gems() == p.gems() && q.zone() == p.zone() && q.zones_open() == p.zones_open()
+    for u in rules.UPGRADES { assert q.rank(u) == p.rank(u) }
+    for s in rules.SKILLS { assert q.mastery(s) == p.mastery(s) }
+    for s in rules.SOLDIERS { assert q.path(s) == p.path(s) }
+    assert b.app.save_now && b.app.asked is .None
+}
+
+test "crowns buy upgrades, reveals and steps" {
+    let b = Bench.tall(.Prestige)
+    let p = b.app.player.profile.clone()
+    b.click_on("Raise Cash Multiplier")
+    b.click_on("Reveal")
+    b.click_on("Warrior: ")
+    b.click_on("Open the path of the Wizard")
+    let q = b.app.player.profile
+    assert q.rank(.CashMultiplier) == p.rank(.CashMultiplier) + 1 && q.next_reveal() != p.next_reveal()
+    assert q.path(.Warrior) != p.path(.Warrior) && q.path(.Wizard) is .Open(0) && q.crowns() < p.crowns()
+}
+
+test "travel asks, then begins a run in the other zone" {
+    let b = Bench.tall(.Map)
+    b.click_on("Travel to zone 1")
+    b.click_on("Travel to zone 1?")
+    assert b.app.player.profile.zone() == 1 && b.app.field.battle.plan().zone == 1 && b.app.field.level() == 1 && b.app.save_now
+}
+
+test "quests pay once, and the chest makes the player wait" {
+    let b = Bench.tall(.Quests)
+    let had = b.app.player.profile.gems()
+    b.click_on("Claim 5 gems for")
+    // The first is claimed already.
+    assert b.app.player.profile.gems() == had && b.app.notice.text == "Already claimed"
+    for f in b.buttons() { if f.name.starts_with("Claim") && !f.name.contains(". ") { b.click_on(f.name); break } }
+    assert b.app.player.profile.gems() == had + rules.QUEST_GEMS
+    assert b.button("Open the chest").contains("not ready")
+}
+
+test "coming back pays once, through a card that hides the rest" {
+    let b = Bench.tall(.Army)
+    let had = b.app.player.profile.cash()
+    b.app.pass(7200.0, SAMPLE_NOW + 7220)
+    b.look()
+    let earned = b.app.player.profile.offline_cash()
+    assert earned > 0.0 && b.shows("Welcome back")
+    // Keys behind the card are off.
+    b.press(.Char { ch: '3' })
+    assert b.app.tab is .Army
+    b.click_on("Claim")
+    assert !b.shows("Welcome back") && b.app.player.profile.cash() == had + earned
+}
+
+test "how a battle ended is over the field for a moment" {
+    let b = Bench.tall(.Army)
+    let level_now = b.app.field.level()
+    b.app.field.battle.outcome = .Cleared
+    b.app.pass(0.05, SAMPLE_NOW + 20)
+    b.look()
+    assert b.shows("Level $level_now cleared") && b.app.field.level() == level_now
+    for _ in 0..3u64 { b.wait() }
+    assert !b.shows("cleared") && b.app.field.level() == level_now + 1
+}
+
+test "every banner has a title and a line, the breakthrough too" {
+    let win = Banner.Breakthrough { level: 3, orcs: 1200, gold: 500.0, clear: rules.Clear { gems: 0, opened: .None } }
+    assert win.title() == "Breakthrough!" && win.detail() == "Level 3 won. +$$500 for the last 1.2K orcs"
+    let opened = Banner.Cleared { level: 20, clear: rules.Clear { gems: 100, opened: .Some(2) } }
+    let both = Banner.Breakthrough { level: 20, orcs: 9, gold: 1.0, clear: rules.Clear { gems: 100, opened: .Some(2) } }
+    assert both.title() == "Breakthrough!" && both.detail() == opened.detail()
+    assert opened.detail() == "Zone 2 is open. +100 gems" && (Banner.BaseLost { back_to: 4 }).detail().contains("level 4")
+}

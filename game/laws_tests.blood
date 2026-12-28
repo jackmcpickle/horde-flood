@@ -1,0 +1,124 @@
+/// Whatever is pressed, in whatever order, the player is left with a sound profile, a battle that fights
+/// with what they own, and a window that can be drawn.
+namespace game
+
+priv fn any_soldier(mut t: std.Tape) -> rules.Soldier { rules.SOLDIERS[t.pick(10)] }
+priv fn any_skill(mut t: std.Tape) -> rules.Skill { rules.SKILLS[t.pick(15)] }
+priv fn any_lot(mut t: std.Tape) -> rules.Lot { [rules.Lot.One, .Ten, .Max][t.pick(3)] }
+priv fn any_point(mut t: std.Tape) -> (f32, f32) { (t.int_span(-50, 450).to_f32(), t.int_span(-50, 600).to_f32()) }
+
+/// Slots, zones and quests go past the last, for a message may be older than the screen.
+priv fn any_deed(mut t: std.Tape) -> Deed {
+    match t.pick(17) {
+        0 => .BuyLevels { slot: t.pick(8), lot: any_lot(mut t) }
+        1 => .TakeUnit(any_soldier(mut t))
+        2 => .Reroll
+        3 => .StartBoost
+        4 => .Summon(if t.bool() { .Ten } else { .One })
+        5 => .LevelSkill(any_skill(mut t))
+        6 => .Equip { slot: t.pick(4), skill: any_skill(mut t) }
+        7 => .BuySkillSlot
+        8 => .Reveal
+        9 => .BuyUpgrade(rules.UPGRADES[t.pick(12)])
+        10 => .OpenPath(any_soldier(mut t))
+        11 => .BuyStep(any_soldier(mut t))
+        12 => .Prestige
+        13 => .Travel(t.pick(5).to_u32())
+        14 => .ClaimQuest(t.pick(7))
+        15 => .OpenChest
+        _ => .ClaimAway
+    }
+}
+
+priv fn any_touch(mut t: std.Tape) -> Touch {
+    let (x, y) = any_point(mut t)
+    match t.pick(5) { 0 => .Down { x, y }, 1 => .Move { x, y }, 2 => .Up { x, y }, 3 => .Cancel, _ => .Wheel { x, y, dy: t.int_span(-300, 300).to_f32() } }
+}
+
+priv fn any_msg(mut t: std.Tape) -> Msg {
+    match t.pick(20) {
+        0 | 1 => .Touched { touch: any_touch(mut t), width: 400.0 }
+        2 => .Struck
+        3 => .ZoomedIn
+        4 => .ZoomedOut
+        5 => .ZoomReset
+        6 => .Chose(TABS[t.pick(5)])
+        7 => .ChoseLot(any_lot(mut t))
+        8 => .ChoseSlot(t.pick(4))
+        9 => .Cast(t.pick(4))
+        10 => .ToggledAuto
+        11 => .Asked(any_deed(mut t))
+        12 => .Dismissed
+        13 => .Hovered { at: if t.bool() { .Some(any_point(mut t)) } else { .None } }
+        _ => .Did(any_deed(mut t))
+    }
+}
+
+/// The battle fights with the army that the player has.
+priv fn armed(a: App) -> bool {
+    let mine = a.player.profile.troops()
+    let theirs = a.field.battle.plan()
+    if mine.len() != theirs.troops.len() || a.player.profile.tap().damage != theirs.tap.damage { return false }
+    for i in 0..mine.len() {
+        let (m, t) = (mine[i], theirs.troops[i])
+        if m.kind != t.kind || m.rate != t.rate || m.stats.damage != t.stats.damage || m.stats.hp != t.stats.hp { return false }
+    }
+    true
+}
+
+priv fn saves(a: App) -> bool {
+    let .Some(again) = Player.from_save(a.player.to_save()) else { return false }
+    again.profile == a.player.profile && again.auto == a.player.auto
+}
+
+/// Plays random messages with time in between. `sloppy` is the planted bug: a purchase that the battle
+/// under way never hears of.
+priv fn holds(mut t: std.Tape, rich: Player, mut scene: ui.Scene<Msg>, sloppy: bool) -> bool {
+    let a = App.new(if t.bool() { rich.clone() } else { Player.new(t.pick(1000), SAMPLE_NOW) }, 1)
+    let now = SAMPLE_NOW + 20
+    for _ in 0..1 + t.pick(12) {
+        let msg = any_msg(mut t)
+        if sloppy && msg is .Did(.BuyLevels { .. }) {
+            if msg is .Did(deed) { let _ = deed.attempt(mut a.player.profile) }
+        } else { let _ = on(mut a, msg, ui.Cmds.new<Msg>()) }
+        if !armed(a) || !saves(a) { return false }
+        let gap = [0.02f64, 0.1, 0.5, 600.0][t.pick(4)]
+        now += std.f64.ceil(gap).to_u64()
+        a.pass(gap, now)
+    }
+    let shell = ui.FakeShell {}
+    scene.invalidate()
+    let runs = shell.runs
+    let _ = scene.step_with(a, mut shell, ui.OutlineText {}, draw)
+    shell.runs > runs && armed(a) && saves(a)
+}
+
+test "any messages in any order leave a sound profile, an up-to-date battle and a screen" {
+    let rich = sample_player()
+    let scene = ui.Scene.new<Msg>(320.0, 600.0)
+    verify.property(seed: 21, trials: 60) { mut t => holds(mut t, rich, mut scene, false) }
+    let sloppy = verify.check(.{ seed: 21, trials: 200, shrink_replays: 40 }) { mut t => holds(mut t, rich, mut scene, true) }
+    verify.breaks("a purchase the battle never hears of", sloppy, .{}).assert_caught()
+}
+
+/// Whether a button tells the truth: it looks refused exactly when the rules refuse, for the same reason,
+/// and a refused deed changes nothing.
+priv fn honest(mut t: std.Tape, rich: Player, sloppy: bool) -> bool {
+    let p = if t.pick(4) > 0 { rich.profile.clone() } else { rules.Profile.new(t.pick(1000), 0) }
+    for _ in 0..1 + t.pick(10) {
+        let deed = any_deed(mut t)
+        let before = p.clone()
+        let said = deed.refusal(p)
+        let got = deed.attempt(mut p)
+        if sloppy && deed is .Reveal { said = .None }
+        if said != got || (got is .Some(_) && p != before) { return false }
+    }
+    true
+}
+
+test "a button knows beforehand what the rules will say" {
+    let rich = sample_player()
+    verify.property(seed: 8, trials: 300) { mut t => honest(mut t, rich, false) }
+    let sloppy = verify.check(.{ seed: 8, trials: 600, shrink_replays: 60 }) { mut t => honest(mut t, rich, true) }
+    verify.breaks("a reveal that always looks affordable", sloppy, .{}).assert_caught()
+}

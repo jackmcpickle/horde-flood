@@ -82,6 +82,19 @@ test "Army Damage is one soldier of each unit" {
     assert near(p.tap().damage.to_f64(), p.army_damage() * TAP_SHARE, 1.0e-6)
 }
 
+test "a breakthrough pays its gold, and no quest counts its orcs as killed" {
+    let p = player()
+    quest_of(mut p, .OrcsKilled)
+    let q = p.clone()
+    p.broke_through(40.0)
+    q.killed(.Orc, 40.0)
+    assert p.cash() == 40.0 && p.run_gold() == 40.0
+    assert p.quests()[1].progress == .Running(0.0) && q.quests()[1].progress == .Running(1.0)
+    p.pass(60.0, NOON + 60)
+    q.pass(60.0, NOON + 60)
+    assert p.gold_rate() == q.gold_rate() && p.gold_rate() > 0.0
+}
+
 test "kills pay the gold they carry, and nonsense pays nothing" {
     let p = player()
     p.killed(.Orc, 2.5)

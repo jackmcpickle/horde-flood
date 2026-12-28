@@ -1,32 +1,166 @@
-/// Numbers as the player reads them.
+/// Every word the window says, but for the names and refusals that `rules` has. Short and plain.
 namespace game
 
-/// Cash and counts: `950`, `1.23K`, `45.6M`, `7.89T`, and `1.23e+18` beyond the names.
-pub fn short(n: f64) -> str {
-    if !(n >= 1.0) { return "0" }
-    let names: [str; 5] = ["", "K", "M", "B", "T"]
-    let value = n
-    let ix: u64 = 0
-    while value >= 1000.0 && ix < 4 {
-        value /= 1000.0
-        ix += 1
-    }
-    let s = ""
-    if value >= 1000.0 {
-        std.text.push_f64_sci(mut s, n, 2)
-        return s
-    }
-    // Cut, never rounded up: a price the player can't pay yet must not look paid.
-    let places: u8 = if ix == 0 || value >= 100.0 { 0 } else if value >= 10.0 { 1 } else { 2 }
-    let scale = if places == 0 { 1.0 } else if places == 1 { 10.0 } else { 100.0 }
-    std.text.push_f64(mut s, std.f64.floor(value * scale) / scale, places)
-    s.push(names[ix])
-    s
-}
+pub const STRIKE: str = "Battlefield, strike the middle"
+pub const HINT_TAP: str = "Tap the orcs to strike them"
+pub const HINT_ZOOM: str = "Now zoom in with + or the wheel"
+pub const NOT_FIGHTING: str = "Wait for the next battle"
+pub const EMPTY_SLOT: str = "Pick a skill for this slot below"
+pub const NO_HOME: str = "Progress can't be saved: this system has no home folder."
+
+pub const KEPT: str = "You keep crowns, upgrades, paths, gems, skills, quests and zones."
+pub const LOST: str = "You lose cash, your army and your level."
+pub const PRESTIGE_LEAD: str = "Trade this run for crowns, which make every later run stronger."
 
 /// `1.0x` to `4.0x`.
 pub fn times(zoom: f32) -> str {
     let s = std.text.fmt_f32_fixed(zoom, 1)
     s.push("x")
     s
+}
+
+pub fn cash(x: f64) -> str { "$$${rules.fmt_cash(x)}" }
+/// Cash a second. Small incomes keep their cents, or a new player would read of none.
+pub fn income(x: f64) -> str { "+$$${rules.fmt_number(x)}/s" }
+pub fn price(x: f64) -> str { "$$${rules.fmt_price(x)}" }
+pub fn crowns(n: u64) -> str { counted(n, "crown", "crowns") }
+pub fn gems(n: u64) -> str { counted(n, "gem", "gems") }
+pub fn level(n: u32) -> str { "Level $n" }
+
+/// `1 gem`, `1.2K gems`.
+pub fn counted(n: u64, one: str, many: str) -> str { "${rules.fmt_count(n)} ${if n == 1 { one } else { many }}" }
+
+pub fn cant_read(path: str) -> str { "The save can't be read, so nothing will be saved: $path" }
+pub fn cant_save(path: str) -> str { "Progress couldn't be saved: $path" }
+
+pub fn Tab.name(t: Tab) -> str {
+    match t { .Army => "Army", .Skills => "Skills", .Prestige => "Prestige", .Map => "Map", .Quests => "Quests" }
+}
+
+pub fn lot_name(lot: rules.Lot) -> str { match lot { .One => "x1", .Ten => "x10", .Max => "Max" } }
+
+pub fn stars(n: u32) -> str { if n == 1 { "1 star" } else { "$n stars" } }
+
+/// Levels from one star to the next.
+pub fn to_star(level: u32) -> str {
+    let left = rules.STAR_LEVELS - level % rules.STAR_LEVELS
+    if left == 1 { "1 level to a star" } else { "$left levels to a star" }
+}
+
+pub fn rarity(r: rules.Rarity) -> str {
+    match r { .Common => "Common", .Uncommon => "Uncommon", .Rare => "Rare", .Legendary => "Legendary", .Mythic => "Mythic" }
+}
+
+pub fn blessing(b: rules.Blessing) -> str {
+    match b { .DoubleCrowns => "Crowns x2", .TripleCrowns => "Crowns x3", .DoubleCash => "Cash x2" }
+}
+
+/// The zone whose level 20 earns it.
+pub fn blessing_zone(b: rules.Blessing) -> u32 { match b { .DoubleCrowns => 1, .TripleCrowns => 2, .DoubleCash => 3 } }
+
+/// What a step of a unit's path does.
+pub fn step(s: rules.Step) -> str {
+    let n = rules.fmt_number(s.amount)
+    match s.gain {
+        .Area => "Blow reaches $n"
+        .Splash => "Blast size x$n"
+        .Damage => "Damage x$n"
+        .AttackSpeed => "Attack speed x$n"
+        .Health => "Health x$n"
+        .Range => "Range x$n"
+        .Speed => "Speed x$n"
+        .Knockback => "Knockback x$n"
+        .Cone => "Flame width $n"
+        .Pierce => "Shots pierce $n"
+        .Shots => "$n shots at once"
+    }
+}
+
+/// How far a quest is: `450 / 1K`, or `7m 05s / 15m 00s`.
+pub fn progress(q: rules.Quest) -> str {
+    let want = q.goal.target()
+    let had = if q.progress is .Running(n) { n } else { want }
+    if q.goal is .Playtime { return "${rules.fmt_time(had)} / ${rules.fmt_time(want)}" }
+    "${rules.fmt_cash(had)} / ${rules.fmt_cash(want)}"
+}
+
+/// What was just drawn: `Gale, Log x2`.
+pub fn drawn(skills: [rules.Skill]) -> str {
+    let out = ""
+    for s in rules.SKILLS {
+        let n: u64 = 0
+        for d in skills { if d == s { n += 1 } }
+        if n == 0 { continue }
+        if !out.is_empty() { out.push(", ") }
+        out.push(s.name())
+        if n > 1 { out.push(" x$n") }
+    }
+    out
+}
+
+/// What a deed brought, or nothing to say.
+pub fn Fruit.text(f: Fruit) -> str {
+    match f {
+        .Nothing => ""
+        .Gems(n) => "+${gems(n)}"
+        .Cash(x) => "+${cash(x)}"
+        .NewRun(n) => if n == 0 { "A new run begins" } else { "+${crowns(n)}. A new run begins" }
+        .Skills(got) => "You got ${drawn(got)}"
+    }
+}
+
+/// How a battle ended, over the field.
+@derive(Copy, Eq, Show)
+pub enum Banner {
+    Cleared { level: u32, clear: rules.Clear }
+    Breakthrough { level: u32, orcs: u32, gold: f64, clear: rules.Clear }
+    BaseLost { back_to: u32 }
+}
+
+pub fn Banner.title(b: Banner) -> str {
+    match b {
+        .Cleared { level, .. } => "Level $level cleared"
+        .Breakthrough { .. } => "Breakthrough!"
+        .BaseLost { .. } => "The base fell"
+    }
+}
+
+pub fn Banner.detail(b: Banner) -> str {
+    match b {
+        .Cleared { clear, .. } => won(clear) ?? "On to the next"
+        .Breakthrough { level, orcs, gold, clear } => won(clear) ?? "Level $level won. +${cash(gold)} for the last ${rules.fmt_count(orcs.to_u64())} orcs"
+        .BaseLost { back_to } => "Back to level $back_to with your cash"
+    }
+}
+
+/// What a won level brought for good, if anything.
+priv fn won(c: rules.Clear) -> Option<str> {
+    if c.opened is .Some(zone) { return .Some("Zone $zone is open. +${gems(c.gems)}") }
+    if c.gems > 0 { .Some("+${gems(c.gems)}") } else { .None }
+}
+
+pub fn ready_in(seconds: f64) -> str { "Ready in ${rules.fmt_time(std.f64.ceil(seconds))}" }
+
+/// What a unit is good for, in two words.
+pub fn pitch(s: rules.Soldier) -> str {
+    match s {
+        .Warrior => "holds lines", .Archer => "shoots far", .Wizard => "blasts packs", .Grenadier => "throws bombs", .Flamer => "sets fires"
+        .Ninja => "pierces rows", .Valkyrie => "spins wide", .Minigunner => "fires fast", .Shocker => "stuns packs", .Sapper => "blows up"
+    }
+}
+
+/// What a skill does, in a few words.
+pub fn effect(s: rules.Skill) -> str {
+    match s {
+        .ArrowRain => "Arrows fall on the thickest pack", .Airstrike => "A plane bombs the lane", .Meteor => "Burning rocks fall"
+        .Gale => "Wind drags orcs together", .Lightning => "Bolts strike the biggest packs", .Log => "A log rolls up the lane"
+        .Missiles => "Missiles hunt orcs down", .Snowball => "Snowballs freeze where they land", .Static => "The ground shocks orcs"
+        .Domino => "Slabs topple on orcs", .GhostArmy => "Your fallen fight on", .Rage => "Soldiers strike faster"
+        .Dragon => "A dragon burns the lane", .Freeze => "Every orc stands still", .Reinforcements => "Squads drop from the sky"
+    }
+}
+
+/// A skill's name where there is no room for two words.
+pub fn short_name(name: str) -> str {
+    match name { "Missile Barrage" => "Missiles", "Meteor Shower" => "Meteors", "Reinforcements" => "Squads", _ => name.clone() }
 }

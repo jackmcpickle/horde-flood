@@ -27,14 +27,6 @@ pub enum SaveError {
     Invalid { key: str }
 }
 
-pub fn SaveError.text(e: SaveError) -> str {
-    match e {
-        .NotASave => "This is not a Horde Flood save", .Damaged => "The save is damaged"
-        .Newer { version } => "The save comes from a newer version of the game (format $version)"
-        .Invalid { key } => "The save makes no sense at \"$key\""
-    }
-}
-
 priv fn hex(n: u64) -> str {
     let s = std.text.with_capacity(16)
     for i in 0..16u32 {

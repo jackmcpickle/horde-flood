@@ -1,13 +1,14 @@
 namespace game
 
-test "cash and counts are short" {
-    let cases: [(f64, str); 12] = [
-        (0.0, "0"), (0.4, "0"), (-5.0, "0"), (7.9, "7"), (999.0, "999"), (1000.0, "1.00K"), (1234.0, "1.23K")
-        (45_600.0, "45.6K"), (999_999.0, "999K"), (7.89e12, "7.89T"), (999.9e12, "999T"), (1.23e18, "1.23e+18")
-    ]
-    for c in cases { std.test.assert_eq(c.1, short(c.0), c.1) }
-}
-
-test "a number that isn't one reads as nothing" { assert short(0.0 / 0.0) == "0" }
-
 test "the zoom reads to one decimal" { assert times(1.0) == "1.0x" && times(2.25) == "2.3x" && times(4.0) == "4.0x" }
+
+test "one of a thing is not many" { assert gems(1) == "1 gem" && gems(0) == "0 gems" && crowns(1200) == "1.2K crowns" && to_star(24) == "1 level to a star" }
+
+test "a price never reads as less than it is, nor cash as more" { assert price(1000.4) == "$$1.01K" && cash(1999.0) == "$$1.99K" }
+
+test "ten summoned skills are counted, not listed one by one" { assert drawn([.Log, .Gale, .Log]) == "Gale, Log x2" }
+
+test "a finished quest reads as full, claimed or not" {
+    assert progress(rules.Quest { goal: .OrcsKilled, progress: .Claimed }) == "1K / 1K"
+    assert progress(rules.Quest { goal: .Playtime, progress: .Running(65.0) }) == "1m 05s / 15m 00s"
+}

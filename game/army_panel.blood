@@ -1,0 +1,81 @@
+/// The army: how many levels a press buys, the Boost, a row for each unit, and the unit on offer.
+namespace game
+
+pub fn army_tools(a: App, mut v: ui.View<Msg>) {
+    let left = a.player.profile.boost_left()
+    v.row("tools", ui.Box { gap: GAP_SMALL }) { mut v =>
+        for lot in [rules.Lot.One, .Ten, .Max] {
+            let name = lot_name(lot)
+            press(mut v, name, .Fixed { pt: TOUCH }, Press { name: "Buy $name", main: name.clone(), chosen: a.lot == lot, quiet: true }, .ChoseLot(lot))
+        }
+        let main = if left > 0.0 { "Boost ${rules.fmt_time(std.f64.ceil(left))}" } else { "Free Boost" }
+        let sub = if left > 0.0 { "+5 minutes" } else { "x2 soldiers, 5 min" }
+        let name = "Boost: twice the soldiers for 5 more minutes. ${rules.fmt_time(left)} left"
+        deed_button(a, mut v, "boost", .Fill, Press { name, main, sub }, .StartBoost)
+    }
+}
+
+pub fn army_rows(a: App, mut v: ui.View<Msg>, w: f32) {
+    let army = a.player.profile.army()
+    for slot in 0..army.len { unit_row(a, mut v, slot, army[slot], w) }
+    offer(a, mut v)
+}
+
+priv fn unit_row(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row, w: f32) {
+    let p = a.player.profile
+    let name = row.kind.name()
+    let stars_now = rules.stars(row.level)
+    v.row_ix(slot, slab(mut v)) { mut v =>
+        icon(a, mut v, "icon", .Unit(row.kind), ICON)
+        v.col("text", ui.Box { gap: 2.0 }) { mut v =>
+            v.row("top", ui.Box { justify: .SpaceBetween }) { mut v =>
+                v.text("name", name, v.style(name_style()))
+                if stars_now > 0 { v.text("stars", stars(stars_now), v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, TORCH))) }
+            }
+            v.row("level", ui.Box { gap: GAP, align: .Center }) { mut v =>
+                v.text_box("number", level(row.level), .Fixed { pt: 68.0 }, .Hug, v.style(ui.Style { color: .Some(colour(INK)), ..dim_style() }))
+                let share = (row.level % rules.STAR_LEVELS).to_f64() / rules.STAR_LEVELS.to_f64()
+                bar(mut v, "to star", std.f32.max(w - ICON - BUY_W - 68.0 - 5.0 * GAP, 1.0), 5.0, share, TORCH)
+            }
+            let damage = rules.fmt_number(p.soldier_stats(slot).damage.to_f64())
+            v.text("power", "${rules.fmt_number(p.bodies(slot))}/s, $damage damage", v.style(dim_style()))
+        }
+        let deed = Deed.BuyLevels { slot, lot: a.lot }
+        let face = try {
+            let q = p.quote(slot, a.lot)?
+            let lot = counted(q.levels.to_u64(), "level", "levels")
+            Press { name: "Buy $lot of $name for ${price(q.price)}. ${to_star(row.level)}", main: price(q.price), sub: "+$lot" }
+        } catch { r => Press { name: "$name. ${r.text()}", main: "Top" } }
+        deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, face, deed)
+    }
+}
+
+/// The next unit: one of two to choose from, and a reroll.
+priv fn offer(a: App, mut v: ui.View<Msg>) {
+    let p = a.player.profile
+    let .Some(cost) = p.offer_price() else {
+        note(mut v, "full", "Your army is full. Unit Slots under Prestige make room for more.")
+        return
+    }
+    v.col("offer", ui.Box { align: .Start, ..slab(mut v) }) { mut v =>
+        let two = p.offer() is .Two { .. }
+        v.text("title", if two { "Choose a new unit for ${price(cost)}" } else { "The last unit, for ${price(cost)}" }, v.style(name_style()))
+        v.row("choices", ui.Box { gap: GAP }) { mut v =>
+            match p.offer() {
+                .Full => ()
+                .One(only) => candidate(a, mut v, "a", only, cost)
+                .Two { a: first, b: second, .. } => {
+                    candidate(a, mut v, "a", first, cost)
+                    candidate(a, mut v, "b", second, cost)
+                    let press = Press { name: "Swap both for others, once", main: "Reroll", sub: "once", quiet: true }
+                    deed_button(a, mut v, "reroll", .Fixed { pt: 64.0 }, press, .Reroll)
+                }
+            }
+        }
+    }
+}
+
+priv fn candidate(a: App, mut v: ui.View<Msg>, key: str, kind: rules.Soldier, cost: f64) {
+    let press = Press { name: "Take the ${kind.name()} for ${price(cost)}: ${pitch(kind)}", main: kind.name(), sub: pitch(kind) }
+    deed_button(a, mut v, key, .Fill, press, .TakeUnit(kind))
+}

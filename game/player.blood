@@ -1,50 +1,36 @@
-/// STAND-IN for `rules.Profile`: what outlives a battle. When `rules` lands, this file shrinks to
-/// calls into it, and nothing outside it changes.
+/// The player: the profile that `rules` keeps, and the choices of theirs that outlive a session.
 namespace game
 
-@derive(Copy)
 pub struct Player {
-    cash: f64 = 0.0
-    level: u32 = 1
+    profile: rules.Profile
+    /// Whether skills cast themselves.
+    auto: bool = false
 }
 
-pub fn Player.plan(p: Player) -> rules.Plan {
-    rules.Plan {
-        seed: p.level.to_u64()
-        level: p.level
-        zone: 1
-        map: rules.map_for(p.level)
-        base_hp: 100.0
-        budget: 100
-        pour: 1.0
-        troops: []
-        bands: []
-    }
-}
+/// A new game. `seed` decides its luck; `now` is in seconds since 1970, local time.
+pub fn Player.new(seed: u64, now: u64) -> Player { Player { profile: rules.Profile.new(seed, now) } }
 
-/// Money for one step's kills.
-pub fn Player.earn(mut p: Player, events: [sim.Event]) {
-    for e in events { if e is .Kill { gold, .. } { p.cash += gold } }
-}
-
-/// The battle is over.
-pub fn Player.settle(mut p: Player, outcome: sim.Outcome) { if outcome is .Cleared { p.level += 1 } }
-
-/// The player was away. The rules decide what that is worth.
-pub fn Player.away(mut _p: Player, _seconds: f64) {}
-
-/// The profile's own bytes; save.blood wraps them.
+/// The bytes that save.blood wraps: one for AUTO, then the profile's own.
 pub fn Player.to_save(p: Player) -> Vec<u8> {
-    let out: Vec<u8> = []
-    out.push_u64_le(std.f64.to_bits(p.cash))
-    out.push_u32_le(p.level)
+    let out: Vec<u8> = [if p.auto { 1 } else { 0 }]
+    out.push_str(p.profile.encode())
     out
 }
 
+/// Nothing if these are not the bytes of a sound profile.
 pub fn Player.from_save(bytes: [u8]) -> Option<Player> {
-    if bytes.len != 12 { return .None }
-    let cash = std.f64.from_bits(std.bytes.load_u64_le(bytes, 0))
-    let level = std.bytes.load_u32_le(bytes, 8)
-    if !(cash >= 0.0) || level == 0 { return .None }
-    .Some(Player { cash, level })
+    if bytes.len == 0 || bytes[0] > 1 { return .None }
+    let profile = rules.Profile.decode(bytes[1..bytes.len]) catch { rules.SaveError.NotASave | rules.SaveError.Damaged | rules.SaveError.Newer { .. } | rules.SaveError.Invalid { .. } => return .None }
+    .Some(Player { profile, auto: bytes[0] == 1 })
+}
+
+/// Tells the profile what happened in one step of a battle.
+pub fn Player.note(mut p: Player, events: [sim.Event]) {
+    for e in events {
+        match e {
+            .Kill { kind, gold, .. } => p.profile.killed(kind, gold)
+            .Breakthrough { gold, .. } => p.profile.broke_through(gold)
+            .BaseHit { .. } | .Blast { .. } | .Tap { .. } | .Cast { .. } | .Bolt { .. } | .Fallen { .. } => ()
+        }
+    }
 }

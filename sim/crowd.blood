@@ -43,7 +43,7 @@ fn Crowd.jostle(mut c: Crowd, mut b: Bodies, g: Grid, ground: Ground) {
         b.vy[i] = if held { 0.0 } else { b.vy[i] + (c.wy[i] - b.vy[i]) * 0.3 }
         let old = Spot { x: b.x[i], y: b.y[i] }
         let to = Spot { x: old.x + (b.vx[i] + b.kx[i]) * DT, y: old.y + (b.vy[i] + b.ky[i]) * DT }
-        let at = ground.settle(b.foe[i], old, to, b.r[i])
+        let at = ground.settle(old, to, b.r[i])
         c.x[k] = at.x
         c.y[k] = at.y
         c.r[k] = b.r[i]
@@ -53,10 +53,9 @@ fn Crowd.jostle(mut c: Crowd, mut b: Bodies, g: Grid, ground: Ground) {
         c.press(g)
         for k in 0..b.n {
             if c.ax[k] == 0.0 && c.ay[k] == 0.0 { continue }
-            let i = g.order[k].to_u64()
             let old = Spot { x: c.x[k], y: c.y[k] }
             let to = Spot { x: old.x + clampf(c.ax[k] * GIVE, -SHOVE, SHOVE), y: old.y + clampf(c.ay[k] * GIVE, -SHOVE, SHOVE) }
-            let at = ground.settle(b.foe[i], old, to, c.r[k])
+            let at = ground.settle(old, to, c.r[k])
             c.x[k] = at.x
             c.y[k] = at.y
         }
