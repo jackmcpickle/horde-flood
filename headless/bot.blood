@@ -20,6 +20,8 @@ pub struct Habits {
     /// Opens the chest whenever it comes.
     chests: bool = false
     shops: bool = true
+    /// Plays what players get: with heroes and towers.
+    shipped: bool = false
     /// Brings the first hero, and the first tower, out of a summon into the battles of `veteran`.
     hero: bool = false
     tower: bool = false
@@ -46,6 +48,11 @@ pub struct Bot {
     losses: u32 = 0
     /// Crowns that an unpaid player would not have.
     gifts: u64 = 0
+    /// Towers summoned and hero levels raised, over all runs.
+    towers: u64 = 0
+    raised: u64 = 0
+    /// Days since the first, for a player who comes back.
+    day: u64 = 0
 }
 
 /// How one battle went.
@@ -66,8 +73,28 @@ pub struct Bout {
 
 pub fn Bot.new(seed: u64, habits: Habits) -> Bot {
     let b = Bot { habits, p: rules.Profile.new(seed, START), rng: std.rand.seeded(seed ^ 0x5eed), ready: [0; 15] }
-    if habits.skills { spend_gems(mut b.p) }
+    if habits.shipped { b.p.set_flags(rules.SHIPPED) }
+    b.spend_all()
     b
+}
+
+/// Spends gems, medals and tokens.
+priv fn Bot.spend_all(mut me: Bot) {
+    if me.habits.skills { spend_gems(mut me.p) }
+    if !me.habits.shipped { return }
+    let (towers, raised) = spend_medals(mut me.p)
+    me.towers += towers
+    me.raised += raised
+}
+
+/// The time by the player's clock.
+priv fn Bot.now(me: Bot) -> u64 { START + me.day * rules.DAY_SECONDS + me.ticks / HZ }
+
+/// Comes back `days` later, and takes what was earned meanwhile.
+pub fn Bot.sleep(mut me: Bot, days: u64) {
+    me.day += days
+    me.p.pass(0.0, me.now())
+    let _ = me.p.claim_offline() ?? 0.0
 }
 
 /// Seconds played, over all runs.
@@ -95,7 +122,7 @@ pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
             if e is .Kill { kind, gold, .. } { me.p.killed(kind, gold) }
             if e is .Breakthrough { gold, .. } { me.p.broke_through(gold) }
         }
-        if steps % HZ == 0 { me.p.pass(1.0, START + me.ticks / HZ) }
+        if steps % HZ == 0 { me.p.pass(1.0, me.now()) }
         if me.habits.shops && steps % me.habits.policy.shop_every() == 0 && spend_cash(mut me.p, me.habits) { b.reinforce(me.p.troops(), me.p.tap()) }
         if me.habits.boost && me.p.boost_left() < 1.0 && steps % HZ == 0 {
             me.p.start_boost() ?? ()
@@ -150,7 +177,7 @@ pub fn Bot.play(mut me: Bot) -> Bout {
         me.losses += 1
     }
     me.ticks += (rules.CLEAR_PAUSE.to_f64() * HZ.to_f64()).to_u64()
-    if me.habits.skills { spend_gems(mut me.p) }
+    me.spend_all()
     bout
 }
 

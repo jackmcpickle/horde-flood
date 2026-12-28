@@ -1,13 +1,14 @@
 /// Plays without a window, as bots, and prints how it went.
 namespace headless
 
-priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune|watch|check] [options]
+priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune|watch|days|check] [options]
   runs     whole runs: when each level was reached, and where the wall was
   maps     the same army at one level on every map
   units    how strong the orcs may get before Warriors with one other unit fail
   skills   the same for an army with one skill
   tune     how strong the orcs of each map may get before the same army fails
   watch    what 3 soldiers a second of one kind do with their time, in one battle of the first seed
+  days     what a player who comes back every day for `--minutes` gets of heroes and towers
   check    whether levels 1 to 5 can be won on every map without a tap or a skill, and whether every
            policy gets past its wall; exits 1 if not
 options
@@ -26,6 +27,8 @@ options
   --shop          not runs: buys during the battle too, instead of fighting with the same army to the end
   --no-boost      never presses the free Boost, as the lazy policy doesn't either
   --unpaid        like the reference without ads or purchases: no Boost, and crowns neither doubled nor blessed
+  --shipped       plays with what players get: heroes and towers too
+  --days N        days: how many (14)
   --warriors      buys only Warrior levels, whenever there is cash
   --hero, --tower not runs: with one common hero, or tower, at its first level
   --chests        opens every chest
@@ -37,7 +40,7 @@ options
 priv const LANES: u64 = 3
 
 @derive(Copy, Eq)
-enum Mode { Runs, Maps, Units, Skills, Tune, Watch, Check }
+enum Mode { Runs, Maps, Units, Skills, Tune, Watch, Days, Check }
 
 @derive(Copy)
 struct Options {
@@ -49,6 +52,7 @@ struct Options {
     zone: u32 = 1
     prestiges: u32 = 0
     minutes: f64 = 60.0
+    days: u64 = 14
     map: Option<u32> = .None
     wealth: f64 = 1.0
     limit: f64 = 400.0
@@ -85,6 +89,7 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
             "skills" => { o.mode = .Skills }
             "tune" => { o.mode = .Tune }
             "watch" => { o.mode = .Watch }
+            "days" => { o.mode = .Days }
             "check" => { o.mode = .Check }
             "--shop" => { o.shop = true }
             "--no-boost" => { o.habits.boost = false }
@@ -94,6 +99,7 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
             }
             "--hero" => { o.habits.hero = true }
             "--tower" => { o.habits.tower = true }
+            "--shipped" => { o.habits.shipped = true }
             "--warriors" => { o.habits.unit = .Some(.Warrior) }
             "--chests" => { o.habits.chests = true }
             "--no-skills" => { o.habits.skills = false }
@@ -122,6 +128,7 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
                     "--zone" => { o.zone = std.num.clamp(whole(name, value)?, 1, 50).to_u32() }
                     "--prestiges" => { o.prestiges = whole(name, value)?.to_u32() }
                     "--minutes" => { o.minutes = whole(name, value)?.to_f64() }
+                    "--days" => { o.days = std.num.max(whole(name, value)?, 1) }
                     "--map" => { o.map = .Some((whole(name, value)? % rules.MAPS.to_u64()).to_u32()) }
                     "--limit" => { o.limit = whole(name, value)?.to_f64() }
                     "--wealth" => { o.wealth = decimal(name, value)? }
@@ -169,6 +176,10 @@ priv fn line(o: Options, job: u64) -> str {
     match o.mode {
         .Runs => runs_table(o, o.seed + job)
         .Check => check_line(o, job)
+        .Days => {
+            let d = come_back(o.seed + job, Habits { shipped: true, ..o.habits }, o.days, o.minutes)
+            row("${o.seed + job}", ["${d.hero_days}", "${d.tower_days}", "${d.raised}", "${d.towers}", "${d.either}", "${d.champion}", "${d.hero_level}", "${d.zones}"])
+        }
         .Watch => watch_line(o, rules.SOLDIERS[job])
         .Maps => {
             let map = o.map ?? job.to_u32()
@@ -259,6 +270,7 @@ priv fn heading(o: Options) -> str {
         }
         .Check => row("", ["level $l" for l in 1..=5u32])
         .Maps => row("map", ["flow", "won", "broke", "seconds", "hurt", "killed"])
+        .Days => row("days", ["heroes", "towers", "raised", "summoned", "either", "quests", "level", "zones"])
         .Watch => row("unit", ["won", "seconds", "line", "life", "fights", "idle", "blows", "hits", "kills"])
         .Units | .Skills => {
             let cells: Vec<str> = if o.map is .Some(m) { ["map $m"] } else { ["map $m" for m in SAMPLE] }
@@ -276,7 +288,7 @@ priv fn heading(o: Options) -> str {
 
 priv fn jobs(o: Options) -> u64 {
     match o.mode {
-        .Runs => o.seeds
+        .Runs | .Days => o.seeds
         .Maps | .Tune => if o.map is .Some(_) { 1 } else { rules.MAPS.to_u64() }
         .Check => rules.MAPS.to_u64() + 2
         .Units | .Watch => rules.SOLDIERS.len()

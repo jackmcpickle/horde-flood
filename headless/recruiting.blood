@@ -1,0 +1,55 @@
+/// What the bots do for heroes and towers, when they play the game as it ships.
+namespace headless
+
+/// Summons with gems and tokens, opens slots, puts the strongest in them and levels them with medals. Does
+/// nothing while heroes are out of reach. Returns how many towers it summoned and levels it raised.
+pub fn spend_medals(mut p: rules.Profile) -> (u64, u64) {
+    if p.heroes_closed() is .Some(_) { return (0, 0) }
+    let owned: u64 = 0
+    for h in rules.HEROES { if p.hero(h) is .Some(_) { owned += 1 } }
+    // A second hero needs a place to stand.
+    if owned > p.hero_slots().len() && p.hero_slot_price() is .Some(price) && p.gems() >= price { p.buy_hero_slot() ?? () }
+    // Gems go to heroes and skills by turns: to whichever summoner is behind.
+    while p.gems() >= p.hero_price(.One) && p.hero_summoner().level <= p.summoner().level {
+        if (try p.summon_heroes(.One)).is_err() { break }
+    }
+    let towers: u64 = 0
+    while p.towers_closed() is .None && p.tokens() >= p.tower_price(.One) {
+        if (try p.summon_towers(.One)).is_err() { break }
+        towers += 1
+    }
+    let had: u64 = 0
+    for t in rules.TOWERS { if p.tower(t) is .Some(_) { had += 1 } }
+    if had > p.tower_slots().len() && p.tower_slot_price() is .Some(price) && p.gems() >= price { p.buy_tower_slot() ?? () }
+    station(mut p)
+    (towers, raise(mut p))
+}
+
+priv fn hero_worth(p: rules.Profile, h: rules.Hero) -> f64 {
+    match p.hero(h) { .Some(c) => h.damage_share(c) * h.health_share(c), .None => 0.0 }
+}
+priv fn tower_worth(p: rules.Profile, t: rules.Tower) -> f64 { match p.tower(t) { .Some(c) => t.damage_share(c), .None => 0.0 } }
+
+/// The strongest first, in as many slots as are open.
+priv fn station(mut p: rules.Profile) {
+    let heroes = rules.HEROES.to_vec()
+    heroes.sort_by { a, b => if hero_worth(p, a) > hero_worth(p, b) { .Less } else if hero_worth(p, a) < hero_worth(p, b) { .Greater } else { a.ix().cmp(b.ix()) } }
+    for i in 0..p.hero_slots().len() {
+        if hero_worth(p, heroes[i]) > 0.0 && p.hero_slots()[i] != .Some(heroes[i]) { p.equip_hero(i, heroes[i]) ?? () }
+    }
+    let towers = rules.TOWERS.to_vec()
+    towers.sort_by { a, b => if tower_worth(p, a) > tower_worth(p, b) { .Less } else if tower_worth(p, a) < tower_worth(p, b) { .Greater } else { a.ix().cmp(b.ix()) } }
+    for i in 0..p.tower_slots().len() {
+        if tower_worth(p, towers[i]) > 0.0 && p.tower_slots()[i] != .Some(towers[i]) { p.equip_tower(i, towers[i]) ?? () }
+    }
+}
+
+/// Raises the heroes in the slots, the first as far as its stars allow, then the next.
+priv fn raise(mut p: rules.Profile) -> u64 {
+    let levels: u64 = 0
+    for i in 0..p.hero_slots().len() {
+        let .Some(h) = p.hero_slots()[i] else { continue }
+        while (try p.level_hero(h)).is_ok() { levels += 1 }
+    }
+    levels
+}

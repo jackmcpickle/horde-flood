@@ -56,3 +56,48 @@ pub fn career(seed: u64, zone: u32, habits: Habits, span: Span, mut bouts: Vec<B
 priv fn muster_roll(p: rules.Profile) -> str {
     std.text.join(["${r.kind.name()} ${r.level}" for r in p.army()], ", ")
 }
+
+/// What a player got out of coming back every day.
+@derive(Copy, Eq, Show)
+pub struct Diary {
+    /// Days on which a tower was summoned, on which a hero was raised, on which either happened, and on which
+    /// every quest was claimed.
+    towers: u64 = 0
+    raised: u64 = 0
+    either: u64 = 0
+    champion: u64 = 0
+    /// Of the days on which heroes, and towers, were open from the start.
+    hero_days: u64 = 0
+    tower_days: u64 = 0
+    /// Where the player is after all that.
+    zones: u32 = 0
+    hero_level: u32 = 0
+}
+
+/// Plays `minutes` on each of `days` days, prestiging at every wall.
+pub fn come_back(seed: u64, habits: Habits, days: u64, minutes: f64) -> Diary {
+    let me = Bot.new(seed, habits)
+    let out = Diary {}
+    for _ in 0..days {
+        let (towers, raised) = (me.towers, me.raised)
+        let open = me.p.heroes_closed() is .None
+        if open { out.hero_days += 1 }
+        if me.p.towers_closed() is .None { out.tower_days += 1 }
+        let until = me.clock() + minutes * 60.0
+        while me.clock() < until {
+            let _ = me.play()
+            if me.walled() { let _ = me.again() }
+        }
+        let (new_tower, new_level) = (me.towers > towers, me.raised > raised)
+        if new_tower { out.towers += 1 }
+        if new_level { out.raised += 1 }
+        if open && (new_tower || new_level) { out.either += 1 }
+        let all = true
+        for q in me.p.quests() { if !(q.progress is .Claimed) { all = false } }
+        if all { out.champion += 1 }
+        me.sleep(1)
+    }
+    out.zones = me.p.zones_open()
+    for h in rules.HEROES { if me.p.hero(h) is .Some(c) { out.hero_level = std.num.max(out.hero_level, c.level) } }
+    out
+}
