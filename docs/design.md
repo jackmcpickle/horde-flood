@@ -8,11 +8,32 @@ Everything in it is ours: names, words, pictures, sounds and maps. `docs/balance
 
 ## Screen
 
-A phone-shaped window, 400 by 860 points. The battlefield is on top (400 by 533, one image from
-`art`), with cash top left, level and orc counts top right. Below it: the base health bar, the army
-panel (one row per unit: name, level, stars, bodies a second, damage, buy button), skill buttons and
-AUTO, and a tab bar: Army, Skills, Prestige, Map, Quests. Dark slate, warm torchlight, blue buttons.
-Buttons are at least 44 points tall.
+A phone-shaped window, 400 by 860 points on a Mac, and an iPhone of 375 by 667 points or more. It shows what
+the player needs now; the rest is one tap away. Dark slate, warm torchlight, blue buttons that spend. No
+target is smaller than 44 points.
+
+**The battle.** The battlefield, one image from `art` and always 3 to 4, takes the full width where three
+rows still fit below it, and nearly that on the smallest phone. Over it lie, at the top, the cash and the
+income, the level with a line for the orcs left, the gear, and the Boost, which stands out only while it
+isn't running. At its foot lie a round button for each open skill slot, AUTO once there is a skill, a button
+for the whole field while zoomed in, and how many levels a press buys (x1, x10, Max). The base's health is a
+line along the foot, with a number once it is hurt. Below is a row for each unit: picture, name, level,
+stars, price. A press on the row shows more. The last row opens the choice of a new unit, which takes the
+place of the army until it is made.
+
+**Tabs.** A badge and a word. They come one by one: Quests from the start, Arsenal at level 5, Prestige at 8,
+Heroes at 10, Map at 15. What was ever reached decides, by the profile, so a tab that has come never goes. A
+light means that something waits: a quest to claim, a free summon, a prestige that pays more than the last
+(kept in the save), or an upgrade that can be paid for.
+
+**Pages** cover the battle, which goes on unpainted. A page has its main button first and lines as compact as
+a unit's row; odds, abilities and what isn't found yet open where they are pressed. The Arsenal has
+Troops, Skills and Towers.
+
+**The guide**, under Troops, has a page for each soldier and each orc: what it does, its numbers as they are
+in the battle now, and bars that compare it with its kind. A soldier's page also opens from the choice of a
+new unit and from a unit's row, so it doesn't need the Arsenal. An orc not met yet shows only the level it
+comes at. Who is good against an orc is measured by `bots advice`, not thought up.
 
 ## Hands on
 
