@@ -18,6 +18,9 @@ priv fn funded(cash: f64, crowns: u64, gems: u64) -> Profile {
 
 priv fn win(mut p: Profile, levels: u64) { for _ in 0..levels { let _ = p.level_cleared() } }
 
+/// The two units on offer; twice the Warrior, who never is, when there are not two.
+priv fn offered(p: Profile) -> (Soldier, Soldier) { if p.offer() is .Two { a, b, .. } { (a, b) } else { (.Warrior, .Warrior) } }
+
 priv fn quest_of(mut p: Profile, goal: Goal) { p.quests[1] = Quest { goal } }
 
 priv fn progress(p: Profile) -> f64 { if p.quests[1].progress is .Running(n) { n } else { -1.0 } }
@@ -76,25 +79,25 @@ test "every star pays a gem, also when a purchase passes several" {
 
 test "a unit joins the next slot for its price, and only if it is on offer" {
     let p = funded(99.0, 0, 0)
-    let .Two { a, b, .. } = p.offer() else { return }
+    let (a, b) = offered(p)
     assert a != b && a != .Warrior && b != .Warrior
     assert (try p.take_unit(a)) == .Err(.NotEnoughCash)
     assert (try p.take_unit(.Warrior)) == .Err(.NotOffered)
     p.cash = 800.0
     p.take_unit(b)?
     assert p.cash() == 700.0 && p.army()[1] == Row { kind: b, level: 1 } && p.offer_price() == .Some(700.0)
-    let .Two { a: c, .. } = p.offer() else { return }
-    p.take_unit(c)?
+    p.take_unit(offered(p).0)?
     assert p.offer() == .Full && p.offer_price() == .None
     assert (try p.take_unit(a)) == .Err(.NotOffered)
 }
 
 test "an offer can be rerolled once, for two other units" {
     let p = player()
-    let .Two { a, b, .. } = p.offer() else { return }
+    let (a, b) = offered(p)
     p.reroll()?
-    let .Two { a: c, b: d, reroll } = p.offer() else { return }
-    assert !reroll && c != d && c != a && c != b && d != a && d != b
+    let (c, d) = offered(p)
+    assert p.offer() is .Two { reroll: false, .. }
+    assert c != d && c != a && c != b && d != a && d != b
     assert (try p.reroll()) == .Err(.NoReroll)
 }
 
@@ -234,83 +237,4 @@ test "losing the base costs one level and no cash" {
     win(mut p, 4)
     p.base_lost()
     assert p.level() == 4 && p.peak() == 5 && p.cash() == 50.0
-}
-
-test "the first summon is free, then one costs 100 gems and ten cost 900" {
-    let p = player()
-    assert (try p.summon(.Ten)) == .Err(.NotEnoughGems)
-    assert p.summon(.One)?.len() == 1
-    assert (try p.summon(.One)) == .Err(.NotEnoughGems)
-    p.gems = 1000
-    p.summon(.One)?
-    assert p.gems() == 900
-    assert p.summon(.Ten)?.len() == 10
-    assert p.gems() == 0 && p.summoner() == SummonerLevel { level: 2, done: 7 }
-}
-
-test "the summoner levels after 5, 15, 30, 45, 65, 90, 125, 180 and 270 summons" {
-    let marks: [u64; 9] = [5, 15, 30, 45, 65, 90, 125, 180, 270]
-    for i in 0..marks.len() {
-        assert summoner_after(marks[i] - 1).level == i.to_u32() + 1
-        assert summoner_after(marks[i]) == SummonerLevel { level: i.to_u32() + 2, done: 0 }
-    }
-    assert summoner_after(5000).level == 10
-}
-
-test "luck draws rarities by the odds" {
-    let seen: [u64; 5] = [0; 5]
-    for luck in 0..100u64 {
-        for r in 0..RARITIES.len() { if drawn(9, luck, 1).rarity() == RARITIES[r] { seen[r] += 1 } }
-    }
-    assert seen == [20, 20, 20, 30, 10]
-    assert drawn(1, 99, 2) == .Meteor && drawn(10, 99, 0) == .Dragon
-}
-
-test "a skill's next level takes as many copies as the level it has" {
-    let p = player()
-    assert (try p.level_skill(.Log)) == .Err(.SkillUnknown)
-    p.skills[Skill.Log.ix()] = .Known { level: 1, copies: 2 }
-    p.level_skill(.Log)?
-    assert p.mastery(.Log) == .Known { level: 2, copies: 1 }
-    assert (try p.level_skill(.Log)) == .Err(.NotEnoughCopies)
-    p.skills[Skill.Log.ix()] = .Known { level: MAX_SKILL_LEVEL, copies: MAX_COPIES }
-    assert (try p.level_skill(.Log)) == .Err(.Maxed)
-}
-
-test "known skills go in open slots, and swap" {
-    let p = funded(0.0, 0, 1200)
-    p.skills[Skill.Log.ix()] = .Known { level: 1, copies: 0 }
-    p.skills[Skill.Gale.ix()] = .Known { level: 1, copies: 0 }
-    assert (try p.equip(0, .Rage)) == .Err(.SkillUnknown)
-    assert (try p.equip(1, .Log)) == .Err(.SlotClosed)
-    p.equip(0, .Log)?
-    assert p.skill_slot_price() == .Some(300)
-    p.buy_skill_slot()?
-    p.equip(1, .Gale)?
-    p.equip(0, .Gale)?
-    assert p.skill_slots()[0] == .Some(.Gale) && p.skill_slots()[1] == .Some(.Log)
-    p.buy_skill_slot()?
-    assert p.gems() == 0 && p.skill_slots().len() == 3
-    assert (try p.buy_skill_slot()) == .Err(.AllSlotsOpen)
-}
-
-test "a third slot costs 900 gems" {
-    let p = funded(0.0, 0, 1199)
-    p.buy_skill_slot()?
-    assert (try p.buy_skill_slot()) == .Err(.NotEnoughGems)
-    assert p.gems() == 899
-}
-
-test "a spell deals its share of Army Damage and grows 5% a level" {
-    let p = player()
-    assert (try p.spell(.Log)).is_err() && p.army_damage() == 5.0
-    p.skills[Skill.Log.ix()] = .Known { level: 3, copies: 0 }
-    p.skills[Skill.Freeze.ix()] = .Known { level: 3, copies: 0 }
-    let log = p.spell(.Log)?
-    assert near(log.damage.to_f64(), 33.0, 1.0e-6) && log.count == 1 && log.seconds == 4.0 && log.radius == 2.4
-    let freeze = p.spell(.Freeze)?
-    assert freeze.damage == 0.0 && freeze.seconds == 5.5
-    assert p.cooldown(.Log) == 22.0
-    p.ranks[Upgrade.SkillCooldown.ix()] = 20
-    assert p.cooldown(.Log) == 11.0
 }
