@@ -18,7 +18,7 @@ pub fn Field.ears(f: Field) -> sound.Ears {
 pub fn App.tune(mut a: App) {
     let v = a.player.volumes
     let on: f32 = if v.muted || a.hushed { 0.0 } else { 1.0 / VOLUME_MAX.to_f32() }
-    a.director.volumes(v.music.to_f32() * on, v.effects.to_f32() * on)
+    a.director.volumes(if a.guest { 0.0 } else { v.music.to_f32() * on }, v.effects.to_f32() * on)
 }
 
 /// Sets the volumes, and lets the player hear the difference.

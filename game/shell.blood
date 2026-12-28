@@ -76,7 +76,7 @@ pub fn keep(mut a: App, dir: str) needs { std.sys.Fs, std.sys.Clock } {
 }
 
 /// Opens the window and plays until it closes. Exit status: 0, or 2 if there is no window.
-pub fn play(dir: Option<str>, flags: rules.Flags, hushed: bool) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Threads, Output } {
+pub fn play(dir: Option<str>, flags: rules.Flags, hushed: bool) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Threads, Output, Speaker } {
     let sh = ui.Window.open(WINDOW_W, WINDOW_H, "Horde Flood", .Dark, .Standard { min_w_pt: WINDOW_MIN_W, min_h_pt: WINDOW_MIN_H })
     if !sh.is_open() { return 2 }
     defer sh.close()
