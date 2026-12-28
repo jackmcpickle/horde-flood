@@ -1,0 +1,65 @@
+/// The same army on different ground: one battle at a time, to compare maps, units and skills.
+namespace headless
+
+/// What to try, as often as there are seeds.
+@derive(Copy)
+pub struct Drill {
+    map: u32
+    level: u32
+    zone: u32
+    /// The army's worth, as a multiple of what the levels before pay.
+    wealth: f64
+    /// Multiplies the health and the damage of the orcs, on top of the map's own factor.
+    scale: f64 = 1.0
+    habits: Habits
+}
+
+/// The mean of several battles.
+@derive(Copy, Eq, Show)
+pub struct Score { won: f64, broke: f64, seconds: f64, hurt: f64, killed: f64 }
+
+pub fn Drill.once(d: Drill, seed: u64) -> Bout {
+    // The army stays as it came: nothing is bought in the battle.
+    let me = veteran(seed, d.level, d.zone, d.wealth, d.habits)
+    me.habits.shops = false
+    let plan = me.p.plan_on(d.map, seed * 31 + 1)
+    for f in mut plan.bands {
+        f.stats.hp *= d.scale.to_f32()
+        f.stats.damage *= d.scale.to_f32()
+    }
+    me.fight(move plan)
+}
+
+pub fn Drill.score(d: Drill, seed: u64, seeds: u64) -> Score {
+    let s = Score { won: 0.0, broke: 0.0, seconds: 0.0, hurt: 0.0, killed: 0.0 }
+    for k in 0..seeds {
+        let b = d.once(seed + k)
+        s.won += if b.won { 1.0 } else { 0.0 }
+        s.broke += if b.broke { 1.0 } else { 0.0 }
+        s.seconds += b.seconds
+        s.hurt += b.hurt
+        s.killed += b.killed.to_f64() / b.budget.to_f64()
+    }
+    let n = seeds.to_f64()
+    Score { won: s.won / n, broke: s.broke / n, seconds: s.seconds / n, hurt: s.hurt / n, killed: s.killed / n }
+}
+
+/// Halvings of the search below: enough for steps of about 4%.
+priv const HALVINGS: u64 = 5
+
+/// How strong the orcs can get before the army no longer wins within `limit` seconds, as a multiple of what they
+/// are, on a scale of logarithms. The mean over the seeds.
+pub fn Drill.breaking_point(d: Drill, seed: u64, seeds: u64, limit: f64) -> f64 {
+    let habits = Habits { patience: limit, ..d.habits }
+    let sum: f64 = 0.0
+    for k in 0..seeds {
+        let (low, high): (f64, f64) = (-1.4, 1.4)
+        for _ in 0..HALVINGS {
+            let mid = (low + high) / 2.0
+            let b = Drill { scale: d.scale * std.f64.exp(mid), habits, ..d }.once(seed + k)
+            if b.won { low = mid } else { high = mid }
+        }
+        sum += (low + high) / 2.0
+    }
+    sum / seeds.to_f64()
+}

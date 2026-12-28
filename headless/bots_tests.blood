@@ -1,0 +1,67 @@
+/// The bots play fair, play the same way twice, and get somewhere.
+namespace headless
+
+const QUIET: Habits = Habits { skills: false }
+
+priv fn short_run(seed: u64, habits: Habits) -> str {
+    let bouts: Vec<Bout> = []
+    let runs = career(seed, 1, habits, Span { level: 5, minutes: 6.0 }, mut bouts)
+    let out = runs[0].army.clone()
+    for b in bouts { out.push(" $b") }
+    out
+}
+
+test "the same seed plays the same run, and another seed another" {
+    for h in [Habits {}, Habits { policy: .Lazy }, Habits { taps: 4 }] { assert short_run(3, h) == short_run(3, h) }
+    assert short_run(3, Habits {}) != short_run(4, Habits {})
+}
+
+test "tapping changes a run" { assert short_run(3, QUIET) != short_run(3, Habits { taps: 4, ..QUIET }) }
+
+@tag("slow")
+test "levels 1 to 5 can be won on every map without a tap" {
+    for map in 0..rules.MAPS {
+        for level in 1..=5u32 {
+            // As in a run: levels are bought while the battle lasts, and a lost one can be tried again.
+            let me = veteran(1, level, 1, 1.0, QUIET)
+            let won = false
+            for go in 0..3u64 { if !won { won = me.fight(me.p.plan_on(map, go)).won } }
+            assert won
+        }
+    }
+}
+
+@tag("slow")
+test "no way of playing gets stuck for ever" {
+    for h in [Habits {}, Habits { policy: .Lazy }, Habits { taps: 4 }] {
+        let bouts: Vec<Bout> = []
+        let runs = career(2, 1, h, Span { prestiges: 1, level: 5, minutes: 180.0 }, mut bouts)
+        // It met a wall, was paid for it, and came past level 5 again.
+        assert runs.len() == 2 && runs[0].crowns >= 60 && runs[1].reached.len() >= 5
+    }
+}
+
+test "a career never spends what it doesn't have" {
+    verify.property(seed: 5, trials: 20) { mut t =>
+        let p = rules.Profile.new(t.pick(1000), START)
+        for _ in 0..t.pick(30) {
+            p.killed(.Orc, std.f64.pow(10.0, t.pick(7).to_f64()))
+            let before = p.cash()
+            let bought = spend_cash(mut p, Habits { policy: if t.bool() { .Sensible } else { .Lazy } })
+            // Something is bought exactly when cash is spent.
+            if bought != (p.cash() < before) { return false }
+        }
+        true
+    }
+}
+
+test "the command line says what it doesn't understand" {
+    assert (try parse(["maps", "--level", "7", "--lanes", "9"])) is .Ok(o) && o.mode == .Maps && o.level == .Some(7) && o.lanes == LANES
+    let wrong: [Vec<str>; 4] = [["--level"], ["--seed", "x"], ["--policy", "greedy"], ["--what", "1"]]
+    for bad in wrong { assert (try parse(bad)).is_err() }
+}
+
+test "tables line up" {
+    assert row("a", [tenths(1.25), percent(0.5)]) == "a                     1.3      50%\n"
+    assert clock(65.0) == "1:05" && hundredths(2.049) == "2.05" && tenths(-3.0) == "0.0"
+}
