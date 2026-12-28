@@ -1,0 +1,123 @@
+namespace game
+
+priv const FOLDER: str = "/home/shell"
+priv const HOUR: i64 = 3_600_000_000_000
+
+test "progress survives closing and opening the game" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let a = wake(.Some(FOLDER))
+        assert a.player.cash == 0.0 && a.player.level == 1 && a.save_trouble.is_empty()
+        a.player.cash = 1234.5
+        a.player.level = 7
+        a.save_now = true
+        keep(mut a, FOLDER)
+        assert !a.save_now && a.save_trouble.is_empty()
+        let again = wake(.Some(FOLDER))
+        assert again.player.cash == 1234.5 && again.player.level == 7
+    }
+}
+
+test "without a home the game still plays, and says why it can't save" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } { assert wake(.None).save_trouble.contains("no home folder") }
+}
+
+test "a failed save is shown, and a later one that works clears it" {
+    provide { std.sys.Clock.Test } {
+        let a = App.new(Player {})
+        provide { std.sys.Fs.Empty } { keep(mut a, FOLDER) }
+        assert a.save_trouble.contains(FOLDER)
+        provide { std.sys.MemFs } { keep(mut a, FOLDER) }
+        assert a.save_trouble.is_empty()
+    }
+}
+
+test "a save that can't be reached is reported, not replaced by a new game" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        // A file stands where the folder should be.
+        std.sys.Fs.make_dir_all("/home")?
+        std.sys.Fs.write(FOLDER, [1])?
+        assert wake(.Some(FOLDER)).save_trouble.contains("nothing will be saved")
+    }
+}
+
+test "time passes in fixed steps, and a long absence is not simulated" {
+    let a = App.new(Player {})
+    for _ in 0..60u64 { a.pass(0.016666667) }
+    assert std.f32.abs(a.field.battle.time - 1.0) < 0.05
+    let then = a.field.battle.time
+    a.pass(HOUR.to_f64() / 1e9)
+    assert a.field.battle.time == then && a.save_now
+}
+
+test "winning moves on a level, losing tries again, and both are saved" {
+    let a = App.new(Player {})
+    a.field.battle.outcome = .Cleared
+    a.pass(0.05)
+    assert a.player.level == 2 && a.field.outcome() is .Fighting && a.save_now
+    a.save_now = false
+    a.field.battle.outcome = .Lost
+    a.pass(0.05)
+    assert a.player.level == 2 && a.field.outcome() is .Fighting && a.save_now
+}
+
+test "each kill pays once" {
+    let p = Player {}
+    p.earn([.Kill { kind: .Orc, gold: 2.5, x: 0.0, y: 0.0 }, .BaseHit { damage: 1.0 }, .Kill { kind: .Brute, gold: 10.0, x: 0.0, y: 0.0 }])
+    assert p.cash == 12.5
+}
+
+test "the picture is painted only when something changed" {
+    let f = Field.new(Player {}.plan())
+    assert f.paint(0.0) && !f.paint(0.0)
+    f.pan(1.0, 1.0)
+    assert f.paint(0.0) && !f.paint(0.0)
+    f.step()
+    assert f.paint(0.0)
+}
+
+test "frame costs are summed up in milliseconds" {
+    let costs = [n * 1_000_000 for n in 1..=100u64]
+    assert summary(mut costs) == "100 frames: median 50.00 ms, 95% under 95.00 ms, worst 100.00 ms"
+}
+
+test "checks without a person are asked for by name" {
+    provide { std.sys.Env.Test } {
+        assert errand() is .None
+        std.sys.Env.TestControl.set("HORDE_SMOKE", "5")
+        std.sys.Env.TestControl.set("HORDE_SIZE", "320x600")
+        let e = errand() ?? Errand {}
+        assert e.shot is .None && e.seconds == 5 && e.w == 320.0 && e.h == 600.0
+    }
+}
+
+test "a drawn frame costs no heap memory once warm" {
+    let a = App.new(Player {})
+    let scene = ui.Scene.new<Msg>(400.0, 860.0)
+    let shell = ui.FakeShell {}
+    let allocs: u64 = 0
+    for _ in 0..12u64 {
+        let before = std.perf.heap_allocs()
+        a.pass(0.034)
+        let _ = a.field.paint(0.034)
+        scene.invalidate()
+        let _ = scene.step_with(a, mut shell, ui.OutlineText {}, draw)
+        allocs = std.perf.heap_allocs() - before
+    }
+    assert allocs == 0
+}
+
+@target(os: "macos")
+test "closing the window saves, and pays for the time since the last frame" {
+    provide { ui.WindowHost, std.sys.MemFs, std.sys.Clock.Test } {
+        let sh = ui.Window.open(WINDOW_W, WINDOW_H, "test", .Dark, .Headless {})
+        assert sh.is_open()
+        defer sh.close()
+        std.sys.Clock.TestControl.set_step(std.time.millis(50))
+        let a = App.new(Player { cash: 42.0 })
+        assert sh.post_event(ui.engine.EV_TICK, 0, 0, 0)
+        assert sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+        live(mut sh, mut a, .Some(FOLDER))
+        assert a.field.battle.time > 0.0
+        assert wake(.Some(FOLDER)).player.cash == 42.0
+    }
+}

@@ -1,0 +1,88 @@
+/// The live window: reads the clocks, runs the battle at its fixed step, paints when something
+/// changed, and saves. It sleeps on the display's own tick, and does next to nothing out of sight.
+namespace game
+
+priv const FRAME_WAIT_MS: u64 = 100
+priv const UNSEEN_WAIT_MS: u64 = 500
+
+/// Paints if needed, then draws and presents one frame.
+pub fn show(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, seconds: f32, offscreen: bool) needs { ui.WindowHost } {
+    if a.field.paint(seconds) {
+        a.picture = sh.replace_image(a.picture, a.field.pixels(), art.WIDTH, art.HEIGHT)
+        scene.invalidate()
+    }
+    let kind = scene.step_host_with(a, mut sh, draw)
+    let _ = if offscreen { sh.present_offscreen(mut scene, kind, false) } else { sh.present(mut scene, kind, true) }
+}
+
+priv fn now() -> Instant needs { std.sys.Clock } { Instant { steady: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns } }
+
+/// Reads the save, and pays the player for the time since.
+pub fn wake(dir: Option<str>) -> App needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(home) = dir else {
+        let a = App.new(Player {})
+        a.save_trouble = "Progress can't be saved: this system has no home folder."
+        return a
+    }
+    try {
+        let .Some(saved) = load(home, { bytes => Player.from_save(bytes) is .Some(_) })? else { return App.new(Player {}) }
+        let player = Player.from_save(saved.profile) ?? Player {}
+        player.away(seconds_between(saved.wall, std.sys.Clock.wall().ns))
+        App.new(player)
+    } catch {
+        std.sys.IoError { path, .. } => {
+            let a = App.new(Player {})
+            a.save_trouble = "The save can't be read, so nothing will be saved: $path"
+            a
+        }
+    }
+}
+
+/// Keeps the player's progress. A failure is shown, and the next save tries again.
+pub fn keep(mut a: App, dir: str) needs { std.sys.Fs, std.sys.Clock } {
+    a.save_now = false
+    a.save_trouble = try {
+        store(dir, a.player.to_save(), std.sys.Clock.wall().ns)?
+        ""
+    } catch { std.sys.IoError { path, .. } => "Progress couldn't be saved: $path" }
+}
+
+/// Opens the window and plays until it closes. Exit status: 0, or 2 if there is no window.
+pub fn play(dir: Option<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+    let sh = ui.Window.open(WINDOW_W, WINDOW_H, "Horde Flood", .Dark, .Standard { min_w_pt: WINDOW_MIN_W, min_h_pt: WINDOW_MIN_H })
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let a = wake(dir)
+    // If the save couldn't be read, saving over it could destroy it.
+    let home: Option<str> = if a.save_trouble.is_empty() { dir.clone() } else { .None }
+    live(mut sh, mut a, home)
+    0
+}
+
+/// Plays in `sh` until it closes, saving to `home` if there is one.
+pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+    let scene = ui.Scene.new<Msg>(WINDOW_W, WINDOW_H)
+    let events: [ui.engine.HostEvent; 32] = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+    let watch = Watch.start(now())
+    show(mut a, mut sh, mut scene, 0.0, false)
+    while true {
+        for e in mut events { e.kind = 0 }
+        let wait = if watch.seen { FRAME_WAIT_MS } else { UNSEEN_WAIT_MS }
+        if !sh.poll_inputs_with(wait, mut events, mut scene, mut a, ui.OutlineText {}, draw, on) { break }
+        let ticked = false
+        for e in events { if e.kind == ui.engine.EV_TICK { ticked = true } }
+        let at = now()
+        let turn = watch.turn(ticked, at)
+        if turn.seconds is .Some(seconds) {
+            a.pass(seconds)
+            show(mut a, mut sh, mut scene, std.f64.min(seconds, AWAY).to_f32(), false)
+        }
+        if home is .Some(dir) && (turn.save || a.save_now) {
+            keep(mut a, dir)
+            watch.kept(at)
+        }
+    }
+    // Closing a window that was out of sight still pays for the time it was.
+    a.pass(watch.leave(now()))
+    if home is .Some(dir) { keep(mut a, dir) }
+}
