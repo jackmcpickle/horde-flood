@@ -37,6 +37,9 @@ pub enum Msg {
     Asked(Deed)
     Dismissed
     Did(Deed)
+    OpenedSound
+    ClosedSound
+    SetVolumes(Volumes)
 }
 
 /// One press of + or -, and one key.
@@ -100,11 +103,19 @@ pub struct App {
     save_now: bool = false
     /// Why progress isn't being kept, or empty.
     save_trouble: str = ""
+    /// Decides what all this sounds like. The loop passes it on; without one it goes unheard.
+    director: sound.Director
+    /// Started silent, whatever the player has set.
+    hushed: bool = false
+    /// The sound card is open.
+    tuning: bool = false
 }
 
 pub fn App.new(move player: Player, seed: u64) -> App {
     let field = Field.new(player.profile.plan(seed))
-    App { player: move player, field: move field, seed }
+    let a = App { player: move player, field: move field, seed, director: sound.Director.new(seed) }
+    a.tune()
+    a
 }
 
 pub fn App.champions(a: App) -> bool { a.player.profile.flags().champions }
@@ -140,20 +151,27 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .ZoomedIn => a.zoom(ZOOM_STEP)
         .ZoomedOut => a.zoom(1.0 / ZOOM_STEP)
         .ZoomReset => a.field.reset()
-        .Chose(tab) => a.tab = tab
-        .ChoseLot(lot) => a.lot = lot
-        .ChoseSlot { kit, slot } => match kit { .Skills => a.slot = slot, .Heroes => a.hero_slot = slot, .Towers => a.tower_slot = slot }
-        .ChoseSide(side) => a.side = side
+        .Chose(tab) => { a.tab = tab; a.director.news(.Tab) }
+        .ChoseLot(lot) => { a.lot = lot; a.director.news(.Tick) }
+        .ChoseSlot { kit, slot } => {
+            match kit { .Skills => a.slot = slot, .Heroes => a.hero_slot = slot, .Towers => a.tower_slot = slot }
+            a.director.news(.Tick)
+        }
+        .ChoseSide(side) => { a.side = side; a.director.news(.Tick) }
         .Cast(slot) => a.cast(slot)
-        .ToggledAuto => a.player.auto = !a.player.auto
+        .ToggledAuto => { a.player.auto = !a.player.auto; a.director.news(.Tick) }
         .Asked(deed) => {
             if deed.refusal(a.player.profile) is .Some(r) { a.refuse(r.text()) } else {
                 a.asked = .Some(deed)
+                a.director.news(.Tick)
                 cmds.focus(cancel_id())
             }
         }
-        .Dismissed => a.asked = .None
+        .Dismissed => { a.asked = .None; a.director.news(.Tick) }
         .Did(deed) => a.act(deed)
+        .OpenedSound => { a.tuning = true; a.director.news(.Tick) }
+        .ClosedSound => { a.tuning = false; a.director.news(.Tick) }
+        .SetVolumes(v) => a.set_volumes(v)
     }
     cmds
 }
@@ -187,11 +205,17 @@ priv fn App.obey(mut a: App, intent: Intent, width: f32) {
 }
 
 priv fn App.tell(mut a: App, move text: str) { a.notice = Notice { text: move text } }
-priv fn App.refuse(mut a: App, move text: str) { a.notice = Notice { text: move text, refused: true } }
+priv fn App.refuse(mut a: App, move text: str) {
+    a.notice = Notice { text: move text, refused: true }
+    a.director.news(.Refused)
+}
 
 priv fn App.act(mut a: App, deed: Deed) {
     a.asked = .None
+    let slot = if deed is .BuyLevels { slot, .. } { slot } else { 0 }
+    let stars = stars_of(a.player.profile, slot)
     let fruit = deed.perform(mut a.player.profile) catch { r => { a.refuse(r.text()); return } }
+    a.director.news(deed.cue(fruit, stars_of(a.player.profile, slot).saturating_sub(stars)))
     let news = fruit.text()
     if !news.is_empty() { a.tell(move news) }
     match move fruit {
@@ -274,6 +298,7 @@ priv fn App.fade(mut a: App, seconds: f64) {
 
 priv fn App.step(mut a: App) {
     a.field.step()
+    a.director.listen(a.field.battle, a.field.ears())
     a.player.note(a.field.events())
     for c in mut a.cooldowns { c = std.f64.max(c - sim.DT.to_f64(), 0.0) }
     if a.rest > 0.0 {

@@ -1,0 +1,8 @@
+/// `sound`: makes every effect and all the music as samples, and decides what a battle sounds like. Pure:
+/// no files and no devices. `game` plays what it mixes, and `tools` writes it to WAV.
+Package {
+    name: "sound"
+    caps: []
+    deps: [Dep { name: "rules" }, Dep { name: "sim" }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

@@ -1,0 +1,106 @@
+/// What the recipes share: blows, brass, bells, bows, throats and thunder, painted on a `Take`.
+namespace sound
+
+// How the overtones of struck things stand to the lowest.
+const BRONZE: [f32; 7] = [1.0, 1.52, 2.0, 2.74, 3.76, 5.07, 6.6]
+const PLATE: [f32; 6] = [1.0, 1.47, 2.09, 2.56, 3.39, 4.08]
+const BLADE: [f32; 5] = [1.0, 2.76, 5.4, 8.9, 11.2]
+const STONE: [f32; 4] = [1.0, 1.83, 2.91, 4.3]
+const WOOD: [f32; 3] = [1.0, 2.57, 4.95]
+const GLASS: [f32; 4] = [1.0, 2.32, 4.25, 6.63]
+
+/// A body blow: a thump under a dull slap. Small speakers can't sound the bottom of it, so its first overtones
+/// speak too.
+fn Take.thump(mut t: Take, at: f32, f: f32, amp: f32, tau: f32) {
+    t.tone(at, f * 2.6, f, 0.018, amp * 0.8, 0.0008, tau)
+    t.tone(at, f * 6.0, f * 2.9, 0.014, amp * 0.42, 0.0008, tau * 0.65)
+    t.tone(at, f * 9.0, f * 4.7, 0.010, amp * 0.22, 0.0008, tau * 0.4)
+    t.knock(at, f * 7.0, 0.8, amp * 1.5, tau * 0.35)
+}
+
+/// A horn note, whose overtones open as it is blown harder.
+fn Take.blow(mut t: Take, at: f32, secs: f32, f: f32, amp: f32, open: f32) {
+    let (from, to) = t.window(at, secs)
+    let n = (to - from).to_f32()
+    let p: [f32; 9] = [0.0; 9]
+    let air = Svf.new(f * 6.0, 1.2)
+    for i in from..to {
+        let s = (i - from).to_f32() / RATE
+        let left = (n - (i - from).to_f32()) / RATE
+        let e = sim.fmin(s / 0.09, 1.0) * sim.fmin(left / 0.22, 1.0)
+        let bend = 1.0 - 0.035 * std.f32.exp(-s * 16.0) + 0.0035 * sin01(s * 5.1) * sim.fmin(s, 1.0)
+        let lip = e * open
+        let (g, y): (f32, f32) = (1.0, 0.0)
+        for k in 0..9u64 {
+            p[k] = p[k] + f * (k + 1).to_f32() * bend / RATE
+            if p[k] >= 1.0 { p[k] = p[k] - 1.0 }
+            y += sin01(p[k]) * g * (if k == 0 { 0.7 } else { 1.0 })
+            g *= 0.35 + 0.5 * lip
+        }
+        let (_, breath) = air.feed(t.dice.noise())
+        t.s[i] = t.s[i] + (y * 0.4 + breath * 0.06) * e * amp
+    }
+}
+
+/// A run of bell notes.
+fn Take.bells(mut t: Take, at: f32, notes: [f32], every: f32, amp: f32, tau: f32) {
+    for i in 0..notes.len { t.strike(at + i.to_f32() * every, hz(notes[i]), [1.0, 2.0, 2.76, 5.4], amp, tau, 0.38) }
+}
+
+/// A thunderclap: a tear, a crack and the roll after it.
+fn Take.thunder(mut t: Take, at: f32, amp: f32) {
+    t.knock(at, 5200.0, 0.6, amp * 1.4, 0.018)
+    t.crackle(at, 0.22, 170.0, 1800.0, 9000.0, amp * 1.1, 0.004)
+    t.tone(at, 1900.0, 90.0, 0.02, amp * 0.5, 0.0005, 0.05)
+    t.knock(at + 0.02, 240.0, 0.7, amp * 1.6, 0.16)
+    t.whoosh(at + 0.03, 0.8, 0.12, 500.0, 90.0, 0.8, amp * 1.6)
+}
+
+/// A bowstring let go, and the arrow leaving.
+fn Take.loose(mut t: Take, at: f32, f: f32, amp: f32) {
+    t.pluck(at, f, amp * 0.8, 0.05, 0.55, 0.3)
+    t.knock(at, 1900.0, 1.4, amp * 0.7, 0.010)
+    t.whoosh(at + 0.005, 0.20, 0.12, 5200.0, 1700.0, 1.6, amp * 0.55)
+}
+
+/// Something going off: a thump, a burst of noise that dulls as it spreads, and what falls after it.
+fn Take.boom(mut t: Take, at: f32, f: f32, amp: f32, size: f32) {
+    t.thump(at, f, amp, 0.10 * size)
+    t.knock(at, 900.0, 0.5, amp * 1.6, 0.025 * size)
+    t.whoosh(at, 0.7 * size, 0.04, 700.0, 110.0, 0.7, amp * 1.8)
+    t.crackle(at + 0.04, 0.5 * size, 60.0, 300.0, 2200.0, amp * 0.4, 0.008)
+}
+
+/// What a mouth lets through: the middles of its three bands.
+const AH: [f32; 3] = [680.0, 1150.0, 2500.0]
+const OH: [f32; 3] = [460.0, 830.0, 2300.0]
+const UH: [f32; 3] = [330.0, 720.0, 2050.0]
+
+/// A throat: rough pulses from `f0` to `f1` through a mouth. `rough` 0 is a voice, 1 a growl.
+fn Take.throat(mut t: Take, at: f32, secs: f32, f0: f32, f1: f32, mouth: [f32; 3], rough: f32, amp: f32) {
+    let (from, to) = t.window(at, secs)
+    let n = (to - from).to_f32()
+    let bands = [Svf.new(mouth[0], 5.0), Svf.new(mouth[1], 7.0), Svf.new(mouth[2], 8.0)]
+    let (p, wild, shake): (f32, f32, f32) = (0.0, 1.0, 0.0)
+    for i in from..to {
+        let u = (i - from).to_f32() / n
+        let step = (f0 + (f1 - f0) * u) * wild / RATE
+        p += step
+        shake += step * 0.5
+        if p >= 1.0 {
+            p -= 1.0
+            wild = 1.0 + t.dice.noise() * 0.22 * rough
+        }
+        // The cords snap shut once a turn; every other turn is weaker in a growl.
+        let odd = 1.0 - rough * 0.45 * (sin01(shake) * 0.5 + 0.5)
+        let x = ((1.0 - p) * (1.0 - p) - 0.333) * odd + t.dice.noise() * (0.05 + 0.16 * rough)
+        let e = sim.fmin(u * 9.0, 1.0) * sim.fmin((1.0 - u) * 2.6, 1.0)
+        let y: f32 = 0.0
+        for k in 0..3u64 {
+            let b = bands[k]
+            y += b.feed(x).1 * (if k == 0 { 1.0 } else if k == 1 { 0.7 } else { 0.3 })
+            bands[k] = b
+        }
+        t.s[i] = t.s[i] + y * e * e * amp
+    }
+}

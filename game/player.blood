@@ -5,23 +5,33 @@ pub struct Player {
     profile: rules.Profile
     /// Whether skills cast themselves.
     auto: bool = false
+    volumes: Volumes = Volumes {}
 }
 
 /// A new game. `seed` decides its luck; `now` is in seconds since 1970, local time.
 pub fn Player.new(seed: u64, now: u64) -> Player { Player { profile: rules.Profile.new(seed, now) } }
 
-/// The bytes that save.blood wraps: one for AUTO, then the profile's own.
+/// The bytes that save.blood wraps: the choices, then the profile's own. The first byte is 1 with AUTO on, and 2 more
+/// since the volumes are kept too, in the three bytes after it.
 pub fn Player.to_save(p: Player) -> Vec<u8> {
-    let out: Vec<u8> = [if p.auto { 1 } else { 0 }]
+    let out: Vec<u8> = [if p.auto { 3 } else { 2 }, p.volumes.music, p.volumes.effects, if p.volumes.muted { 1 } else { 0 }]
     out.push_str(p.profile.encode())
     out
 }
 
 /// Nothing if these are not the bytes of a sound profile.
 pub fn Player.from_save(bytes: [u8]) -> Option<Player> {
-    if bytes.len == 0 || bytes[0] > 1 { return .None }
-    let profile = rules.Profile.decode(bytes[1..bytes.len]) catch { rules.SaveError.NotASave | rules.SaveError.Damaged | rules.SaveError.Newer { .. } | rules.SaveError.Invalid { .. } => return .None }
-    .Some(Player { profile, auto: bytes[0] == 1 })
+    if bytes.len == 0 || bytes[0] > 3 { return .None }
+    // Saves from before the volumes have the profile straight after the first byte.
+    let head: u64 = if bytes[0] >= 2 { 4 } else { 1 }
+    if bytes.len < head { return .None }
+    let volumes = Volumes {}
+    if head == 4 {
+        if bytes[1] > VOLUME_MAX || bytes[2] > VOLUME_MAX || bytes[3] > 1 { return .None }
+        volumes = Volumes { music: bytes[1], effects: bytes[2], muted: bytes[3] == 1 }
+    }
+    let profile = rules.Profile.decode(bytes[head..bytes.len]) catch { rules.SaveError.NotASave | rules.SaveError.Damaged | rules.SaveError.Newer { .. } | rules.SaveError.Invalid { .. } => return .None }
+    .Some(Player { profile, auto: bytes[0] % 2 == 1, volumes })
 }
 
 /// Tells the profile what happened in one step of a battle.

@@ -1,0 +1,131 @@
+/// What the player hears for what they do, and that their volumes are kept.
+namespace game
+
+/// The cues asked for since the last look.
+priv fn heard(mut a: App) -> Vec<sound.Cue> {
+    let out = [p.cue for p in a.director.out]
+    a.director.out.clear()
+    out
+}
+
+test "what the player does is answered, and a refusal sounds like one" {
+    let b = Bench.tall(.Army)
+    let _ = heard(mut b.app)
+    b.click_on("Buy 1 level of Warrior")
+    assert heard(mut b.app).contains(.Buy)
+    b.wait()
+    let _ = heard(mut b.app)
+    b.press(.Char { ch: '4' })
+    assert b.app.tab is .Map && heard(mut b.app).contains(.Tab)
+    b.app.player.profile = rules.Profile.new(1, SAMPLE_NOW)
+    let _ = on(mut b.app, .Did(.Prestige), ui.Cmds.new<Msg>())
+    assert heard(mut b.app) == [sound.Cue.Refused]
+}
+
+test "a purchase that brings a star sounds better than one that doesn't" {
+    let a = App.new(Player.new(1, 0), 1)
+    a.player.profile.killed(.Elite, 1.0e12)
+    let levels: u64 = 1
+    while levels < 26 {
+        let _ = heard(mut a)
+        // Each click has its own moment, or the second would be too soon to hear.
+        a.director.now += 1.0
+        let _ = on(mut a, .Did(.BuyLevels { slot: 0, lot: .One }), ui.Cmds.new<Msg>())
+        levels += 1
+        assert heard(mut a) == [if levels == 25 { sound.Cue.Star } else { .Buy }]
+    }
+}
+
+test "ten summons sound like the best of them, and every deed has a cue" {
+    assert Deed.Summon(.Ten).cue(.Skills([.Log, .Meteor, .Dragon, .Gale]), 0) == .Summon(.Mythic)
+    assert Deed.Summon(.One).cue(.Skills([.Gale]), 0) == .Summon(.Uncommon)
+    assert Deed.SummonHeroes(.Ten).cue(.Heroes([.Wick, .Ragna]), 0) == .Summon(.Legendary) && Deed.SummonTowers(.One).cue(.Towers([.Archers]), 0) == .Summon(.Common)
+    assert Deed.OpenChest.cue(.Nothing, 0) == .Chest && Deed.ClaimQuest(1).cue(.Nothing, 0) == .Claim
+    assert Deed.Prestige.cue(.NewRun(3), 0) == .Prestige && Deed.TakeUnit(.Archer).cue(.Nothing, 0) == .Unit
+}
+
+test "a battle is heard from where the player looks" {
+    let a = App.new(sample_player(), 1)
+    let whole = a.field.ears()
+    assert near(whole.x, 7.5) && near(whole.y, 10.0) && whole.zoom == 1.0
+    a.field.zoom_at(0.0, 0.0, 4.0)
+    let corner = a.field.ears()
+    assert corner.zoom == 4.0 && corner.x < 3.0 && corner.y < 4.0
+    let cues: u64 = 0
+    for _ in 0..150u64 {
+        a.pass(0.0334, SAMPLE_NOW + 20)
+        cues += heard(mut a).len()
+    }
+    assert cues > 8 && a.director.air.loops[sound.HORDE] > 0.0
+}
+
+test "without anyone to pass it on, what is asked for doesn't pile up" {
+    let a = App.new(sample_player(), 1)
+    for _ in 0..80u64 { a.pass(0.1, SAMPLE_NOW + 20) }
+    assert a.director.out.len() <= 40
+}
+
+test "the sound card turns the volumes, mutes, and closes" {
+    let b = Bench.over(App.new(sample_player(), 1), 400.0, 860.0)
+    b.click_on("Sound settings")
+    assert b.shows("Music 7 of 10") && b.shows("Effects 8 of 10")
+    let before = b.app.director.air
+    b.click_on("Music louder")
+    b.click_on("Effects quieter")
+    assert b.app.player.volumes == Volumes { music: 8, effects: 7 } && b.app.save_now
+    assert b.app.director.air.music > before.music && b.app.director.air.effects < before.effects
+    b.click_on("Mute all sound")
+    assert b.app.director.air.music == 0.0 && b.app.director.air.effects == 0.0 && b.shows("Music off")
+    // Turning anything up is as good as asking for sound.
+    b.click_on("Music louder")
+    assert b.app.player.volumes == Volumes { music: 9, effects: 7 }
+    for _ in 0..12u64 { b.click_on("Effects quieter") }
+    for _ in 0..12u64 { b.click_on("Music louder") }
+    assert b.app.player.volumes == Volumes { music: 10, effects: 0 }
+    b.press(.Escape)
+    assert !b.app.tuning
+}
+
+test "every button of the sound card is named and a fingertip in size, in the smallest window too" {
+    for w in [320.0f32, 400.0, 900.0] {
+        let b = Bench.over(App.new(sample_player(), 1), w, 600.0)
+        b.app.tuning = true
+        b.look()
+        for name in ["Music quieter", "Music louder", "Effects quieter", "Effects louder", "Mute all sound", "Close the sound settings"] {
+            let found = false
+            for f in b.buttons() { if f.name.contains(name) { found = true; assert f.rect.w >= TOUCH && f.rect.h >= TOUCH && f.rect.x >= 0.0 && f.rect.right() <= w } }
+            std.test.assert_eq(name, found, true)
+        }
+    }
+}
+
+test "a game started silent stays so until the volume is touched, and the save never knows" {
+    let a = App.new(sample_player(), 1)
+    a.hushed = true
+    a.tune()
+    assert a.director.air.music == 0.0 && a.director.air.effects == 0.0
+    let .Some(kept) = Player.from_save(a.player.to_save()) else { std.test.fail_msg("no save"); return }
+    assert kept.volumes == Volumes {}
+    let _ = on(mut a, .SetVolumes(a.player.volumes), ui.Cmds.new<Msg>())
+    assert !a.hushed && a.director.air.effects > 0.0
+}
+
+test "a save from before there was sound still loads, and any volumes come back" {
+    let profile = rules.Profile.new(3, 0).encode()
+    for auto in [0u8, 1] {
+        let old: Vec<u8> = [auto]
+        old.push_str(profile)
+        let .Some(p) = Player.from_save(old) else { std.test.fail_msg("an old save is refused"); return }
+        assert p.auto == (auto == 1) && p.volumes == Volumes {} && p.profile.encode() == profile
+    }
+    verify.property(seed: 9, trials: 60) { mut t =>
+        let p = Player { profile: rules.Profile.new(3, 0), auto: t.bool(), volumes: Volumes { music: t.pick(11).to_u8(), effects: t.pick(11).to_u8(), muted: t.bool() } }
+        let back = Player.from_save(p.to_save())
+        back is .Some(q) && q.auto == p.auto && q.volumes == p.volumes && q.profile.encode() == p.profile.encode()
+    }
+    for (at, value) in [(1u64, 11u8), (2, 11), (3, 2)] {
+        let bad = Player.new(3, 0).to_save()
+        bad[at] = value
+        assert Player.from_save(bad) is .None
+    }
+}

@@ -1,0 +1,49 @@
+/// What the tests of this package share: a desk with cheap stand-ins for recordings, and ways to listen to it.
+namespace sound
+
+/// One short tone.
+fn stand_in(secs: f32) -> Clip {
+    let t = Take.new(secs, 3)
+    t.tone(0.0, 330.0, 330.0, 1.0, 1.0, 0.002, secs)
+    t.done(false)
+}
+
+/// A desk that has every recording, all of them the same tone, for tests of what it does with them.
+fn plain_desk(secs: f32) -> Desk {
+    let tone = stand_in(secs)
+    let (b, jobs) = Bank.plan()
+    for j in jobs { b.keep(j.slot, Clip { s: tone.s.clone(), loud: tone.loud }) }
+    Desk.new(move b, 1)
+}
+
+fn block() -> Vec<f32> { Vec.filled<f32>(BLOCK * 2, 0.0) }
+
+fn hear_for(mut d: Desk, secs: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let b = block()
+    for _ in 0..(secs * RATE).to_u64() / BLOCK {
+        d.render(mut b)
+        for x in b { out.push(x) }
+    }
+    out
+}
+
+fn power(s: [f32]) -> f32 {
+    let sum: f32 = 0.0
+    for x in s { sum += x * x }
+    sum / sim.fmax(s.len.to_f32(), 1.0)
+}
+
+fn play(c: Cue) -> Say { .Play(Play { cue: c }) }
+
+/// Everything on, music at `music`, effects at `effects`.
+fn levels(music: f32, effects: f32) -> Say { .Air(Air { music, effects }) }
+
+/// A battle that hasn't begun, for tests that put their own events in it.
+fn still_battle() -> sim.Battle {
+    let stats = rules.Stats {}
+    sim.Battle.new(rules.Plan {
+        seed: 1, level: 1, zone: 1, map: 0, base_hp: 100.0, budget: 1000, pour: 0.0
+        troops: [rules.Troop { kind: .Warrior, rate: 0.0, stats }], bands: [rules.Band { kind: .Orc, weight: 1.0, gold: 1.0, base_damage: 1.0, stats }]
+    })
+}

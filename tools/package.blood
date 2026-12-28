@@ -1,11 +1,13 @@
-/// `tools`: saves pictures of `art` for a person to look at. Never shipped with the game.
+/// `tools`: saves pictures of `art` and recordings of `sound` for a person to judge. Never shipped with the game.
 Package {
     name: "tools"
     caps: [.Fs, .Env, .Stdio]
     deps: [
+        Dep { name: "audio", source: .Blood, caps: [.Fs] }
         Dep { name: "rules" }
         Dep { name: "sim" }
         Dep { name: "art" }
+        Dep { name: "sound" }
         Dep { name: "image", source: .Blood, caps: [] }
     ]
 }

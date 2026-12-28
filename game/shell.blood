@@ -76,20 +76,24 @@ pub fn keep(mut a: App, dir: str) needs { std.sys.Fs, std.sys.Clock } {
 }
 
 /// Opens the window and plays until it closes. Exit status: 0, or 2 if there is no window.
-pub fn play(dir: Option<str>, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+pub fn play(dir: Option<str>, flags: rules.Flags, hushed: bool) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Threads, Output } {
     let sh = ui.Window.open(WINDOW_W, WINDOW_H, "Horde Flood", .Dark, .Standard { min_w_pt: WINDOW_MIN_W, min_h_pt: WINDOW_MIN_H })
     if !sh.is_open() { return 2 }
     defer sh.close()
     let a = wake(dir)
     a.allow(flags)
+    a.hushed = hushed
+    a.tune()
     // If the save couldn't be read, saving over it could destroy it.
     let home: Option<str> = if a.save_trouble.is_empty() { dir.clone() } else { .None }
-    live(mut sh, mut a, home)
+    let wire = Wire.open()
+    live(mut sh, mut a, home, mut wire)
+    wire.close()
     0
 }
 
-/// Plays in `sh` until it closes, saving to `home` if there is one.
-pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+/// Plays in `sh` until it closes, saving to `home` if there is one, and tells `wire` what it sounds like.
+pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>, mut wire: Wire) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     let scene = ui.Scene.new<Msg>(WINDOW_W, WINDOW_H)
     let events: [ui.engine.HostEvent; 32] = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
     a.icons = icons(sh.core.host_handle())
@@ -103,10 +107,12 @@ pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>) needs { ui.WindowH
         for e in events { if e.kind == ui.engine.EV_TICK { ticked = true } }
         let at = now()
         let turn = watch.turn(ticked, at)
+        if a.director.air.hush == watch.seen { a.director.hush(!watch.seen) }
         if turn.seconds is .Some(seconds) {
             a.pass(seconds, today())
             show(mut a, mut sh, mut scene, std.f64.min(seconds, AWAY).to_f32())
         }
+        wire.send(mut a.director)
         if home is .Some(dir) && (turn.save || a.save_now) {
             keep(mut a, dir)
             watch.kept(at)

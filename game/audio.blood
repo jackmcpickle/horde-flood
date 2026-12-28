@@ -1,0 +1,143 @@
+/// Plays what the `sound` package mixes, on a thread of its own, while a second one makes the recordings. The window's
+/// loop only drops notes into a channel and never waits. See native/audio_host.h.
+namespace game
+
+shareable extern service Speaker {
+    fn wait() -> i32 = "horde_audio_wait"
+    fn push(lr: [f32]) = "horde_audio_push"
+    fn rest() = "horde_audio_rest"
+}
+
+/// Where sound goes. Tests have one that nobody can hear.
+pub shareable service Output {
+    /// How many frames are wanted, once some are; less than 0 where nothing can ever play.
+    fn wait() -> i32
+    fn push(lr: [f32])
+    fn rest()
+}
+
+pub layer Device: Output needs { Speaker } {
+    fn wait() -> i32 { Speaker.wait() }
+    fn push(lr: [f32]) { Speaker.push(lr) }
+    fn rest() { Speaker.rest() }
+}
+
+/// The loop's end of the wire to the mixing thread.
+pub linear struct Wire {
+    priv sink: std.sync.Sink<sound.Say>
+    priv thread: Option<std.sys.Thread<()>>
+    /// What the thread last heard of the air, so that it is told only what is new.
+    priv told: sound.Air
+}
+
+/// A recording on its way from the thread that makes them.
+priv struct Made { slot: u64, clip: sound.Clip }
+
+const LONGEST_NAP: u64 = 200_000_000
+
+/// Starts the sound. If no thread can be had, everything sent is dropped and the game goes on in silence.
+pub fn Wire.open() -> Wire needs { std.sys.Threads, Output } {
+    let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
+    let sink = ch.sink()
+    // Something no director says, so that the first word gets through.
+    let told = sound.Air { heat: -1.0 }
+    match std.sys.Thread.spawn(move ch, std.sys.Thread.Options {}, { move c => mix(move c) }) {
+        .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told }
+        .Err(e) => {
+            std.sync.Channel.release(move e.arg)
+            Wire { sink: move sink, thread: .None, told }
+        }
+    }
+}
+
+/// Passes on what the director decided. A full or closed wire drops it: the game never waits for sound.
+pub fn Wire.send(mut w: Wire, mut d: sound.Director) {
+    if d.air != w.told && w.sink.try_send(.Air(d.air)) is .Ok(_) { w.told = d.air }
+    if d.turn is .Some(t) { let _ = w.sink.try_send(.Turn(t)) }
+    d.turn = .None
+    for p in d.out { let _ = w.sink.try_send(.Play(p)) }
+    d.out.clear()
+}
+
+/// Hangs up, and waits for the thread to fade out and let go of the device.
+pub fn Wire.close(move w: Wire) {
+    let Wire { sink, thread, .. } = move w
+    std.sync.Sink.close(sink)
+    std.sync.Sink.release(move sink)
+    if move thread is .Some(t) { std.sys.Thread.join(move t) }
+}
+
+/// Makes every recording in turn, until nobody wants them any more.
+priv fn record(move work: (std.sync.Sink<Made>, Vec<sound.Job>)) {
+    let (to, jobs) = move work
+    for j in jobs { if std.sync.Sink.send(to, Made { slot: j.slot, clip: j.make() }) is .Err(_) { break } }
+    std.sync.Sink.release(move to)
+}
+
+priv fn mix(move ch: std.sync.Channel<sound.Say>) needs { std.sys.Threads, Output } {
+    let (bank, jobs) = sound.Bank.plan()
+    let desk = sound.Desk.new(move bank, 11)
+    // A game that starts silent makes no recordings and opens no device until it is told to be heard.
+    let open = true
+    while open && desk.still { open = listen(ch, mut desk) }
+    if open {
+        let made: std.sync.Channel<Made> = std.sync.Channel.new(jobs.len() + 1)
+        match std.sys.Thread.spawn((made.sink(), move jobs), std.sys.Thread.Options {}, { move a => record(move a) }) {
+            .Ok(maker) => {
+                play_out(ch, made, mut desk)
+                std.sync.Channel.close(made)
+                std.sys.Thread.join(move maker)
+            }
+            // Without the recordings there is nothing to play.
+            .Err(e) => std.sync.Sink.release(move e.arg.0)
+        }
+        std.sync.Channel.release(move made)
+    }
+    std.sync.Channel.release(move ch)
+}
+
+/// Sleeps until the game says something. False once it has hung up.
+priv fn listen(ch: std.sync.Channel<sound.Say>, mut desk: sound.Desk) -> bool {
+    match ch.recv_timeout(LONGEST_NAP) {
+        .Ok(say) => { desk.hear(say); true }
+        .Err(.Timeout) => true
+        .Err(.Closed) => false
+    }
+}
+
+/// Plays until the game hangs up.
+priv fn play_out(ch: std.sync.Channel<sound.Say>, made: std.sync.Channel<Made>, mut desk: sound.Desk) needs { Output } {
+    let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
+    let open = true
+    while open {
+        // With nothing to hear the device is let go, and only a word from the game wakes this thread.
+        if desk.still {
+            Output.rest()
+            open = listen(ch, mut desk)
+        }
+        while open {
+            match ch.try_recv() { .Ok(say) => desk.hear(say), .Err(.Closed) => open = false, .Err(.Empty) => break }
+        }
+        while made.try_recv() is .Ok(m) { desk.bank.keep(m.slot, move m.clip) }
+        if open && !desk.still { play_on(mut desk, mut block) }
+    }
+    // A short fade, or the end would click.
+    desk.hear(.Air(sound.Air { hush: true }))
+    for _ in 0..12u64 { if !desk.still { play_on(mut desk, mut block) } }
+    Output.rest()
+}
+
+/// Waits until the device wants sound, and makes it.
+priv fn play_on(mut desk: sound.Desk, mut block: Vec<f32>) needs { Output } {
+    let want = Output.wait()
+    if want < 0 {
+        // Nothing can play here, ever.
+        desk.hear(.Air(sound.Air { hush: true }))
+        want = sound.RATE.to_i32()
+    }
+    while want > 0 {
+        desk.render(mut block)
+        Output.push(block)
+        want -= sound.BLOCK.to_i32()
+    }
+}

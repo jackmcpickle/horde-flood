@@ -1,0 +1,129 @@
+/// The two threads behind the game's sound, with a speaker that only counts. Nothing here ever makes a sound.
+namespace game
+
+/// What reached the speaker.
+struct Counter { pushed: std.sync.Atomic<u64>, loud: std.sync.Atomic<u64>, rests: std.sync.Atomic<u64> }
+
+fn Counter.fresh() -> std.sync.Shared<Counter> { std.sync.Shared.new(Counter { pushed: std.sync.Atomic.new(0), loud: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(0) }) }
+
+fn let_go(move c: std.sync.Shared<Counter>) { std.sync.Shared.release(move c) }
+
+/// A device that is always ready for another 10 ms, or one that can never play.
+layer Pretend(move c: std.sync.Shared<Counter>, dead: bool): Output {
+    defer let_go(move c)
+    fn wait() -> i32 { if dead { -1 } else { 480 } }
+    fn push(lr: [f32]) {
+        c.with { k =>
+            let _ = k.pushed.fetch_add(1, .Relaxed)
+            if sound.peak(lr) > 0.001 { let _ = k.loud.fetch_add(1, .Relaxed) }
+        }
+    }
+    fn rest() { c.with { k => { let _ = k.rests.fetch_add(1, .Relaxed) } } }
+}
+
+fn pushed(c: std.sync.Shared<Counter>) -> u64 { c.with { k => k.pushed.load(.Relaxed) } }
+fn loud(c: std.sync.Shared<Counter>) -> u64 { c.with { k => k.loud.load(.Relaxed) } }
+fn rests(c: std.sync.Shared<Counter>) -> u64 { c.with { k => k.rests.load(.Relaxed) } }
+
+/// What the mixing thread does, with that device.
+fn mix_to(move ch: std.sync.Channel<sound.Say>, move c: std.sync.Shared<Counter>, dead: bool) needs { std.sys.Threads } {
+    provide { Pretend(move c, dead) } { mix(move ch) }
+}
+
+/// The game's end of a wire to it.
+fn wire_to(c: std.sync.Shared<Counter>, dead: bool) -> Wire needs { std.sys.Threads } {
+    let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
+    let sink = ch.sink()
+    match std.sys.Thread.spawn((move ch, c.share(), dead), std.sys.Thread.Options {}, { move a => { let (wire, count, broken) = move a; mix_to(move wire, move count, broken) } }) {
+        .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told: sound.Air { heat: -1.0 } }
+        .Err(e) => {
+            let (wire, count, _) = move e.arg
+            std.sync.Channel.release(move wire)
+            let_go(move count)
+            Wire { sink: move sink, thread: .None, told: sound.Air {} }
+        }
+    }
+}
+
+/// A wire with nobody at the other end.
+fn Wire.deaf() -> Wire {
+    let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(1)
+    let sink = ch.sink()
+    std.sync.Channel.release(move ch)
+    Wire { sink: move sink, thread: .None, told: sound.Air {} }
+}
+
+const PATIENCE: u64 = 20_000_000_000
+
+/// Waits for something the other threads do. False after twenty seconds.
+priv fn comes(true_now: || -> bool) -> bool {
+    let end = std.perf.now_ns() + PATIENCE
+    while std.perf.now_ns() < end { if true_now() { return true } }
+    false
+}
+
+test "sound reaches the device, stops when nobody is there, and comes back" {
+    let c = Counter.fresh()
+    provide { std.sys.Threads.Live } {
+        let wire = wire_to(c, false)
+        let d = sound.Director.new(1)
+        d.volumes(0.0, 1.0)
+        wire.send(mut d)
+        // What the player's own touch sounds like is recorded first. Until it is, a press is silent.
+        let answered = false
+        let end = std.perf.now_ns() + PATIENCE
+        while !answered && std.perf.now_ns() < end {
+            d.now += 1.0
+            d.news(.Buy)
+            wire.send(mut d)
+            answered = loud(c) > 0
+        }
+        assert answered
+        d.hush(true)
+        wire.send(mut d)
+        let had = rests(c)
+        assert comes() { => rests(c) > had }
+        let still = pushed(c)
+        d.hush(false)
+        wire.send(mut d)
+        assert comes() { => pushed(c) > still }
+        wire.close()
+    }
+    let_go(move c)
+}
+
+test "a game started silent never asks for the device, and still closes" {
+    let c = Counter.fresh()
+    provide { std.sys.Threads.Live } {
+        let wire = wire_to(c, false)
+        let d = sound.Director.new(1)
+        d.volumes(0.0, 0.0)
+        for _ in 0..50u64 {
+            d.now += 1.0
+            d.news(.Horn)
+            wire.send(mut d)
+        }
+        wire.close()
+    }
+    assert pushed(c) == 0
+    let_go(move c)
+}
+
+test "with no device to play on, or no thread to play from, the game goes on in silence" {
+    let c = Counter.fresh()
+    provide { std.sys.Threads.Live } {
+        let wire = wire_to(c, true)
+        let d = sound.Director.new(1)
+        wire.send(mut d)
+        assert comes() { => rests(c) > 0 }
+        wire.close()
+    }
+    provide { std.sys.Threads.Denied, Speaker, Device } {
+        let wire = Wire.open()
+        let d = sound.Director.new(1)
+        for _ in 0..2000u64 { d.now += 1.0; d.news(.Buy); wire.send(mut d) }
+        assert d.out.len() == 0
+        wire.close()
+    }
+    let_go(move c)
+}

@@ -1,0 +1,169 @@
+/// What a battle and a player are answered with.
+namespace sound
+
+/// What the director asks for when `e` is all that happens.
+priv fn answer(e: sim.Event, ears: Ears) -> Vec<Play> {
+    let d = Director.new(1)
+    let b = still_battle()
+    b.events.push(e)
+    d.listen(b, ears)
+    d.out.clone()
+}
+
+priv fn asks(e: sim.Event, c: Cue) -> bool {
+    for p in answer(e, Ears {}) { if p.cue == c { return true } }
+    false
+}
+
+test "everything that happens has its sound" {
+    let (x, y): (f32, f32) = (7.0, 9.0)
+    for f in rules.FOES { assert asks(.Kill { kind: f, gold: 1.0, x, y }, if f.big() { .BigFall } else { .OrcFall }) }
+    for s in rules.SKILLS { assert asks(.Cast { kind: s }, .Skill(s)) }
+    for h in rules.HEROES { assert asks(.HeroActs { kind: h, x, y }, .Ability(h)) && asks(.HeroFallen { kind: h, x, y }, .HeroFall) }
+    for t in rules.TOWERS { assert asks(.TowerFires { kind: t, x, y }, .Shot(t)) }
+    assert asks(.Fallen { kind: .Archer, x, y }, .ManFall)
+    assert asks(.BaseHit { damage: 1.0 }, .BaseHit)
+    assert asks(.Bolt { x, y, radius: 2.0 }, .Bolt)
+    assert asks(.Tap { x, y, hits: 1 }, .Tap)
+    assert asks(.Blast { x, y, radius: 0.5 }, .Blast) && asks(.Blast { x, y, radius: 2.0 }, .BigBlast)
+}
+
+test "each soldier strikes with a sound of its own" {
+    for s in rules.SOLDIERS {
+        let stats = rules.Stats { attack: if s is .Archer | .Ninja | .Minigunner { .Shot } else if s is .Sapper { .Suicide } else { .Melee }, hp: 1000.0, damage: 0.1, interval: 0.4, aggro: 6.0 }
+        let orc = rules.Stats { hp: 100000.0, damage: 0.0, aggro: 6.0, speed: 1.2 }
+        let b = sim.Battle.new(rules.Plan {
+            seed: 1, level: 1, zone: 1, map: 14, base_hp: 1.0e9, budget: 4000, pour: 6.0, breakthrough: 0
+            troops: [rules.Troop { kind: s, rate: 2.0, stats }], bands: [rules.Band { kind: .Orc, weight: 1.0, gold: 1.0, base_damage: 0.0, stats: orc }]
+        })
+        let d = Director.new(1)
+        let heard = false
+        for _ in 0..900u64 {
+            b.step()
+            d.listen(b, Ears {})
+            for p in d.out { if p.cue == .Attack(s) { heard = true } }
+            d.out.clear()
+            if heard { break }
+        }
+        std.test.assert_eq(s.name(), heard, true)
+    }
+}
+
+test "a thousand deaths in a step are one fuller sound" {
+    let d = Director.new(1)
+    let b = still_battle()
+    b.events.push(.Kill { kind: .Orc, gold: 1.0, x: 5.0, y: 5.0 })
+    d.listen(b, Ears {})
+    let one = d.out[0].gain
+    let e = Director.new(1)
+    for _ in 0..999u64 { b.events.push(.Kill { kind: .Orc, gold: 1.0, x: 5.0, y: 5.0 }) }
+    e.listen(b, Ears {})
+    assert e.out.len() == 1 && e.out[0].gain > one * 1.3 && e.out[0].gain < one * 2.5
+}
+
+test "zoomed in, what is in view is louder and clearer, and what isn't is further off" {
+    let e = sim.Event.HeroActs { kind: .Tamsin, x: 5.0, y: 6.0 }
+    let whole = answer(e, Ears {})[0]
+    let close = answer(e, Ears { x: 5.0, y: 6.0, zoom: 4.0 })[0]
+    let away = answer(e, Ears { x: 12.0, y: 17.0, zoom: 4.0 })[0]
+    assert close.gain > whole.gain * 1.4 && close.dull < whole.dull
+    assert away.gain < whole.gain * 0.7 && away.dull > whole.dull
+    // One orc of thousands, out of sight, is not worth a voice.
+    assert answer(.Kill { kind: .Orc, gold: 1.0, x: 5.0, y: 6.0 }, Ears { x: 12.0, y: 17.0, zoom: 4.0 }).len() == 0
+    assert answer(.HeroActs { kind: .Wick, x: 2.0, y: 9.0 }, Ears {})[0].pan < -0.3 && answer(.HeroActs { kind: .Wick, x: 13.0, y: 9.0 }, Ears {})[0].pan > 0.3
+}
+
+test "a breakthrough brings the horns, a clear its own tune and a loss another, and the band for each" {
+    for (outcome, through, cue) in [(sim.Outcome.Cleared, true, Cue.Horn), (.Cleared, false, .Cleared), (.Lost, false, .Lost)] {
+        let d = Director.new(1)
+        let b = still_battle()
+        b.outcome = outcome
+        if through { b.events.push(.Breakthrough { orcs: 5, gold: 1.0 }) }
+        d.listen(b, Ears {})
+        assert d.out.len() == 1 && d.out[0].cue == cue
+        assert (d.turn is .Some(.Lost)) == (outcome is .Lost)
+        d.out.clear()
+        d.listen(b, Ears {})
+        assert d.out.len() == 0
+    }
+}
+
+test "wins close together don't bring out the whole band each time" {
+    let d = Director.new(1)
+    let b = still_battle()
+    let great: u64 = 0
+    for k in 0..3000u64 {
+        b.outcome = if k % 600 == 599 { .Cleared } else { .Fighting }
+        d.turn = .None
+        d.listen(b, Ears {})
+        if d.turn is .Some(.Won { great: true }) { great += 1 }
+    }
+    // Five wins in 100 seconds, 20 apart.
+    assert great == 2
+}
+
+/// Two hundred orcs, all in one row.
+priv fn rows_at(at: u64) -> [u32; 20] {
+    let r: [u32; 20] = [0; 20]
+    r[at] = 200
+    r
+}
+
+test "the closer the horde, the hotter the music" {
+    let d = Director.new(1)
+    let b = still_battle()
+    assert d.heat(b, 0, [0; 20]) == 0.0
+    let last: f32 = -1.0
+    for at in [3u64, 7, 11, 16] {
+        let h = d.heat(b, 200, rows_at(at))
+        assert h > last
+        last = h
+    }
+    assert last > 0.6
+    d.peril = 1.0
+    assert d.heat(b, 200, rows_at(16)) > last
+}
+
+test "while nobody listens nothing piles up for later" {
+    let d = Director.new(1)
+    d.news(.Buy)
+    d.turn = .Some(.Lost)
+    d.hush(true)
+    assert d.out.len() == 0 && d.turn is .None && d.air.hush
+    d.hush(false)
+    assert !d.air.hush
+}
+
+/// The air after the horde has been let in for a while, seen from `ears`.
+priv fn flooded(ears: Ears) -> (Director, sim.Battle) {
+    let orc = rules.Stats { hp: 100.0, aggro: 3.0, speed: 1.2 }
+    let b = sim.Battle.new(rules.Plan {
+        seed: 1, level: 1, zone: 1, map: 14, base_hp: 1.0e9, budget: 4000, pour: 20.0, breakthrough: 0
+        troops: [], bands: [rules.Band { kind: .Orc, weight: 1.0, gold: 1.0, base_damage: 0.0, stats: orc }]
+    })
+    let d = Director.new(1)
+    for _ in 0..200u64 {
+        b.step()
+        d.listen(b, ears)
+        d.out.clear()
+    }
+    (d, b)
+}
+
+test "the horde is heard from its own side, and news from the middle" {
+    let (left, _) = flooded(Ears { x: 0.0, y: 5.0 })
+    let (right, _) = flooded(Ears { x: 15.0, y: 5.0 })
+    assert left.air.pan[HORDE] > 0.15 && right.air.pan[HORDE] < -0.15 && left.air.pan[HORDE] <= 0.6
+    assert left.air.loops[HORDE] > 0.1 && left.air.loops[WIND] < 0.9
+    let d = Director.new(1)
+    d.news(.Star)
+    assert d.out[0].pan == 0.0 && d.out[0].dull == 0.0 && d.out[0].gain == 1.0 && d.out[0].rate == 1.0
+}
+
+test "once a battle is over the music is told to cool" {
+    let (d, b) = flooded(Ears {})
+    assert d.air.heat > 0.05
+    b.outcome = .Cleared
+    for _ in 0..LOOK_EVERY { d.listen(b, Ears {}) }
+    assert d.air.heat == 0.05
+}

@@ -1,0 +1,229 @@
+/// Listens to a battle and to the player, and decides what should be heard: which cue, how loud, from where, how
+/// loud the horde is, and how hot the band should play. The battle itself is never touched.
+namespace sound
+
+/// Where the ears are: over the middle of what is in view, and as close as the zoom.
+@derive(Copy)
+pub struct Ears { x: f32 = 7.5, y: f32 = 10.0, zoom: f32 = 1.0 }
+
+/// Asks waiting for the desk. The crowd leaves room for what matters more.
+const ROOM: u64 = 40
+/// The horde is looked at once in this many steps: often enough for a texture.
+const LOOK_EVERY: u64 = 3
+/// Seconds before a win is worth the whole band again.
+const GREAT_EVERY: f64 = 75.0
+/// However many there are and however close, no cue is asked for this many decibels over its own level.
+const LOUDEST: f32 = 7.5
+
+/// Several of one thing in a step, heard as one: how many there were, and where one of them was.
+@derive(Copy)
+priv struct Bunch { n: u32 = 0, x: f32 = 0.0, y: f32 = 0.0 }
+
+pub struct Director {
+    /// What to play. The game takes these away after each frame.
+    pub out: Vec<Play>
+    pub turn: Option<Turn> = .None
+    pub air: Air = Air {}
+    dice: Dice
+    /// Seconds of play so far, when each cue was last played, and which take it was.
+    now: f64 = 0.0
+    last: Vec<f64>
+    take: Vec<u32>
+    steps: u64 = 0
+    marks: Vec<sim.Mark>
+    /// Orcs dying a second, lately, and how badly the base is being hit.
+    slain: f32 = 0.0
+    peril: f32 = 0.0
+    /// The last battle has been heard to its end.
+    over: bool = false
+    great_at: f64 = -1000.0
+}
+
+pub fn Director.new(seed: u64) -> Director {
+    Director { out: Vec.with_capacity<Play>(ROOM), dice: Dice.new(seed), last: Vec.filled<f64>(CUES, -1000.0), take: Vec.filled<u32>(CUES, 0), marks: Vec.with_capacity<sim.Mark>(8192) }
+}
+
+/// The player's volumes, from 0 to 1.
+pub fn Director.volumes(mut d: Director, music: f32, effects: f32) {
+    d.air.music = music
+    d.air.effects = effects
+}
+
+/// Whether anybody is there to hear it. What nobody heard is not played later.
+pub fn Director.hush(mut d: Director, on: bool) {
+    d.air.hush = on
+    if on {
+        d.out.clear()
+        d.turn = .None
+    }
+}
+
+/// A sound with no place: news for the player.
+pub fn Director.news(mut d: Director, cue: Cue) { d.put(cue, 0.0, 0.0, 0.0) }
+
+/// Asks for a cue, `over` its own level in decibels, unless it was only just heard.
+priv fn Director.put(mut d: Director, cue: Cue, over: f32, pan: f32, dull: f32) {
+    let spec = cue.spec()
+    let ix = cue.ix()
+    let room = match spec.class { .Crowd => ROOM - 16, .Field => ROOM - 8, .News => ROOM }
+    if d.out.len() >= room || d.now - d.last[ix] < spec.gap.to_f64() { return }
+    d.last[ix] = d.now
+    // Never the same take twice running.
+    let takes = spec.takes.to_u32()
+    if takes > 1 { d.take[ix] = (d.take[ix] + 1 + d.dice.bits() % (takes - 1)) % takes }
+    let stray = if spec.vary > 0.0 { d.dice.span(-1.5, 1.0) } else { 0.0 }
+    d.out.push(Play { cue, take: d.take[ix], gain: db(over + stray), pan, dull, rate: 1.0 + d.dice.noise() * spec.vary })
+}
+
+/// How far a place is outside the view, in half views, and how far to the right of its middle.
+priv fn Ears.off(e: Ears, x: f32, y: f32) -> (f32, f32) {
+    let half = 7.5 / sim.fmax(e.zoom, 1.0)
+    let dx = (x - e.x) / half
+    let dy = (y - e.y) * 0.75 / half
+    (sim.fmax((dx * dx + dy * dy).sqrt() - 1.4, 0.0), dx)
+}
+
+/// Plays a cue at a place on the field. Zoomed in, what is in view is louder and clearer, and the rest is further off.
+priv fn Director.at(mut d: Director, cue: Cue, ears: Ears, x: f32, y: f32, over: f32) {
+    let (off, side) = ears.off(x, y)
+    let near = sim.clampf((ears.zoom - 1.0) / 3.0, 0.0, 1.0)
+    let far = sim.fmin(off * 5.0, 16.0)
+    // One of thousands isn't worth a voice from out there.
+    if cue.spec().class is .Crowd && far > 12.0 { return }
+    d.put(cue, sim.fmin(over + near * 5.0, LOUDEST) - far, sim.clampf(side * 0.7, -0.85, 0.85), sim.clampf(0.25 * (1.0 - near) + off * 0.22, 0.0, 0.9))
+}
+
+/// Counts one more. Which of them stands for all is a fair draw.
+priv fn Bunch.add(mut b: Bunch, mut dice: Dice, x: f32, y: f32) {
+    b.n += 1
+    if dice.bits() % b.n == 0 {
+        b.x = x
+        b.y = y
+    }
+}
+
+/// Plays one cue for the whole bunch, a little fuller for more of them.
+priv fn Director.chorus(mut d: Director, cue: Cue, ears: Ears, b: Bunch) {
+    if b.n > 0 { d.at(cue, ears, b.x, b.y, sim.fmin(std.f32.log2(b.n.to_f32()) * 1.4, 5.0)) }
+}
+
+/// Call once after every step of a battle, while its events are still there.
+pub fn Director.listen(mut d: Director, b: sim.Battle, ears: Ears) {
+    d.now += sim.DT.to_f64()
+    d.steps += 1
+    let (small, big, men, blasts, great): (Bunch, Bunch, Bunch, Bunch, Bunch) = (Bunch {}, Bunch {}, Bunch {}, Bunch {}, Bunch {})
+    let hits: u32 = 0
+    for e in b.events {
+        match e {
+            .Kill { kind, x, y, .. } => if kind.big() { big.add(mut d.dice, x, y) } else { small.add(mut d.dice, x, y) }
+            // A sapper strikes once, and is gone before anyone could see it strike.
+            .Fallen { kind, x, y } => if kind is .Sapper { d.at(.Attack(.Sapper), ears, x, y, 0.0) } else { men.add(mut d.dice, x, y) }
+            .Blast { x, y, radius } => if radius >= 1.2 { great.add(mut d.dice, x, y) } else { blasts.add(mut d.dice, x, y) }
+            .Bolt { x, y, .. } => d.at(.Bolt, ears, x, y, 0.0)
+            .BaseHit { .. } => hits += 1
+            .Tap { x, y, hits: struck } => d.at(.Tap, ears, x, y, if struck > 0 { 0.0 } else { -7.0 })
+            .Cast { kind } => d.put(.Skill(kind), 0.0, 0.0, 0.0)
+            .HeroActs { kind, x, y } => d.at(.Ability(kind), ears, x, y, 0.0)
+            .HeroFallen { x, y, .. } => d.at(.HeroFall, ears, x, y, 0.0)
+            .TowerFires { kind, x, y } => d.at(.Shot(kind), ears, x, y, 0.0)
+            // `finish` hears a breakthrough. New kinds of event land here too, and are silent until they get a line above.
+            _ => ()
+        }
+    }
+    d.chorus(.BigBlast, ears, great)
+    d.chorus(.Blast, ears, blasts)
+    d.chorus(.BigFall, ears, big)
+    d.chorus(.OrcFall, ears, small)
+    d.chorus(.ManFall, ears, men)
+    if hits > 0 { d.at(.BaseHit, ears, 7.5, 19.0, sim.fmin(hits.to_f32() - 1.0, 4.0)) }
+    d.slain += ((small.n + big.n).to_f32() / sim.DT - d.slain) * 0.06
+    d.peril = sim.fmin(d.peril * 0.985 + hits.to_f32() * 0.12, 1.0)
+    d.finish(b)
+    if d.steps % LOOK_EVERY == 0 { d.look(b, ears) }
+}
+
+/// How the battle ended, once.
+priv fn Director.finish(mut d: Director, b: sim.Battle) {
+    if b.outcome is .Fighting {
+        d.over = false
+        return
+    }
+    if d.over { return }
+    d.over = true
+    d.peril = 0.0
+    if b.outcome is .Lost {
+        d.news(.Lost)
+        d.turn = .Some(.Lost)
+        return
+    }
+    let through = false
+    for e in b.events { if e is .Breakthrough { .. } { through = true } }
+    d.news(if through { .Horn } else { .Cleared })
+    // In an hour of play there are a hundred wins. The whole band turns out for some of them.
+    let great = d.now - d.great_at >= GREAT_EVERY
+    if great { d.great_at = d.now }
+    d.turn = .Some(.Won { great })
+}
+
+/// Hears the crowd as a whole: who is striking, how many orcs there are, and how close to the base.
+priv fn Director.look(mut d: Director, b: sim.Battle, ears: Ears) {
+    b.marks(mut d.marks)
+    let arms: [Bunch; 10] = [Bunch {}; 10]
+    let rows: [u32; 20] = [0; 20]
+    let (foes, horde, horde_x, melee, melee_x, clash): (u32, f32, f32, f32, f32, Bunch) = (0, 0.0, 0.0, 0.0, 0.0, Bunch {})
+    let closer = sim.clampf(ears.zoom, 1.0, 4.0)
+    for m in d.marks {
+        // Halfway through a blow is too late to hear it begin.
+        let strikes = m.strike > 0.0 && m.strike < 0.55
+        let foe = m.look is .Foe(_)
+        if !foe && !strikes { continue }
+        let (off, side) = ears.off(m.x, m.y)
+        let weight = closer / (1.0 + off * off * 12.0)
+        if foe {
+            foes += 1
+            rows[sim.clampf(m.y, 0.0, 19.0).to_u64()] += 1
+            horde += weight
+            horde_x += weight * side
+        }
+        if strikes {
+            melee += weight
+            melee_x += weight * side
+            if m.look is .Soldier(s) { arms[s.ix()].add(mut d.dice, m.x, m.y) } else if foe { clash.add(mut d.dice, m.x, m.y) }
+        }
+    }
+    // A few kinds of soldier at a time, by turns, or there would only be a hiss.
+    let asked: u64 = 0
+    let first = d.dice.bits().to_u64() % 10
+    for i in 0..10u64 {
+        let k = (first + i) % 10
+        if arms[k].n == 0 || asked == 3 { continue }
+        asked += 1
+        d.chorus(.Attack(rules.SOLDIERS[k]), ears, arms[k])
+    }
+    d.chorus(.Clash, ears, clash)
+
+    let fighting = b.outcome is .Fighting
+    let many = sim.fmin(std.f32.log2(1.0 + horde) / 10.0, 1.0)
+    let din = sim.fmin((melee / 300.0).sqrt() * 0.7 + sim.fmin(d.slain / 240.0, 0.4), 1.0)
+    d.air.loops[WIND] = 0.9 - many * 0.6
+    d.air.loops[HORDE] = many * many
+    d.air.loops[MELEE] = if fighting { din } else { din * 0.4 }
+    d.air.pan[HORDE] = sim.clampf(horde_x / sim.fmax(horde, 1.0) * 0.6, -0.6, 0.6)
+    d.air.pan[MELEE] = sim.clampf(melee_x / sim.fmax(melee, 1.0) * 0.6, -0.6, 0.6)
+    d.air.heat = if fighting { d.heat(b, foes, rows) } else { 0.05 }
+}
+
+/// How hot it is: how far down the first tenth of the horde has come, how many there are, whether the base is being
+/// hit, and how close the army is to breaking through.
+fn Director.heat(d: Director, b: sim.Battle, foes: u32, rows: [u32; 20]) -> f32 {
+    let (row, seen): (u64, u32) = (20, 0)
+    while row > 0 && seen * 10 < foes {
+        row -= 1
+        seen += rows[row]
+    }
+    let press = if foes == 0 { 0.0 } else { sim.clampf((row.to_f32() - 4.0) / 12.0, 0.0, 1.0) }
+    let crowd = sim.fmin(std.f32.log2(1.0 + foes.to_f32()) / 9.5, 1.0)
+    let goal = b.plan().breakthrough
+    let march = if goal == 0 { 0.0 } else { sim.fmin(b.out.to_f32() / goal.to_f32(), 1.0) }
+    sim.clampf(press * crowd * (0.25 + 0.75 * crowd) + d.peril * 0.3 + march * 0.3, 0.0, 1.0)
+}

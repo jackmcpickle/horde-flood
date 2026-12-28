@@ -1,0 +1,81 @@
+/// The recordings and the table of cues.
+namespace sound
+
+test "every cue has a number of its own, and there are as many as there are recordings for" {
+    let all = all_cues()
+    assert all.len() == CUES
+    for i in 0..all.len() { std.test.assert_eq("${all[i]}", all[i].ix(), i) }
+    let (b, jobs) = Bank.plan()
+    let filled = Vec.filled<u64>(b.clips.len(), 0)
+    for j in jobs { filled[j.slot] = filled[j.slot] + 1 }
+    for n in filled { assert n == 1 }
+}
+
+test "what answers the player is recorded first, and then the band" {
+    let (b, jobs) = Bank.plan()
+    let news: u64 = 0
+    for c in all_cues() { if c.spec().class is .News { news += c.spec().takes } }
+    for i in 0..news { assert jobs[i].slot >= b.loops + LOOPS }
+    for i in news..news + b.loops { assert jobs[i].slot < b.loops }
+}
+
+test "limits make sense: no cue may take a whole class, and what matters outranks the crowd" {
+    for c in all_cues() {
+        let s = c.spec()
+        assert s.takes >= 1 && s.most >= 1 && s.most < s.class.limit() && s.gap > 0.0 && s.vary < 0.2
+        if s.class is .Crowd { assert s.rank < 4 && s.duck == 0.0 } else { assert s.rank >= 3 }
+    }
+    assert Class.Crowd.limit() + Class.Field.limit() + Class.News.limit() >= EFFECT_VOICES
+}
+
+/// Every recording costs too much for a test. These have one of every recipe's tricks.
+priv fn some() -> Vec<Cue> { [.OrcFall, .Clash, .Buy, .Refused, .Blast, .Attack(.Archer), .Attack(.Minigunner), .Shot(.Cannon), .Skill(.Snowball), .Ability(.Merrin), .Horn] }
+
+test "a recording is loud enough, centred, quiet at both ends, and the same every time" {
+    for c in some() {
+        let clip = c.make(0)
+        let n = clip.s.len()
+        let (sum, top): (i64, i32) = (0, 0)
+        for x in clip.s {
+            sum += x.to_i64()
+            top = std.num.max(top, x.to_i32().abs())
+        }
+        std.test.assert_eq("$c", n > 1000 && clip.loud > 0.003 && top > 31000 && top < 32700, true)
+        std.test.assert_eq("$c", (sum / n.to_i64()).abs() < 40 && clip.s[0].to_i32().abs() < 40 && clip.s[n - 1].to_i32().abs() < 60, true)
+        assert clip.s == c.make(0).s
+        if c.spec().takes > 1 { assert clip.s != c.make(1).s }
+    }
+}
+
+/// The pitch of a recording, from how well it matches itself eight periods later.
+priv fn heard_hz(c: Clip, near: f32) -> f32 {
+    let rate = RATE * c.step
+    let from = (rate * 0.2).to_u64()
+    let span = rate / near * 8.0
+    let (best, at): (f64, f32) = (-1.0e18, 0.0)
+    for lag in (span * 0.97).to_u64()..(span * 1.03).to_u64() + 1 {
+        let sum: f64 = 0.0
+        for i in 0..3000u64 { sum += c.s[from + i].to_f64() * c.s[from + i + lag].to_f64() }
+        if sum > best {
+            best = sum
+            at = lag.to_f32()
+        }
+    }
+    rate * 8.0 / at
+}
+
+test "the instruments are in tune" {
+    for (p, k) in [(Player.Guitar, 0u64), (.Guitar, 6), (.Dulcimer, 1), (.Reed, 2), (.Whistle, 1), (.Horns, 3)] {
+        let want = hz(p.seat().low + p.seat().every * k.to_f32())
+        // About twelve cents.
+        std.test.assert_eq("$p $k", (heard_hz(p.record(k), want) / want - 1.0).abs() < 0.007, true)
+    }
+}
+
+test "a loop goes round without a step" {
+    let c = make_loop(WIND)
+    let n = c.s.len()
+    let inside: i32 = 0
+    for i in 1..n { inside = std.num.max(inside, (c.s[i].to_i32() - c.s[i - 1].to_i32()).abs()) }
+    assert (c.s[0].to_i32() - c.s[n - 1].to_i32()).abs() <= inside
+}

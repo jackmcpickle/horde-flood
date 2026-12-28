@@ -1,0 +1,172 @@
+/// What must hold for the mixer and the director whatever they are told, in whatever order. Each law must also catch
+/// a planted bug, so that none passes for nothing.
+namespace sound
+
+/// Bugs that somebody could write.
+@derive(Copy, Eq)
+priv enum Bug {
+    None
+    /// The limiter does nothing.
+    Loud
+    /// The desk loses count of its voices.
+    Uncounted
+    /// Chance comes from somewhere else than the seed.
+    Restless
+    /// Being hidden doesn't stop anything.
+    Deaf
+    /// A voice never ends.
+    Endless
+    /// A finished battle is announced again and again.
+    Echo
+    /// Nobody waits their turn.
+    Greedy
+}
+
+/// Any number at all, and mostly a sensible one.
+priv fn number(mut t: std.Tape) -> f32 {
+    match t.pick(12) { 0 => std.f32.from_bits(0x7FC0_0000), 1 => -1.0e30, 2 => 1.0e30, 3 => 0.0, _ => t.pick(1000).to_f32() / 500.0 - 0.5 }
+}
+
+priv fn anything(mut t: std.Tape, cues: Vec<Cue>) -> Say {
+    match t.pick(16) {
+        0 => .Turn(.Lost)
+        1 => .Turn(.Won { great: t.bool() })
+        2 | 3 => .Air(Air { heat: number(mut t), loops: [number(mut t), number(mut t), 1.0], pan: [number(mut t), 0.0, 1.0], music: number(mut t), effects: number(mut t), hush: t.pick(6) == 0 })
+        _ => .Play(Play { cue: cues[t.pick(cues.len())], take: t.pick(9).to_u32(), gain: number(mut t) * 3.0, pan: number(mut t), rate: number(mut t), dull: number(mut t) })
+    }
+}
+
+/// Plants a bug, before each block.
+priv fn Desk.spoil(mut d: Desk, bug: Bug) {
+    match bug {
+        .Loud => { d.limiter.need = 1.0; d.limiter.edge = 3.0 }
+        .Uncounted => for v in mut d.voices { if v.on && !v.music { v.music = true } }
+        .Restless => d.score.dice = Dice.new(std.perf.now_ns())
+        .Deaf => d.air.hush = false
+        .Endless => for v in mut d.voices { v.at = 0 }
+        _ => ()
+    }
+}
+
+/// Whether what the desk just made, and what it holds, are as they should be.
+priv fn Desk.lawful(d: Desk, out: [f32]) -> bool {
+    for x in out { if !(x.abs() <= CEILING + 0.0001) { return false } }
+    let sounding: u64 = 0
+    for v in d.voices { if v.on && !v.going { sounding += 1 } }
+    if sounding > EFFECT_VOICES + MUSIC_VOICES || d.effects() > EFFECT_VOICES || d.notes_held() > MUSIC_VOICES { return false }
+    for c in [Class.Crowd, .Field, .News] { if d.sounding(c) > c.limit() { return false } }
+    for v in d.voices { if v.on && !v.music && !v.going && d.copies(v.cue) > v.cue.spec().most { return false } }
+    true
+}
+
+/// Tells two desks the same things and listens to both. `None` once a law is broken.
+priv fn session(mut t: std.Tape, bug: Bug) -> bool {
+    let cues = all_cues()
+    let (a, b) = (plain_desk(0.2), plain_desk(0.2))
+    let (x, y) = (block(), block())
+    for _ in 0..24u64 {
+        for _ in 0..t.pick(24) {
+            let say = anything(mut t, cues)
+            a.hear(say)
+            b.hear(say)
+        }
+        for _ in 0..1 + t.pick(24) {
+            a.spoil(bug)
+            a.render(mut x)
+            b.render(mut y)
+            if x != y || !a.lawful(x) { return false }
+        }
+    }
+    // Whatever came before, hiding brings silence within half a second, and nothing starts in it.
+    a.hear(.Air(Air { hush: true }))
+    a.hear(play(.Prestige))
+    a.hear(.Turn(.Won { great: true }))
+    for _ in 0..375u64 {
+        a.spoil(bug)
+        a.render(mut x)
+    }
+    if !a.still || peak(x) != 0.0 { return false }
+    // And coming back brings the sound back: nothing before can have wedged it.
+    a.hear(levels(0.0, 1.0))
+    for _ in 0..600u64 { a.spoil(bug); a.render(mut x) }
+    if a.effects() > 0 { return false }
+    a.hear(play(.Prestige))
+    let heard: f32 = 0.0
+    for _ in 0..80u64 {
+        a.render(mut x)
+        heard = sim.fmax(heard, peak(x))
+    }
+    heard > 0.01
+}
+
+priv fn mixer_law(bug: Bug, trials: u64) -> verify.Proof<()> { verify.check(.{ name: "mixer", seed: 21, trials, shrink_replays: 6 }) { mut t => session(mut t, bug) } }
+
+@timeout(ms: 60000)
+test "whatever the desk is told: it never clips, keeps its limits, repeats itself exactly, falls silent and comes back" { mixer_law(.None, 8).assert_ok() }
+
+@timeout(ms: 60000)
+test "the mixer's laws notice a dead limiter, lost voices, stray chance, a deaf desk and a voice without end" {
+    for (name, bug) in [("dead limiter", Bug.Loud), ("lost voices", .Uncounted), ("stray chance", .Restless), ("deaf", .Deaf), ("endless", .Endless)] {
+        verify.breaks(name, mixer_law(bug, 6), .{}).assert_caught()
+    }
+}
+
+priv fn event(mut t: std.Tape) -> sim.Event {
+    let x = number(mut t) * 15.0
+    let y = number(mut t) * 20.0
+    match t.pick(12) {
+        0 | 1 | 2 => .Kill { kind: rules.FOES[t.pick(7)], gold: 1.0, x, y }
+        3 => .BaseHit { damage: 1.0 }
+        4 => .Blast { x, y, radius: number(mut t) * 2.0 }
+        5 => .Tap { x, y, hits: t.pick(3).to_u32() }
+        6 => .Cast { kind: rules.SKILLS[t.pick(15)] }
+        7 => .Bolt { x, y, radius: 1.0 }
+        8 => .HeroFallen { kind: rules.HEROES[t.pick(15)], x, y }
+        9 => .HeroActs { kind: rules.HEROES[t.pick(15)], x, y }
+        10 => .TowerFires { kind: rules.TOWERS[t.pick(15)], x, y }
+        _ => .Fallen { kind: rules.SOLDIERS[t.pick(10)], x, y }
+    }
+}
+
+/// Battles full of anything, one after another.
+priv fn directed(mut t: std.Tape, bug: Bug) -> bool {
+    let d = Director.new(5)
+    let b = still_battle()
+    let last = Vec.filled<f64>(CUES, -10.0)
+    let ends: u64 = 0
+    let turns: u64 = 0
+    for _ in 0..60u64 {
+        b.events.clear()
+        // Sometimes a thousand die at once.
+        for _ in 0..(if t.pick(8) == 0 { 1000 } else { t.pick(12) }) { b.events.push(event(mut t)) }
+        let was = b.outcome
+        b.outcome = match t.pick(12) { 0 => .Cleared, 1 => .Lost, 2 | 3 => .Fighting, _ => was }
+        if was is .Fighting && !(b.outcome is .Fighting) { ends += 1 } else if !(was is .Fighting) && !(b.outcome is .Fighting) { b.outcome = was }
+        if bug is .Echo { d.over = false }
+        if bug is .Greedy { for x in mut d.last { x = -1000.0 } }
+        d.listen(b, Ears { x: number(mut t) * 15.0, y: number(mut t) * 20.0, zoom: 1.0 + t.pick(4).to_f32() })
+        if t.pick(4) == 0 { d.news([Cue.Tab, .Buy, .Refused, .Star][t.pick(4)]) }
+        if d.turn is .Some(_) { turns += 1 }
+        d.turn = .None
+        if d.out.len() > ROOM { return false }
+        for p in d.out {
+            let ix = p.cue.ix()
+            if d.now - last[ix] < p.cue.spec().gap.to_f64() - 0.0001 && last[ix] >= 0.0 { return false }
+            last[ix] = d.now
+            if !(p.gain > 0.0 && p.gain < 3.0 && p.pan.abs() <= 1.0 && p.rate > 0.7 && p.rate < 1.4 && p.dull >= 0.0 && p.dull <= 1.0) { return false }
+        }
+        d.out.clear()
+        if !(d.air.heat >= 0.0 && d.air.heat <= 1.0) { return false }
+        for x in d.air.loops { if !(x >= 0.0 && x <= 1.0) { return false } }
+    }
+    turns == ends
+}
+
+priv fn director_law(bug: Bug) -> verify.Proof<()> { verify.check(.{ name: "director", seed: 8, trials: 60, shrink_replays: 20 }) { mut t => directed(mut t, bug) } }
+
+test "whatever happens in a battle, the director asks for little, never too soon, and ends each battle once" { director_law(.None).assert_ok() }
+
+test "the director's laws notice an end told twice, and cues that don't wait their turn" {
+    verify.breaks("end told twice", director_law(.Echo), .{}).assert_caught()
+    verify.breaks("no waiting", director_law(.Greedy), .{}).assert_caught()
+}

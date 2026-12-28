@@ -1,0 +1,189 @@
+/// Every effect: what it is for, how loud and how important it is. How each is made is in the `*_recipes` files.
+namespace sound
+
+@derive(Copy, Eq, Show)
+pub enum Cue {
+    // The fight as a crowd hears it.
+    Clash, OrcFall, BigFall, ManFall, HeroFall, Blast, BigBlast, Bolt, BaseHit, Tap
+    Attack(rules.Soldier)
+    /// A skill begins.
+    Skill(rules.Skill)
+    /// A hero uses its ability.
+    Ability(rules.Hero)
+    /// A tower lets fly.
+    Shot(rules.Tower)
+    // How a battle ends.
+    Horn, Cleared, Lost
+    // The player's own doing.
+    Buy, Star, Unit, Upgrade, Prestige, Chest, Claim, Refused, Tab, Tick
+    Summon(rules.Rarity)
+}
+
+/// Whose sound it is. Each class has a limit on how many may sound at once.
+@derive(Copy, Eq, Show)
+pub enum Class {
+    /// One of thousands.
+    Crowd
+    /// One of a few: skills, heroes, towers.
+    Field
+    /// News for the player, from no place in particular.
+    News
+}
+
+pub fn Class.limit(c: Class) -> u64 { match c { .Crowd => 14, .Field => 12, .News => 6 } }
+
+@derive(Copy)
+pub struct Spec {
+    class: Class = .Field
+    /// How many different recordings there are.
+    takes: u64 = 1
+    /// How loud its loudest moment is.
+    db: f32 = -20.0
+    /// When voices run out, the lower rank goes first.
+    rank: u8 = 4
+    /// How many of it may sound at once.
+    most: u64 = 3
+    /// The shortest time from one to the next, in seconds.
+    gap: f32 = 0.1
+    /// How far the pitch strays, as a share.
+    vary: f32 = 0.04
+    /// Pushes the crowd and the music down by this many decibels, for this long.
+    duck: f32 = 0.0
+    hold: f32 = 0.0
+    /// Sent to the echo of the canyon.
+    wet: f32 = 0.12
+    /// Kept at half the rate.
+    dull: bool = false
+}
+
+const CROWD: Spec = Spec { class: .Crowd, rank: 1 }
+const NEWS: Spec = Spec { class: .News, rank: 8, vary: 0.0, gap: 0.03, most: 2 }
+
+pub fn Cue.spec(c: Cue) -> Spec {
+    match c {
+        .Clash => Spec { takes: 6, db: -33.0, gap: 0.10, vary: 0.10, most: 4, ..CROWD }
+        .OrcFall => Spec { takes: 6, db: -29.0, gap: 0.09, vary: 0.12, most: 4, rank: 2, ..CROWD }
+        .BigFall => Spec { takes: 3, db: -26.0, gap: 0.24, vary: 0.08, most: 3, rank: 3, dull: true, ..CROWD }
+        .ManFall => Spec { takes: 4, db: -31.0, gap: 0.16, vary: 0.10, most: 2, ..CROWD }
+        .HeroFall => Spec { db: -17.0, rank: 7, gap: 0.3, vary: 0.0, duck: 4.0, hold: 1.0, wet: 0.3 }
+        .Blast => Spec { takes: 4, db: -29.0, gap: 0.15, vary: 0.12, most: 3, rank: 2, dull: true, ..CROWD }
+        .BigBlast => Spec { takes: 3, db: -20.0, rank: 5, gap: 0.09, vary: 0.08, most: 4, wet: 0.2, dull: true }
+        .Bolt => Spec { takes: 3, db: -18.0, rank: 5, gap: 0.12, vary: 0.05, wet: 0.25 }
+        .BaseHit => Spec { takes: 3, db: -19.0, rank: 6, gap: 0.22, vary: 0.05, most: 2, dull: true }
+        .Tap => Spec { takes: 3, db: -20.0, rank: 6, gap: 0.05 }
+        .Attack(s) => attack_spec(s)
+        .Skill(s) => skill_spec(s)
+        .Ability(_) => Spec { db: -18.5, rank: 6, gap: 0.25, vary: 0.03, most: 2, wet: 0.2 }
+        .Shot(t) => shot_spec(t)
+        .Horn => Spec { takes: 3, db: -15.0, rank: 9, vary: 0.0, duck: 7.0, hold: 2.4, wet: 0.4, dull: true, ..NEWS }
+        .Cleared => Spec { takes: 2, db: -17.0, rank: 9, vary: 0.0, duck: 6.0, hold: 1.6, wet: 0.3, ..NEWS }
+        .Lost => Spec { db: -15.5, rank: 9, vary: 0.0, duck: 9.0, hold: 2.4, wet: 0.35, dull: true, ..NEWS }
+        .Buy => Spec { takes: 3, db: -23.0, vary: 0.02, ..NEWS }
+        .Star => Spec { db: -19.0, duck: 3.0, hold: 0.7, wet: 0.25, ..NEWS }
+        .Unit => Spec { takes: 2, db: -19.0, duck: 3.0, hold: 0.7, wet: 0.2, ..NEWS }
+        .Upgrade => Spec { takes: 2, db: -21.0, wet: 0.2, ..NEWS }
+        .Prestige => Spec { db: -15.5, rank: 9, duck: 8.0, hold: 2.6, wet: 0.35, ..NEWS }
+        .Chest => Spec { db: -19.0, duck: 3.0, hold: 0.8, ..NEWS }
+        .Claim => Spec { takes: 2, db: -20.0, duck: 2.0, hold: 0.6, wet: 0.2, ..NEWS }
+        .Refused => Spec { takes: 2, db: -21.5, rank: 7, wet: 0.04, ..NEWS }
+        .Tab => Spec { takes: 2, db: -21.5, rank: 7, vary: 0.02, wet: 0.05, ..NEWS }
+        .Tick => Spec { takes: 2, db: -22.0, rank: 7, vary: 0.02, wet: 0.04, ..NEWS }
+        .Summon(r) => {
+            let k = grade(r).to_f32()
+            Spec { db: -21.0 + k * 1.2, duck: k * 1.7, hold: 0.4 + k * 0.45, wet: 0.2 + k * 0.05, ..NEWS }
+        }
+    }
+}
+
+/// Blades and bows are a rustle in the crowd; what goes off with a bang stands out a little.
+priv fn attack_spec(s: rules.Soldier) -> Spec {
+    let base = Spec { takes: 3, db: -31.5, gap: 0.17, vary: 0.09, most: 2, ..CROWD }
+    match s {
+        .Warrior => Spec { db: -32.5, gap: 0.15, ..base }
+        .Archer => Spec { db: -32.0, gap: 0.15, ..base }
+        .Ninja => Spec { db: -32.5, ..base }
+        .Wizard => Spec { db: -30.0, gap: 0.19, ..base }
+        .Grenadier => Spec { db: -29.5, gap: 0.2, ..base }
+        .Valkyrie => Spec { db: -30.5, gap: 0.17, ..base }
+        .Flamer => Spec { db: -31.0, gap: 0.42, vary: 0.06, dull: true, ..base }
+        .Minigunner => Spec { db: -30.5, gap: 0.36, vary: 0.05, ..base }
+        .Shocker => Spec { db: -29.5, gap: 0.21, ..base }
+        .Sapper => Spec { db: -28.0, gap: 0.18, rank: 2, ..base }
+    }
+}
+
+priv fn skill_spec(s: rules.Skill) -> Spec {
+    let base = Spec { db: -18.0, rank: 7, gap: 0.2, vary: 0.02, most: 2, duck: 4.0, hold: 1.0, wet: 0.2 }
+    match s {
+        .Dragon => Spec { db: -16.0, duck: 6.0, hold: 1.8, ..base }
+        .Freeze | .Rage | .GhostArmy => Spec { db: -17.0, duck: 5.0, hold: 1.4, ..base }
+        .Log | .Domino | .Airstrike => Spec { dull: true, ..base }
+        _ => base
+    }
+}
+
+priv fn shot_spec(t: rules.Tower) -> Spec {
+    let base = Spec { takes: 2, db: -22.5, rank: 3, gap: 0.16, vary: 0.06, most: 2 }
+    match t {
+        .SwingingBall => Spec { db: -19.5, ..base }
+        .Archers => Spec { db: -25.5, ..base }
+        .Gatling => Spec { db: -24.5, gap: 0.34, ..base }
+        .Cannon | .Mortar | .Trebuchet | .StoneFist => Spec { db: -19.5, dull: true, gap: 0.25, ..base }
+        .BurningGlass => Spec { db: -24.5, gap: 0.9, most: 1, ..base }
+        .DragonPerch | .Rift => Spec { db: -20.0, gap: 0.5, ..base }
+        _ => base
+    }
+}
+
+/// Every cue once. A cue's place in here is its number.
+pub fn all_cues() -> Vec<Cue> {
+    let out: Vec<Cue> = [.Clash, .OrcFall, .BigFall, .ManFall, .HeroFall, .Blast, .BigBlast, .Bolt, .BaseHit, .Tap, .Horn, .Cleared, .Lost]
+    for c in [Cue.Buy, .Star, .Unit, .Upgrade, .Prestige, .Chest, .Claim, .Refused, .Tab, .Tick] { out.push(c) }
+    for r in rules.RARITIES { out.push(.Summon(r)) }
+    for s in rules.SOLDIERS { out.push(.Attack(s)) }
+    for s in rules.SKILLS { out.push(.Skill(s)) }
+    for h in rules.HEROES { out.push(.Ability(h)) }
+    for t in rules.TOWERS { out.push(.Shot(t)) }
+    out
+}
+
+pub const CUES: u64 = 83
+
+pub fn Cue.ix(c: Cue) -> u64 {
+    match c {
+        .Clash => 0, .OrcFall => 1, .BigFall => 2, .ManFall => 3, .HeroFall => 4, .Blast => 5, .BigBlast => 6, .Bolt => 7
+        .BaseHit => 8, .Tap => 9, .Horn => 10, .Cleared => 11, .Lost => 12, .Buy => 13, .Star => 14, .Unit => 15
+        .Upgrade => 16, .Prestige => 17, .Chest => 18, .Claim => 19, .Refused => 20, .Tab => 21, .Tick => 22
+        .Summon(r) => 23 + grade(r)
+        .Attack(s) => 28 + s.ix()
+        .Skill(s) => 38 + s.ix()
+        .Ability(h) => 53 + h.ix()
+        .Shot(t) => 68 + t.ix()
+    }
+}
+
+priv fn place<T: Eq + Copy>(all: [T], one: T) -> u64 {
+    for i in 0..all.len { if all[i] == one { return i } }
+    0
+}
+
+/// 0 for common to 4 for mythic.
+fn grade(r: rules.Rarity) -> u64 { place(rules.RARITIES, r) }
+
+/// Makes one of the takes of a cue. The same numbers always give the same samples.
+pub fn Cue.make(c: Cue, take: u64) -> Clip {
+    let seed = c.ix() * 101 + take * 13 + 5
+    let v = Dice.new(seed)
+    let k = v.span(0.94, 1.06)
+    let t = Take.new(match c {
+        .Skill(s) => skill_secs(s), .Ability(h) => ability_secs(h), .Shot(w) => shot_secs(w)
+        _ => if c.spec().class is .News { news_secs(c) } else { crowd_secs(c) }
+    }, seed)
+    match c {
+        .Skill(s) => t.skill(s)
+        .Ability(h) => t.ability(h)
+        .Shot(w) => t.shot(w, k)
+        _ => if c.spec().class is .News { t.news(c, take, k) } else { t.crowd_cue(c, take, k) }
+    }
+    t.done(c.spec().dull)
+}

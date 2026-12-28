@@ -1,0 +1,272 @@
+/// The music, written for this game. Nothing is a recording: a small band reads its parts live, so there is no
+/// seam to hear, and it never comes round the same way. The whole piece is one road at one tempo. How hot the
+/// battle is only decides who joins in.
+namespace sound
+
+/// Frames in a sixteenth: 88 beats a minute.
+pub const STEP: u64 = 8192
+const STEP_SECS: f32 = 0.17066667
+/// Sixteenths in a bar, and in a verse of sixteen bars.
+const BAR: u64 = 16
+pub const VERSE: u64 = 256
+
+/// What the music stops for.
+@derive(Copy, Eq, Show)
+pub enum Turn {
+    /// A won battle. A great one gets four bars, one of many gets two.
+    Won { great: bool }
+    Lost
+}
+
+pub fn Turn.length(t: Turn) -> u64 { match t { .Won { great } => if great { 72 } else { 36 }, .Lost => 64 } }
+
+/// One note for the mixer to play.
+@derive(Copy)
+pub struct Note {
+    who: Player
+    midi: f32 = 0.0
+    vel: f32 = 1.0
+    /// Seconds until the player lets go; 0 lets it ring.
+    long: f32 = 0.0
+    pan: f32 = 0.0
+    /// Seconds after the beat.
+    late: f32 = 0.0
+}
+
+/// Who plays what in a verse, drawn anew for each.
+@derive(Copy, Eq)
+pub struct Setting {
+    road: u64 = 0
+    figure: u64 = 0
+    full: u64 = 0
+    air: u64 = 0
+    answer: u64 = 3
+    call: u64 = 0
+    beat: u64 = 0
+    /// The whistle takes the tune instead of the reed.
+    high: bool = false
+    /// A verse with no tune at all, so that the next one is welcome.
+    bare: bool = false
+}
+
+@derive(Copy)
+pub struct Score {
+    /// How hot the battle is, from 0 to 1, and how hot the band plays: it follows a little behind.
+    want: f32 = 0.0
+    heat: f32 = 0.0
+    /// Sixteenths since the verse began.
+    tick: u64 = 0
+    verse: u64 = 0
+    setting: Setting = Setting {}
+    due: Option<Turn> = .None
+    turn: Option<Turn> = .None
+    /// Set when everything still sounding should be let go.
+    cut: bool = false
+    dice: Dice
+}
+
+pub fn Score.new(seed: u64) -> Score { Score { dice: Dice.new(seed) } }
+
+pub fn Score.warm(mut s: Score, heat: f32) { s.want = if heat >= 0.0 { sim.fmin(heat, 1.0) } else { 0.0 } }
+
+/// Stops for a win or a loss on the next beat. One that is already being played goes on.
+pub fn Score.stop_for(mut s: Score, t: Turn) { if s.turn is .None { s.due = .Some(t) } }
+
+/// How far a layer that comes in at `from` and is full at `to` has come up.
+priv fn Score.layer(s: Score, from: f32, to: f32) -> f32 {
+    let x = sim.clampf((s.heat - from) / (to - from), 0.0, 1.0)
+    x * x * (3.0 - 2.0 * x)
+}
+
+priv fn Score.pick(mut s: Score, n: u64) -> u64 { s.dice.bits().to_u64() % n }
+/// Any but the last one.
+priv fn Score.other(mut s: Score, last: u64, n: u64) -> u64 { (last + 1 + s.pick(n - 1)) % n }
+
+priv fn Score.deal(mut s: Score) {
+    let was = s.setting
+    s.setting = Setting {
+        road: s.other(was.road, ROADS.len), figure: s.other(was.figure, SPARSE.len), full: s.other(was.full, FULL.len)
+        air: s.other(was.air, DUSK_AIRS.len), answer: s.other(was.answer, DUSK_AIRS.len), call: s.other(was.call, CALLS.len)
+        beat: s.pick(2), high: s.pick(3) == 0, bare: !was.bare && s.pick(3) == 0
+    }
+}
+
+/// Plays one sixteenth: pushes the notes that start in it.
+pub fn Score.step(mut s: Score, mut out: Vec<Note>) {
+    s.cut = false
+    // Up within a few bars, down over a dozen.
+    s.heat += (s.want - s.heat) * (if s.want > s.heat { 0.05 } else { 0.016 })
+    if s.due is .Some(t) && s.tick % 4 == 0 {
+        s.turn = .Some(t)
+        s.due = .None
+        s.tick = 0
+        s.cut = true
+    }
+    let t = s.tick
+    s.tick += 1
+    if s.turn is .Some(turn) {
+        match turn { .Won { great } => s.won(t, great, mut out), .Lost => s.lost(t, mut out) }
+        if s.tick >= turn.length() {
+            s.turn = .None
+            s.tick = 0
+            s.heat = sim.fmin(s.heat, 0.15)
+            s.deal()
+        }
+        return
+    }
+    if t == 0 && s.verse > 0 { s.deal() }
+    s.verse_step(t, mut out)
+    if s.tick == VERSE {
+        s.tick = 0
+        s.verse += 1
+    }
+}
+
+/// The chord under a bar of the verse.
+priv fn Score.root(s: Score, t: u64) -> u64 { ROADS[s.setting.road][t / BAR % 8] }
+
+priv fn Score.verse_step(mut s: Score, t: u64, mut out: Vec<Note>) {
+    let set = s.setting
+    let root = s.root(t)
+    let bar = t / BAR
+    let siege = s.layer(0.62, 0.9)
+    s.ground(t, root, 0.85 + siege * 0.25, mut out)
+
+    // The guitar walks at dusk and runs as the horde comes on, then leaves the field to the strings.
+    let run = s.layer(0.18, 0.45)
+    if s.layer(0.28, 0.32) < 0.5 {
+        // In a bare verse it rests every other bar.
+        if !set.bare || bar % 2 == 0 { s.figure(SPARSE[(set.figure + bar / 4) % SPARSE.len], t, root, .Guitar, 0.0, 0.72 + run * 0.2, -0.25, mut out) }
+    } else { s.figure(FULL[(set.full + bar / 4) % FULL.len], t, root, .Guitar, 0.0, 0.8 - siege * 0.35, -0.25, mut out) }
+
+    // A tune and an answer to it, with four bars to breathe after each. The horns take over in a siege.
+    let part = t / 64
+    let voice = 1.0 - s.layer(0.6, 0.75)
+    if !set.bare && part % 2 == 1 && voice > 0.02 {
+        let (who, up): (Player, f32) = if set.high { (.Whistle, 12.0) } else { (.Reed, 0.0) }
+        s.air(DUSK_AIRS[if part == 1 { set.air } else { set.answer }], t % 64, who, up, 0.85 * voice, 0.18, mut out)
+    }
+    if set.bare && t % 128 == 64 { out.push(Note { who: .Bell, midi: pitch(DUSK, 14 + root), vel: 0.55, pan: 0.35 }) }
+
+    let skin = s.layer(0.14, 0.4)
+    if skin > 0.02 {
+        // Fuller as it heats up; the last bar of eight turns the corner.
+        let beat = if bar % 8 == 7 && s.heat > 0.4 { 3 } else if s.heat < 0.3 { set.beat } else if s.heat < 0.6 { 2 + set.beat * 2 } else { 3 + set.beat }
+        s.skins(SKINS[beat], t, skin * (0.8 + siege * 0.2), mut out)
+    }
+    let shake = s.layer(0.3, 0.55) * (1.0 - siege * 0.4)
+    if shake > 0.02 && t % 2 == 0 { out.push(Note { who: .Shaker, midi: (t / 2 % 3).to_f32(), vel: shake * (if t % 4 == 2 { 1.0 } else { 0.55 }) * s.dice.span(0.85, 1.05), pan: 0.4, late: s.dice.span(0.0, 0.008) }) }
+    let wire = s.layer(0.36, 0.6)
+    if wire > 0.02 && part % 2 == 0 { s.figure(WIRE[(set.full + part) % WIRE.len], t, root, .Dulcimer, 0.0, wire * 0.75, 0.38, mut out) }
+    let drive = s.layer(0.45, 0.7)
+    if drive > 0.02 { s.figure(DRIVE[(set.call + bar / 8) % DRIVE.len], t, root, .Strings, -12.0, drive * 0.95, -0.1, mut out) }
+
+    let drum = s.layer(0.55, 0.85)
+    if drum > 0.02 {
+        let line = if bar % 4 == 3 { GREAT[2] } else { GREAT[if s.heat > 0.8 { 1 + set.beat * 2 } else { set.beat }] }
+        s.great(line, t, drum, mut out)
+        if t % 128 == 0 { out.push(Note { who: .Cymbal, vel: drum * 0.7, pan: -0.3 }) }
+    }
+    let horn = s.layer(0.66, 0.9)
+    if horn > 0.02 { s.air(CALLS[(set.call + part) % CALLS.len], t % 64, .Horns, -12.0, horn * 0.9, -0.15, mut out) }
+    let choir = s.layer(0.8, 0.97)
+    if choir > 0.02 && part % 2 == 1 { s.air(CHANTS[(set.call + part) % CHANTS.len], t % 64, .Choir, 0.0, choir, 0.1, mut out) }
+}
+
+/// The scale of the moment.
+priv fn Score.scale(s: Score) -> [f32; 7] { if s.turn is .None && s.heat > 0.78 { SIEGE } else { DUSK } }
+
+/// Low held notes under everything, renewed as the chord changes, before the last have gone.
+priv fn Score.ground(mut s: Score, t: u64, root: u64, vel: f32, mut out: Vec<Note>) {
+    let bar = t / BAR
+    // Two bars of one chord are one long note.
+    if t % BAR != 0 || (bar % 2 == 1 && root == s.root(t - BAR)) { return }
+    let bars: f32 = if bar % 2 == 0 && root == s.root(t + BAR) { 2.0 } else { 1.0 }
+    s.hold(DUSK, root, bars * 16.0 * STEP_SECS, vel, mut out)
+}
+
+priv fn Score.hold(mut s: Score, scale: [f32; 7], root: u64, long: f32, vel: f32, mut out: Vec<Note>) {
+    let low = if root > 3 { root } else { root + 7 }
+    out.push(Note { who: .Pad, midi: pitch(scale, low) - 12.0, vel, long, pan: -0.1 })
+    out.push(Note { who: .Pad, midi: pitch(scale, low + 4) - 12.0, vel: vel * 0.62, long, pan: 0.25 })
+    let third = if low > 8 { low - 5 } else { low + 2 }
+    out.push(Note { who: .Pad, midi: pitch(scale, third), vel: vel * 0.4 * s.dice.span(0.8, 1.1), long, pan: -0.35 })
+}
+
+/// Steps of the chord, in sixteenths.
+priv fn Score.figure(mut s: Score, line: str, t: u64, root: u64, who: Player, up: f32, vel: f32, pan: f32, mut out: Vec<Note>) {
+    let .Some(step) = chord_step(line.byte(t % line.len()), root) else { return }
+    let accent: f32 = if t % 16 == 0 { 1.0 } else if t % 4 == 0 { 0.82 } else { 0.66 }
+    // Past the top of the neck, the same note an octave down.
+    let midi = pitch(DUSK, if who is .Guitar && step > 16 { step - 7 } else { step }) + up
+    out.push(Note { who, midi, vel: vel * accent * s.dice.span(0.84, 1.06), pan: pan + s.dice.noise() * 0.08, late: s.dice.span(0.0, 0.012) })
+}
+
+/// A tune. `t` counts sixteenths into it.
+priv fn Score.air(mut s: Score, tune: str, t: u64, who: Player, up: f32, vel: f32, pan: f32, mut out: Vec<Note>) {
+    if t % 2 != 0 || t / 2 >= tune.len() { return }
+    let .Some((step, cells)) = read(tune, t / 2) else { return }
+    // A long note on the beat leans on the chord; the rest may pass by.
+    let on = if cells >= 3 && t % 8 == 0 && s.turn is .None { fit(step, s.root(t + s.tick / 64 * 64)) } else { step }
+    let scale = s.scale()
+    let midi = pitch(scale, on) + up
+    let late = s.dice.span(0.0, 0.014)
+    let v = vel * s.dice.span(0.88, 1.05)
+    // Now and then a quick neighbour leans into a long note.
+    if cells >= 4 && (who is .Reed | .Whistle) && s.dice.span(0.0, 1.0) < 0.4 {
+        out.push(Note { who, midi: pitch(scale, on + 1) + up, vel: v * 0.55, long: 0.09, pan, late })
+        late += 0.09
+    }
+    out.push(Note { who, midi, vel: v, long: cells.to_f32() * 2.0 * STEP_SECS * 0.95, pan, late })
+}
+
+priv fn Score.skins(mut s: Score, line: str, t: u64, vel: f32, mut out: Vec<Note>) {
+    let (stroke, v): (f32, f32) = match line.byte(t % BAR) { 68 => (0.0, 1.0), 100 => (1.0, 0.6), 116 => (2.0, 0.7), 107 => (3.0, 0.42), _ => { return } }
+    out.push(Note { who: .Frame, midi: stroke, vel: vel * v * s.dice.span(0.84, 1.06), pan: 0.12, late: s.dice.span(0.0, 0.009) })
+}
+
+priv fn Score.great(mut s: Score, line: str, t: u64, vel: f32, mut out: Vec<Note>) {
+    let v: f32 = match line.byte(t % BAR) { 79 => 1.0, 111 => 0.55, _ => { return } }
+    out.push(Note { who: .Drum, midi: (s.dice.bits() % 3).to_f32(), vel: vel * v * s.dice.span(0.86, 1.05), pan: if v < 0.9 { 0.22 } else { 0.0 }, late: s.dice.span(0.0, 0.006) })
+}
+
+/// The gates are open: horns up to D major, drums under them, and quiet after.
+priv fn Score.won(mut s: Score, t: u64, great: bool, mut out: Vec<Note>) {
+    let shape = s.verse % TRIUMPHS.len
+    // A small win is only the way home: the last two bars.
+    let at = if great { t } else { t + 32 }
+    if t == 0 || at == 32 {
+        out.push(Note { who: .Drum, vel: 1.1 })
+        out.push(Note { who: .Cymbal, vel: if great { 1.0 } else { 0.6 }, pan: -0.2 })
+    }
+    if at >= 64 { return }
+    let scale = if at < 32 { DUSK } else { DAWN }
+    let root = HOMEWARD[at / BAR]
+    if at % BAR == 0 && at != 48 {
+        s.hold(scale, root, (if at == 32 { 36.0 } else { 16.0 }) * STEP_SECS, 1.0, mut out)
+        if great {
+            for up in [0u64, 2, 4] { out.push(Note { who: .Choir, midi: pitch(scale, 7 + (root + up) % 7), vel: 0.75, long: (if at == 32 { 30.0 } else { 16.0 }) * STEP_SECS, pan: up.to_f32() * 0.2 - 0.4 }) }
+        }
+    }
+    if at % 2 == 0 && read(TRIUMPHS[shape], at / 2) is .Some((step, cells)) {
+        let long = cells.to_f32() * 2.0 * STEP_SECS * 0.95
+        out.push(Note { who: .Horns, midi: pitch(scale, step) - 12.0, vel: if great { 1.0 } else { 0.7 }, long, pan: -0.12 })
+        out.push(Note { who: .Horns, midi: pitch(scale, step - 2) - 12.0, vel: if great { 0.6 } else { 0.4 }, long, pan: 0.2 })
+        if great { out.push(Note { who: .Dulcimer, midi: pitch(scale, step + 7), vel: 0.6, pan: 0.35 }) }
+    }
+    if great && at < 32 { s.great(GREAT[if at < 16 { 1u64 } else { 2 }], at, 0.95, mut out) }
+    if great && at == 36 { for k in 0..10u64 { out.push(Note { who: .Guitar, midi: pitch(DAWN, 3 + k * 2 - k / 3), vel: 0.6, pan: k.to_f32() * 0.08 - 0.4, late: k.to_f32() * 0.055 }) } }
+    if at == 48 { out.push(Note { who: .Bell, midi: 74.0, vel: 0.7, pan: 0.3 }) }
+}
+
+/// The base is lost: the drums stop, and what is left goes down to D.
+priv fn Score.lost(mut s: Score, t: u64, mut out: Vec<Note>) {
+    if t == 0 {
+        out.push(Note { who: .Drum, midi: 1.0, vel: 1.0 })
+        out.push(Note { who: .Bell, midi: 62.0, vel: 0.9 })
+    }
+    if t == 0 { s.hold(DUSK, 3, 16.0 * STEP_SECS, 0.9, mut out) }
+    if t == 16 { s.hold(DUSK, 5, 16.0 * STEP_SECS, 0.8, mut out) }
+    if t == 32 { s.hold(DUSK, 0, 30.0 * STEP_SECS, 0.8, mut out) }
+    if t >= 4 && (t - 4) % 2 == 0 && t < 64 { s.air(DEFEATS[s.verse % 2], t - 4, .Reed, 0.0, 0.8, 0.1, mut out) }
+}

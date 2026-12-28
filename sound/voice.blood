@@ -1,0 +1,102 @@
+/// One recording being played, and one loop going round.
+namespace sound
+
+const FOREVER: u64 = 0xffffffff
+
+@derive(Copy)
+struct Voice {
+    on: bool = false
+    clip: u64 = 0
+    at: u64 = 0
+    frac: f32 = 0.0
+    /// Samples to go on by for each frame.
+    rate: f32 = 1.0
+    left: f32 = 0.0
+    right: f32 = 0.0
+    wet: f32 = 0.0
+    /// How much of the top gets through: 1 for all of it.
+    open: f32 = 1.0
+    low: f32 = 0.0
+    /// Frames before it starts, and frames until it lets go.
+    wait: u64 = 0
+    hold: u64 = FOREVER
+    env: f32 = 1.0
+    rise: f32 = 0.0
+    /// What `env` loses every frame once it is letting go.
+    release: f32 = 0.0
+    going: bool = false
+    music: bool = false
+    cue: Cue = .Clash
+    class: Class = .Crowd
+    rank: u8 = 0
+    gain: f32 = 0.0
+    born: u64 = 0
+}
+
+fn Voice.let_go(mut v: Voice, secs: f32) {
+    v.going = true
+    v.release = sim.fmax(v.release, 1.0 / (secs * RATE))
+}
+
+/// The gains left and right that put a sound at `pan`, from -1 to 1, as loud everywhere.
+fn sides(pan: f32) -> (f32, f32) {
+    let a = (sim.clampf(pan, -1.0, 1.0) + 1.0) * 0.125
+    (sin01(0.25 - a) * 1.4142, sin01(a) * 1.4142)
+}
+
+/// Adds one block of a voice to the mix, while its bus goes from `g0` to `g1`.
+fn Voice.run(mut v: Voice, s: [i16], g0: f32, g1: f32, mut mix: [f32], mut send: [f32]) {
+    let from = std.num.min(v.wait, BLOCK)
+    v.wait -= from
+    let n = s.len
+    let slide = (g1 - g0) / BLOCK_F
+    for i in from..BLOCK {
+        if v.at + 1 >= n {
+            v.on = false
+            return
+        }
+        if v.hold == 0 { v.going = true } else { v.hold -= 1 }
+        if v.going {
+            v.env -= v.release
+            if v.env <= 0.0 {
+                v.on = false
+                return
+            }
+        } else if v.env < 1.0 { v.env = sim.fmin(v.env + v.rise, 1.0) }
+        let a = s[v.at].to_f32()
+        let x = (a + (s[v.at + 1].to_f32() - a) * v.frac) * 0.000030517578
+        v.low += (x - v.low) * v.open
+        let y = v.low * v.env * (g0 + slide * i.to_f32())
+        mix[i * 2] = mix[i * 2] + y * v.left
+        mix[i * 2 + 1] = mix[i * 2 + 1] + y * v.right
+        send[i] = send[i] + y * v.wet
+        v.frac += v.rate
+        let whole = v.frac.to_u64()
+        v.at += whole
+        v.frac -= whole.to_f32()
+    }
+}
+
+@derive(Copy)
+struct Loop { at: u64 = 0, frac: f32 = 0.0, left: f32 = 0.0, right: f32 = 0.0 }
+
+/// Adds one block of a loop, easing its two gains towards `left` and `right`.
+fn Loop.run(mut l: Loop, c: Clip, left: f32, right: f32, mut mix: [f32]) {
+    let n = c.s.len()
+    let dl = (left - l.left) / BLOCK_F
+    let dr = (right - l.right) / BLOCK_F
+    for i in 0..BLOCK {
+        let a = c.s[l.at].to_f32()
+        let b = c.s[if l.at + 1 == n { 0 } else { l.at + 1 }].to_f32()
+        let x = (a + (b - a) * l.frac) * 0.000030517578
+        l.left += dl
+        l.right += dr
+        mix[i * 2] = mix[i * 2] + x * l.left
+        mix[i * 2 + 1] = mix[i * 2 + 1] + x * l.right
+        l.frac += c.step
+        if l.frac >= 1.0 {
+            l.frac -= 1.0
+            l.at = if l.at + 1 == n { 0 } else { l.at + 1 }
+        }
+    }
+}

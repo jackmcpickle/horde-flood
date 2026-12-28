@@ -1,15 +1,17 @@
 /// The program. A normal start opens the window; see offscreen.blood for the two that don't.
 namespace game
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Threads } {
     let asked = errand()
     let dir = save_dir()
     // HORDE_TAPS=1 brings back tap damage, and HORDE_CHAMPIONS=1 heroes and towers, to work on them.
     let flags = rules.Flags { taps: std.sys.Env.var("HORDE_TAPS") == .Some("1"), champions: std.sys.Env.var("HORDE_CHAMPIONS") == .Some("1") }
-    provide { ui.WindowHost } {
+    // HORDE_MUTE=1 starts silent, until the volume is touched.
+    let hushed = std.sys.Env.var("HORDE_MUTE") == .Some("1")
+    provide { ui.WindowHost, Speaker, Device } {
         match asked {
             .Some(e) => run(e, flags)
-            .None => play(dir, flags)
+            .None => play(dir, flags, hushed)
         }
     }
 }

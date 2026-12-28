@@ -1,0 +1,71 @@
+/// Every recording, each made once. Making them all takes a second or two, so they can come in one by one, and what
+/// isn't there yet is silent.
+namespace sound
+
+/// Something to record.
+@derive(Copy)
+priv enum What { Note(Player, u64), Take(Cue, u64), Loop(u64) }
+
+/// One recording to make, and where it goes.
+@derive(Copy)
+pub struct Job { slot: u64, what: What }
+
+pub struct Bank {
+    pub clips: Vec<Clip>
+    /// Where each cue's takes start, where each instrument's notes do, and where the loops do.
+    pub cues: Vec<u64>
+    players: Vec<u64>
+    pub loops: u64 = 0
+    /// Notes the band is still waiting for: it begins when it is complete.
+    waiting: u64 = 0
+}
+
+pub fn Job.make(j: Job) -> Clip {
+    match j.what { .Note(p, k) => p.record(k), .Take(c, k) => c.make(k), .Loop(k) => make_loop(k) }
+}
+
+/// A bank with nothing in it, and all there is to record: first what answers the player, then the band.
+pub fn Bank.plan() -> (Bank, Vec<Job>) {
+    let b = Bank { clips: [], cues: [], players: [] }
+    let (first, band, rest): (Vec<Job>, Vec<Job>, Vec<Job>) = ([], [], [])
+    let slot: u64 = 0
+    for p in PLAYERS {
+        b.players.push(slot)
+        for k in 0..p.seat().count {
+            band.push(Job { slot, what: .Note(p, k) })
+            slot += 1
+        }
+    }
+    b.waiting = slot
+    b.loops = slot
+    for k in 0..LOOPS {
+        rest.push(Job { slot, what: .Loop(k) })
+        slot += 1
+    }
+    for c in all_cues() {
+        b.cues.push(slot)
+        for k in 0..c.spec().takes {
+            let job = Job { slot, what: .Take(c, k) }
+            if c.spec().class is .News { first.push(job) } else { rest.push(job) }
+            slot += 1
+        }
+    }
+    for _ in 0..slot { b.clips.push(Clip { s: [], loud: 1.0 }) }
+    for j in band { first.push(j) }
+    for j in rest { first.push(j) }
+    (b, first)
+}
+
+/// All of it at once.
+pub fn Bank.new() -> Bank {
+    let (b, jobs) = Bank.plan()
+    for j in jobs { b.keep(j.slot, j.make()) }
+    b
+}
+
+/// Puts a recording in its place.
+pub fn Bank.keep(mut b: Bank, slot: u64, move clip: Clip) {
+    if slot >= b.clips.len() { return }
+    if slot < b.loops && b.clips[slot].s.is_empty() && !clip.s.is_empty() { b.waiting -= 1 }
+    b.clips[slot] = move clip
+}

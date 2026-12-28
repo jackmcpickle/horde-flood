@@ -1,0 +1,111 @@
+/// Measures sound, since a test can't hear, and draws it as a picture.
+namespace tools.ear
+
+const FFT: u64 = 2048
+/// Thirds of an octave from 100 Hz to 10 kHz.
+const BANDS: u64 = 21
+
+pub fn tenths(x: f32) -> str { audio.fmt_fixed(x, 1) }
+
+pub fn save(path: str, s: [f32]) needs { std.sys.Fs } fails { audio.Error, std.sys.IoError } {
+    let pcm: Vec<i16> = Vec.with_capacity<i16>(s.len)
+    for x in s { pcm.push((sim.clampf(x, -1.0, 1.0) * 32767.0).to_i16()) }
+    std.sys.Fs.write(path, audio.encode_wav_pcm16(pcm, audio.SR, 2)?)?
+}
+
+pub const HEAD: str = "name\tsecs\tLUFS\tloudest 0.4 s\tdBTP\tLRA\t20-80\t80-250\t250-4k\t4k-20k\tstereo\tclicks\tseam\n"
+
+pub fn report(s: Vec<f32>, seam: Option<f32>) -> audio.QaReport {
+    audio.analyze_qa_loop(audio.Buffer { sample_rate: audio.SR, samples: s.clone() }, -20.0, 60.0, -1.0, seam)
+}
+
+/// One line of the table. The bands are in decibels.
+pub fn line(name: str, s: Vec<f32>) -> str {
+    let r = report(s, .None)
+    "$name\t${tenths(r.frames.to_f32() / audio.SR_F32)}\t${tenths(r.integrated_lufs)}\t${tenths(r.max_momentary_lufs)}\t${tenths(r.true_peak_dbtp)}\t${tenths(r.lra_lu)}\t${tenths(r.sub_db)}\t${tenths(r.low_db)}\t${tenths(r.mid_db)}\t${tenths(r.high_db)}\t${audio.fmt_fixed(r.stereo_correlation, 2)}\t${r.click_count}\t-\n"
+}
+
+/// The powers of one window of both sides together.
+priv fn powers(s: [f32], at: u64, win: Vec<f32>) -> Vec<f32> {
+    let re = Vec.filled<f32>(FFT, 0.0)
+    let im = Vec.filled<f32>(FFT, 0.0)
+    for i in 0..FFT { if (at + i) * 2 + 1 < s.len { re[i] = (s[(at + i) * 2] + s[(at + i) * 2 + 1]) * 0.5 * win[i] } }
+    audio.fft_radix2_inplace(mut re, mut im, FFT)
+    [re[k] * re[k] + im[k] * im[k] for k in 0..FFT / 2]
+}
+
+/// The mean power in each third of an octave, over all of `s`.
+pub fn thirds(s: [f32]) -> [f32; 21] {
+    let win = audio.hann_window(FFT)
+    let out: [f32; 21] = [0.0; 21]
+    let n: f32 = 0.0
+    let at: u64 = 0
+    while (at + FFT) * 2 <= s.len {
+        let p = powers(s, at, win)
+        for b in 0..BANDS {
+            let f = 100.0 * std.f32.exp(b.to_f32() * 0.2310491)
+            let lo = std.num.max((f * 0.89 * FFT.to_f32() / audio.SR_F32).to_u64(), 1)
+            let hi = std.num.max((f * 1.12 * FFT.to_f32() / audio.SR_F32).to_u64(), lo + 1)
+            for k in lo..hi { out[b] = out[b] + p[k] }
+        }
+        n += 1.0
+        at += FFT / 2
+    }
+    for x in mut out { x = x / sim.fmax(n, 1.0) }
+    out
+}
+
+/// The loudest `frames` of `s`.
+pub fn loudest(s: [f32], frames: u64) -> [f32] {
+    let (best, from, at): (f32, u64, u64) = (-1.0, 0, 0)
+    let long = std.num.min(frames * 2, s.len)
+    while at + long <= s.len {
+        let sum: f32 = 0.0
+        for x in s[at..at + long] { sum += x * x }
+        if sum > best {
+            best = sum
+            from = at
+        }
+        at += std.num.max(long / 8 * 2, 2)
+    }
+    s[from..from + long]
+}
+
+/// How far a cue stands out of a din, in decibels, in the band where it does so best, and in how many of the 21
+/// bands it is the louder of the two.
+pub fn clearance(cue: [f32; 21], din: [f32; 21]) -> (f32, u64) {
+    let (best, over): (f32, u64) = (-120.0, 0)
+    for b in 0..BANDS {
+        let d = audio.lin_to_db((cue[b] / sim.fmax(din[b], 0.000000001)).to_f64()) * 0.5
+        best = sim.fmax(best, d)
+        if d > 0.0 { over += 1 }
+    }
+    (best, over)
+}
+
+/// A spectrogram: time to the right, 40 Hz at the bottom to 16 kHz at the top, brighter for louder over 80 dB.
+pub fn picture(s: [f32], w: u64, h: u64) -> Vec<u8> {
+    let win = audio.hann_window(FFT)
+    let px = Vec.filled(w * h * 4, 255u8)
+    let frames = s.len / 2
+    for x in 0..w {
+        let p = powers(s, x * frames / w, win)
+        for y in 0..h {
+            let f = 40.0 * std.f32.exp((h - 1 - y).to_f32() / h.to_f32() * 5.991465)
+            let at = f * FFT.to_f32() / audio.SR_F32
+            let k = std.num.min(at.to_u64(), FFT / 2 - 2)
+            let v = p[k] + (p[k + 1] - p[k]) * (at - k.to_f32())
+            let u = sim.clampf((audio.lin_to_db(sim.fmax(v, 0.0000000001).to_f64()) * 0.5 + 40.0) / 80.0, 0.0, 1.0)
+            let i = (y * w + x) * 4
+            // Black, purple, orange, white.
+            px[i] = (sim.clampf(u * 2.2 - 0.25, 0.0, 1.0) * 255.0).to_u8()
+            px[i + 1] = (sim.clampf(u * 2.2 - 1.0, 0.0, 1.0) * 255.0).to_u8()
+            px[i + 2] = (sim.clampf(if u < 0.45 { u * 1.5 } else { u * 2.6 - 1.6 }, 0.0, 1.0) * 255.0).to_u8()
+        }
+    }
+    px
+}
+
+pub fn draw(path: str, s: [f32]) needs { std.sys.Fs } fails { image.Error, std.sys.IoError } {
+    std.sys.Fs.write(path, image.png_encode(image.Image { w: 1400, h: 420, pixels: picture(s, 1400, 420) })?)?
+}
