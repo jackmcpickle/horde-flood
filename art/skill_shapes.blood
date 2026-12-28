@@ -1,0 +1,191 @@
+/// One small drawing for each skill, about 2 units wide. Up is -y.
+namespace art
+
+const DOWN_ANGLE: f32 = 1.5708
+const HOT: u32 = 0xff8a2a
+const PALE: u32 = 0xfff2b0
+const ICE: u32 = 0xc4f0ff
+
+pub fn skill_shapes(mut p: Pen, skill: rules.Skill) {
+    match skill {
+        .ArrowRain => {
+            for at in [(-0.62f32, -0.15f32), (0.0, 0.25), (0.62, -0.25)] {
+                p.turn(at.0, at.1, DOWN_ANGLE + 0.25)
+                p.rod(-0.75, 0.0, 0.4, 0.0, 0.06, IVORY)
+                p.spike(0.35, 0.8, 0.0, 0.2, STEEL)
+                p.bar(-0.8, 0.0, -0.5, 0.0, 0.18, 0.07, 0xe2483c)
+            }
+        }
+        .Airstrike => {
+            p.turn(-0.1, -0.25, -0.5)
+            p.quad([0.25, -0.12, -0.35, -1.0, -0.6, -1.0, -0.3, -0.12], 0xa9bad2)
+            p.quad([0.25, 0.12, -0.35, 1.0, -0.6, 1.0, -0.3, 0.12], 0xa9bad2)
+            p.bar(-0.8, 0.0, 0.7, 0.0, 0.14, 0.2, IVORY)
+            p.quad([-0.65, 0.0, -0.95, -0.4, -1.05, -0.4, -0.95, 0.0], 0xe2483c)
+            p.quad([-0.65, 0.0, -0.95, 0.4, -1.05, 0.4, -0.95, 0.0], 0xe2483c)
+            p.dot(0.45, 0.0, 0.1, 0x3f7fe0)
+            bomb(mut p, 0.55, 0.65, 0.2)
+        }
+        .Meteor => {
+            p.turn(0.2, 0.25, 2.2)
+            p.bar(-1.45, -0.1, 0.0, 0.0, 0.05, 0.66, HOT)
+            p.bar(-1.05, 0.38, 0.0, 0.1, 0.05, 0.5, HOT)
+            p.paint()
+            p.bar(-0.95, -0.05, 0.0, 0.0, 0.04, 0.6, PALE)
+            p.solid()
+            p.dot(0.0, 0.0, 0.55, 0x6e4a3c)
+            p.paint()
+            p.dot(-0.15, 0.2, 0.13, 0x4a3028)
+            p.dot(0.2, -0.12, 0.16, 0x4a3028)
+            p.dot(0.32, 0.22, 0.09, HOT)
+        }
+        .Gale => {
+            for i in 0..4u64 {
+                let y = -0.75 + i.to_f32() * 0.42
+                let w = 0.85 - i.to_f32() * 0.18
+                p.bar(-w, y, w * 0.4, y + 0.1, 0.09, 0.13, 0xe4fff2)
+                p.bar(w * 0.4, y + 0.1, w, y - 0.06, 0.13, 0.08, 0xc2f0dc)
+            }
+            p.bar(-0.1, 0.8, 0.15, 0.98, 0.1, 0.04, 0xe4fff2)
+        }
+        .Lightning => {
+            p.gloss = 0.5
+            p.quad([0.1, -1.0, 0.55, -1.0, 0.15, -0.1, -0.4, 0.1], 0xffdc4a)
+            p.quad([-0.05, -0.2, 0.5, -0.25, -0.3, 1.0, -0.12, 0.15], 0xffdc4a)
+            p.paint()
+            p.quad([0.1, -1.0, 0.55, -1.0, 0.15, -0.1, -0.4, 0.1], 0xffe468)
+            p.quad([-0.05, -0.2, 0.5, -0.25, -0.3, 1.0, -0.12, 0.15], 0xffe468)
+        }
+        .Log => {
+            p.turn(0.0, 0.0, -0.35)
+            p.block(-0.8, -0.42, 0.8, 0.42, 0x9a6432)
+            p.paint()
+            for y in [-0.24f32, 0.02, 0.26] { p.rod(-0.7, y, 0.6, y, 0.025, 0x6b421e) }
+            p.solid()
+            p.bar(0.8, -0.2, 0.8, 0.2, 0.26, 0.26, 0xe0b474)
+            p.paint()
+            p.dot(0.8, 0.0, 0.2, 0xb98444)
+            p.dot(0.8, 0.0, 0.1, 0xe0b474)
+            p.solid()
+            for x in [-0.6f32, -0.1, 0.4] { p.quad([x - 0.12, -0.42, x, -0.78, x + 0.02, -0.78, x + 0.12, -0.42], STEEL) }
+        }
+        .Missiles => {
+            for at in [(-0.5f32, 0.3f32), (0.05, -0.15), (0.6, 0.35)] {
+                p.turn(at.0, at.1, -1.2)
+                p.coat = .Haze
+                p.bar(-0.95, 0.0, -0.5, 0.0, 0.12, 0.34, HOT)
+                p.solid()
+                p.block(-0.5, -0.3, -0.3, 0.3, 0xe2483c)
+                p.rod(-0.4, 0.0, 0.25, 0.0, 0.16, IVORY)
+                p.bar(0.25, 0.0, 0.55, 0.0, 0.16, 0.04, 0xe2483c)
+            }
+        }
+        .Snowball => {
+            p.gloss = 0.5
+            p.dot(0.1, 0.05, 0.75, 0xeaf6ff)
+            p.gloss = 0.0
+            p.paint()
+            p.dot(0.3, 0.3, 0.14, 0xb8d4ee)
+            p.dot(-0.15, 0.4, 0.09, 0xb8d4ee)
+            p.dot(0.45, -0.1, 0.08, 0xb8d4ee)
+            p.solid()
+            p.dot(-0.75, -0.6, 0.16, 0xeaf6ff)
+            p.dot(-0.88, -0.1, 0.1, 0xeaf6ff)
+            p.dot(-0.4, -0.9, 0.09, 0xeaf6ff)
+        }
+        .Static => {
+            p.coat = .Haze
+            p.dot(0.0, 0.0, 1.1, 0x58f0ff)
+            p.solid()
+            p.dot(0.0, 0.0, 0.3, 0xf2ffff)
+            for i in 0..6u64 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 1.0472 + 0.2)
+                let (x, y) = (c * 0.6 - s * 0.14, s * 0.6 + c * 0.14)
+                p.bar(c * 0.3, s * 0.3, x, y, 0.09, 0.07, 0xa8fbff)
+                p.bar(x, y, c * 0.98 + s * 0.08, s * 0.98 - c * 0.08, 0.07, 0.03, 0xa8fbff)
+            }
+        }
+        .Domino => {
+            for i in 0..3u64 {
+                p.turn(-0.62 + i.to_f32() * 0.55, 0.05, 0.62 - i.to_f32() * 0.3)
+                p.block(-0.2, -0.78, 0.2, 0.78, IVORY)
+                p.paint()
+                p.rod(-0.16, 0.0, 0.16, 0.0, 0.03, 0x54486a)
+                p.dot(0.0, -0.38, 0.085, 0x54486a)
+                p.dot(-0.08, 0.26, 0.075, 0x54486a)
+                p.dot(0.08, 0.52, 0.075, 0x54486a)
+                p.solid()
+            }
+        }
+        .GhostArmy => {
+            for at in [(-0.55f32, 0.2f32, 0xb8a8ecu32), (0.55, 0.2, 0xb8a8ec), (0.0, 0.0, 0xf0ecff)] {
+                p.home()
+                p.turn(at.0, at.1, 0.0)
+                p.bar(0.0, -0.4, 0.0, 0.35, 0.36, 0.4, at.2)
+                for x in [-0.27f32, 0.0, 0.27] { p.bar(x, 0.45, x, 0.72, 0.14, 0.07, at.2) }
+                p.paint()
+                p.dot(-0.13, -0.38, 0.08, 0x3a2860)
+                p.dot(0.13, -0.38, 0.08, 0x3a2860)
+                p.dot(0.0, -0.14, 0.09, 0x3a2860)
+                p.solid()
+            }
+        }
+        .Rage => {
+            // A fist in flames.
+            p.coat = .Haze
+            p.dot(0.0, 0.0, 1.15, 0xff5a2a)
+            p.solid()
+            for at in [(-0.6f32, -0.95f32), (0.0, -1.1), (0.6, -0.95)] { p.bar(at.0 * 0.8, -0.2, at.0, at.1, 0.34, 0.03, HOT) }
+            p.block(-0.32, 0.4, 0.32, 0.95, 0xc23a48)
+            p.bar(-0.3, 0.12, 0.3, 0.12, 0.42, 0.42, SKIN)
+            for i in 0..4u64 { p.bar(-0.45 + i.to_f32() * 0.3, -0.28, -0.45 + i.to_f32() * 0.3, 0.05, 0.16, 0.15, SKIN) }
+            p.bar(-0.5, 0.2, 0.12, 0.22, 0.16, 0.14, 0xffd8b4)
+        }
+        .Dragon => {
+            for side in [-1.0f32, 1.0] {
+                p.quad([side * 0.15, -0.3, side * 1.1, -0.75, side * 0.85, 0.05, side * 0.15, 0.25], 0xa82430)
+                p.quad([side * 0.15, 0.0, side * 0.85, 0.05, side * 0.6, 0.5, side * 0.15, 0.4], 0xc83a3c)
+            }
+            p.bar(0.0, 0.3, 0.25, 0.95, 0.2, 0.04, 0xe2583c)
+            p.bar(0.0, -0.35, 0.0, 0.35, 0.22, 0.28, 0xe2583c)
+            p.bar(-0.12, -0.6, -0.3, -0.98, 0.09, 0.02, BONE)
+            p.bar(0.12, -0.6, 0.3, -0.98, 0.09, 0.02, BONE)
+            p.bar(0.0, -0.62, 0.0, -0.3, 0.25, 0.16, 0xf0704a)
+            p.paint()
+            p.dot(-0.1, -0.62, 0.065, 0xffe060)
+            p.dot(0.1, -0.62, 0.065, 0xffe060)
+        }
+        .Freeze => {
+            for i in 0..6u64 {
+                p.turn(0.0, 0.0, i.to_f32() * 1.0472 + 0.5236)
+                p.rod(0.0, 0.0, 0.92, 0.0, 0.085, ICE)
+                p.rod(0.55, 0.0, 0.8, 0.27, 0.065, ICE)
+                p.rod(0.55, 0.0, 0.8, -0.27, 0.065, ICE)
+            }
+            p.home()
+            p.dot(0.0, 0.0, 0.2, 0xffffff)
+        }
+        .Reinforcements => {
+            // Three shields under a banner.
+            p.rod(0.0, 0.7, 0.0, -1.0, 0.06, 0xb98a55)
+            p.quad([0.05, -1.0, 0.85, -0.8, 0.55, -0.55, 0.05, -0.35], GOLD)
+            for at in [(-0.6f32, 0.35f32), (0.6, 0.35), (0.0, 0.5)] {
+                p.turn(at.0, at.1, 0.0)
+                p.dot(0.0, 0.0, 0.44, STEEL)
+                p.paint()
+                p.dot(0.0, 0.0, 0.33, 0x3f7fe0)
+                p.rod(0.0, -0.27, 0.0, 0.27, 0.05, IVORY)
+                p.rod(-0.27, 0.0, 0.27, 0.0, 0.05, IVORY)
+                p.solid()
+            }
+        }
+    }
+    p.solid()
+}
+
+/// A small falling bomb, nose down.
+fn bomb(mut p: Pen, x: f32, y: f32, r: f32) {
+    p.turn(x, y, 1.3)
+    p.block(-r * 2.4, -r * 0.8, -r * 1.4, r * 0.8, 0xe2483c)
+    p.bar(-r, 0.0, r, 0.0, r * 0.8, r, 0x363b4c)
+}

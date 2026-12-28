@@ -1,0 +1,106 @@
+/// Can a player tell the figures apart at the size they are played at?
+namespace art
+
+const SIDE_PX: u64 = 56
+
+/// One 1x figure on slate.
+fn portrait(mut n: Near, kind: u64, facing: f32, walk: f32, strike: f32, t: Tint) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for _ in 0..SIDE_PX * SIDE_PX {
+        for c in [60u8, 66, 82, 255] { v.push(c) }
+    }
+    let s = SIDE_PX.to_i64()
+    n.figure(mut v, Clip { at: 0, stride: s, x0: 0, y0: 0, x1: s, y1: s }, kind, facing, walk, strike, s / 2, s / 2, t)
+    v
+}
+
+/// Pixels that differ plainly between two pictures.
+fn apart(a: Vec<u8>, b: Vec<u8>) -> u64 {
+    let n: u64 = 0
+    for i in 0..a.len() / 4 {
+        let d: u32 = 0
+        for c in 0..3u64 { d += std.num.max(a[i * 4 + c], b[i * 4 + c]).to_u32() - std.num.min(a[i * 4 + c], b[i * 4 + c]).to_u32() }
+        if d > 90 { n += 1 }
+    }
+    n
+}
+
+test "every unit's sprite differs from every other's, whichever way they face" {
+    let n = Near.empty()
+    let alike: Vec<str> = []
+    for facing in [0.0f32, 1.57, 3.9] {
+        let all: Vec<Vec<u8>> = []
+        for kind in 0..17u64 { all.push(portrait(mut n, kind, facing, 0.0, 0.0, Tint {})) }
+        for i in 0..17u64 { for j in i + 1..17 {
+            // A figure covers 150 to 600 pixels.
+            if apart(all[i], all[j]) < 60 { alike.push("$i and $j") }
+        } }
+    }
+    assert alike.is_empty()
+}
+
+/// Mean brightness of a portrait, and how many in a hundred of its pixels are green.
+fn look_of(v: Vec<u8>) -> (u64, u64) {
+    let (sum, green, count) = (0u64, 0u64, 0u64)
+    for i in 0..v.len() / 4 {
+        let (r, g, b) = (v[i * 4].to_u64(), v[i * 4 + 1].to_u64(), v[i * 4 + 2].to_u64())
+        // Slate, or a shadow on it.
+        if b > r + 4 && b <= 82 { continue }
+        sum += r + g + b
+        count += 1
+        if g > r + 8 && g > b + 25 { green += 1 }
+    }
+    (sum / count, green * 100 / count)
+}
+
+test "common orcs are green and murky, soldiers are neither" {
+    let n = Near.empty()
+    let (pale, murky) = (0u64, 0u64)
+    let wrong: Vec<str> = []
+    for kind in 0..16u64 {
+        let (light, green) = look_of(portrait(mut n, kind, 1.57, 0.0, 0.0, Tint {}))
+        if kind < 10 {
+            pale += light
+            if green > 8 { wrong.push("soldier $kind is $green% green") }
+        } else {
+            murky += light
+            if green < 20 { wrong.push("orc $kind is only $green% green") }
+        }
+    }
+    assert wrong.is_empty()
+    assert pale / 10 > murky / 6 * 5 / 4
+}
+
+test "everyone walks, strikes and turns" {
+    let n = Near.empty()
+    for kind in 0..17u64 {
+        let still = portrait(mut n, kind, 0.0, 0.0, 0.0, Tint {})
+        if apart(still, portrait(mut n, kind, 0.0, 0.3, 0.0, Tint {})) <= 8 { std.test.fail_msg("kind $kind glides") }
+        if apart(still, portrait(mut n, kind, 0.0, 0.0, 0.5, Tint {})) <= 8 { std.test.fail_msg("kind $kind strikes unseen") }
+        assert apart(still, portrait(mut n, kind, 1.57, 0.0, 0.0, Tint {})) > 40
+    }
+}
+
+test "stunned and burning bodies look it" {
+    let n = Near.empty()
+    let plain = portrait(mut n, 10, 0.0, 0.0, 0.0, Tint {})
+    let burning = portrait(mut n, 10, 0.0, 0.0, 0.0, Tint {}.burning(0))
+    let stunned = portrait(mut n, 10, 0.0, 0.0, 0.0, Tint {}.stunned())
+    assert apart(plain, burning) > 60 && apart(plain, stunned) > 60 && apart(burning, stunned) > 60
+}
+
+test "any number at all finds a picture" {
+    let a = Atlas.new(1 << 20, 1000)
+    for x in [0.0f32, 1.0, -1.0, 0.99999, 1.0e30, -1.0e30, std.f32.NAN, std.f32.INFINITY, std.f32.NEG_INFINITY] {
+        for kind in 0..KINDS { assert a.id(kind, x, x, x) < a.cels.len() }
+    }
+}
+
+test "an atlas that is full starts again and stays within its room" {
+    let (pen, baker) = (Pen.new(), Baker.new())
+    let a = Atlas.new(600 * 1024, 4000)
+    a.resize(4.0)
+    let room = a.store.bytes.cap()
+    for id in 0..60u64 { a.make(id * 14, mut pen, mut baker) }
+    assert a.store.bytes.cap() == room && a.ready(59 * 14)
+}

@@ -1,0 +1,138 @@
+/// The things that skills throw, roll and stand on the field, looking along +x.
+namespace art
+
+pub fn prop(mut p: Pen, kind: rules.Skill, m: Pose) {
+    let spin = m.walk * std.f32.TAU
+    match kind {
+        .ArrowRain | .Lightning | .Static | .Gale | .Rage | .GhostArmy | .Freeze => shot(mut p, .Archer, m)
+        .Airstrike => {
+            p.block(-1.1, -0.45, -0.75, 0.45, 0xe2483c)
+            p.gloss = 1.0
+            p.bar(-0.7, 0.0, 0.5, 0.0, 0.32, 0.45, 0x3c4256)
+            p.gloss = 0.0
+            p.paint()
+            p.rod(0.25, -0.42, 0.25, 0.42, 0.09, GOLD)
+        }
+        .Meteor => {
+            let g = 1.0 + std.f32.sin(spin) * 0.12
+            p.coat = .Haze
+            p.bar(-3.0, 0.0, 0.0, 0.0, 0.35, 1.5 * g, 0xf2541a)
+            p.bar(-1.9, 0.0, 0.0, 0.0, 0.25, 1.2, 0xffb03a)
+            p.dot(0.2, 0.0, 1.15 * g, 0xfff0a0)
+            p.solid()
+            p.dot(0.0, 0.0, 0.72, 0x6e4a3c)
+            p.paint()
+            p.dot(-0.25, 0.25, 0.17, 0x43291f)
+            p.dot(0.2, -0.25, 0.2, 0x43291f)
+            p.dot(0.4, 0.2, 0.15, HOT)
+        }
+        .Missiles => {
+            p.coat = .Haze
+            p.bar(-2.2 - std.f32.sin(spin) * 0.3, 0.0, -0.9, 0.0, 0.15, 0.7, 0xff9a2a)
+            p.solid()
+            p.quad([-1.0, -0.62, -0.45, -0.2, -0.45, 0.2, -1.0, 0.62], 0xe2483c)
+            p.rod(-0.8, 0.0, 0.5, 0.0, 0.27, IVORY)
+            p.bar(0.5, 0.0, 1.1, 0.0, 0.27, 0.05, 0xe2483c)
+            p.paint()
+            p.rod(0.0, -0.24, 0.0, 0.24, 0.06, 0x3f7fe0)
+        }
+        .Snowball => {
+            p.gloss = 0.4
+            p.dot(0.0, 0.0, 1.0, 0xe6f3ff)
+            p.gloss = 0.0
+            p.paint()
+            for i in 0..5u64 {
+                let (s, c) = std.f32.sin_cos(spin + i.to_f32() * 2.4)
+                let r = 0.25 + i.to_f32() * 0.12
+                p.dot(c * r, s * r, 0.16, 0xb8d4ee)
+            }
+        }
+        .Log => {
+            // It lies across its way, and its bark turns under it.
+            p.block(-0.3, -0.98, 0.3, 0.98, 0x9a6432)
+            p.paint()
+            for i in 0..4u64 {
+                let x = (i.to_f32() * 0.15 + m.walk * 0.15) - 0.3
+                p.rod(x, -0.9, x, 0.9, 0.018, 0x6b421e)
+            }
+            p.rod(-0.3, -0.62, 0.3, -0.62, 0.05, IRON)
+            p.rod(-0.3, 0.62, 0.3, 0.62, 0.05, IRON)
+            p.solid()
+            for i in 0..5u64 { p.quad([0.28, -0.8 + i.to_f32() * 0.4 - 0.07, 0.5, -0.8 + i.to_f32() * 0.4, 0.5, -0.8 + i.to_f32() * 0.4, 0.28, -0.8 + i.to_f32() * 0.4 + 0.07], STEEL) }
+            p.bar(-0.2, -0.98, 0.2, -0.98, 0.09, 0.09, 0xe0b474)
+            p.bar(-0.2, 0.98, 0.2, 0.98, 0.09, 0.09, 0xe0b474)
+        }
+        .Domino => {
+            p.block(-0.32, -0.95, 0.32, 0.95, IVORY)
+            p.paint()
+            p.rod(-0.26, 0.0, 0.26, 0.0, 0.045, 0x54486a)
+            p.dot(0.0, -0.48, 0.13, 0x54486a)
+            p.dot(-0.12, 0.3, 0.12, 0x54486a)
+            p.dot(0.12, 0.66, 0.12, 0x54486a)
+        }
+        .Dragon => dragon(mut p, m)
+        .Reinforcements => {
+            // A canopy over three heads.
+            for i in 0..8u64 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 0.7854)
+                p.dot(c * 0.62, s * 0.62, 0.42, if i % 2 == 0 { 0x3f7fe0 } else { IVORY })
+            }
+            p.dot(0.0, 0.0, 0.5, IVORY)
+            p.paint()
+            p.dot(0.0, 0.0, 0.2, GOLD)
+        }
+    }
+    p.solid()
+}
+
+/// Long body, beating wings, and the fire it breathes ahead.
+fn dragon(mut p: Pen, m: Pose) {
+    let beat = std.f32.sin(m.walk * std.f32.TAU)
+    let tip = 1.55 + beat * 0.22
+    p.coat = .Haze
+    p.bar(1.1, 0.0, 2.1, 0.0, 0.3, 0.95 + beat * 0.1, 0xf2541a)
+    p.bar(1.1, 0.0, 1.8, 0.0, 0.2, 0.6, 0xffd060)
+    p.solid()
+    p.bar(-0.5, 0.0, -1.2, beat * 0.12, 0.2, 0.12, 0xb03a34)
+    p.bar(-1.2, beat * 0.12, -1.75, -beat * 0.2, 0.12, 0.03, 0xb03a34)
+    for side in [-1.0f32, 1.0] {
+        p.quad([0.3, side * 0.12, 0.35, side * tip, -0.35, side * tip * 0.8, -0.35, side * 0.12], 0x8c2230)
+        p.bar(0.3, side * 0.15, 0.38, side * tip, 0.08, 0.04, 0xc8483c)
+        if m.fine {
+            p.paint()
+            p.rod(0.1, side * 0.2, -0.1, side * tip * 0.85, 0.025, 0xc8483c)
+            p.rod(-0.1, side * 0.2, -0.3, side * tip * 0.72, 0.025, 0xc8483c)
+            p.solid()
+        }
+    }
+    p.bar(-0.55, 0.0, 0.5, 0.0, 0.22, 0.27, 0xd2503c)
+    p.bar(0.5, 0.0, 0.95, 0.0, 0.16, 0.2, 0xe2603e)
+    for side in [-1.0f32, 1.0] { p.bar(0.8, side * 0.14, 0.45, side * 0.34, 0.07, 0.02, BONE) }
+    p.paint()
+    for i in 0..4u64 { p.dot(-0.45 + i.to_f32() * 0.28, 0.0, 0.07, 0xffb060) }
+    p.dot(0.98, -0.1, 0.05, 0xffe060)
+    p.dot(0.98, 0.1, 0.05, 0xffe060)
+    p.solid()
+}
+
+/// The plane of the airstrike, wings wide.
+pub fn plane(mut p: Pen, m: Pose) {
+    for side in [-1.0f32, 1.0] {
+        p.quad([0.35, side * 0.1, -0.25, side * 1.5, -0.6, side * 1.5, -0.3, side * 0.1], 0xa9bad2)
+        p.quad([-0.85, side * 0.05, -1.2, side * 0.55, -1.35, side * 0.55, -1.2, side * 0.05], 0xe2483c)
+        p.paint()
+        p.rod(-0.4, side * 1.2, -0.3, side * 1.2, 0.09, 0xe2483c)
+        p.solid()
+    }
+    p.gloss = 0.6
+    p.bar(-1.15, 0.0, 0.95, 0.0, 0.14, 0.24, IVORY)
+    p.gloss = 0.0
+    p.paint()
+    p.bar(0.4, 0.0, 0.7, 0.0, 0.12, 0.14, 0x3f7fe0)
+    p.solid()
+    let blur = 0.5 + std.f32.sin(m.walk * std.f32.TAU) * 0.1
+    p.paint()
+    p.alpha = 0.5
+    p.rod(1.22, -blur, 1.22, blur, 0.05, 0xf4f8ff)
+    p.solid()
+}

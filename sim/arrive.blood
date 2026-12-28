@@ -27,8 +27,7 @@ fn Battle.pour(mut b: Battle) {
         }
         let p = centre(c)
         let at = Spot { x: p.x + b.rng.span(-0.2, 0.2), y: p.y + b.rng.span(-0.1, 0.2) }
-        let row = b.plan.troops.len() + band
-        b.bodies.add(true, row, b.stats[row], at, b.rng.unit())
+        b.bodies.add(true, band, b.stats[band], at, b.rng.unit())
         b.owed -= 1.0
         b.poured += 1
         b.foes += 1
@@ -60,7 +59,36 @@ fn Battle.muster(mut b: Battle) {
 priv fn Battle.enlist(mut b: Battle, t: u64, p: Spot) {
     if b.soldiers.to_u64() >= MAX_SOLDIERS || b.bodies.n >= MAX_BODIES { return }
     let to = Spot { x: p.x + b.rng.span(-0.2, 0.2), y: p.y + b.rng.span(-0.2, 0.2) }
-    let at = b.ground.settle(false, p, to, b.stats[t].radius)
-    b.bodies.add(false, t, b.stats[t], at, b.rng.unit())
+    let row = b.troop_row(t)
+    let at = b.ground.settle(false, p, to, b.stats[row].radius)
+    b.bodies.add(false, row, b.stats[row], at, b.rng.unit())
     b.soldiers += 1
+}
+
+/// A purchase during the battle: from now on it is fought with `troops` and `tap`. Troops keep their order, and
+/// new ones come at the end. Soldiers already on the field take their new numbers at once and keep their share
+/// of health; orcs are left alone. The only way to change the plan of a battle, and the only call besides
+/// `new` that takes memory.
+pub fn Battle.reinforce(mut b: Battle, move troops: Vec<rules.Troop>, tap: rules.Tap)
+    requires grows(b.plan.troops, troops)
+{
+    for i in 0..b.bodies.n {
+        if b.bodies.foe[i] || b.bodies.hp[i] <= 0.0 { continue }
+        let row = b.bodies.row[i].to_u64()
+        let new = troops[row - b.plan.bands.len()].stats
+        b.bodies.hp[i] = new.hp * clampf(b.bodies.hp[i] / b.stats[row].hp, 0.0, 1.0)
+        b.bodies.outfit(i, new)
+    }
+    b.stats.truncate(b.plan.bands.len())
+    for t in troops { b.stats.push(t.stats) }
+    while b.due.len() < troops.len() { b.due.push(0.0) }
+    b.plan.troops = move troops
+    b.plan.tap = tap
+}
+
+/// Whether `new` begins with the kinds of `old`, in the same order.
+fn grows(old: [rules.Troop], new: [rules.Troop]) -> bool {
+    if new.len() < old.len() { return false }
+    for t in 0..old.len() { if new[t].kind != old[t].kind { return false } }
+    true
 }

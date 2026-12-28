@@ -1,0 +1,277 @@
+/// Turns a `Pen`'s shapes into pixels: distance to each edge gives smooth borders at any size, so nothing
+/// is ever scaled up. Only `+ - * /`, `sqrt` and `floor` touch the numbers, which every machine rounds alike.
+namespace art
+
+/// One row of a cel: `n` pixels (a multiple of 4) from `x`, stored from pixel `at`.
+@derive(Copy)
+pub struct Strip { x: u16, n: u16, at: u32 }
+
+/// One finished picture: `h` strips from `row`, its corner at (`ox`, `oy`) from the body's middle.
+@derive(Copy)
+pub struct Cel { ox: i32 = 0, oy: i32 = 0, row: u32 = 0, h: u32 = 0 }
+
+/// Finished pictures, packed end to end. Premultiplied RGBA.
+pub struct Store {
+    pub bytes: Vec<u8>
+    pub strips: Vec<Strip>
+}
+
+pub fn Store.with_room(bytes: u64, strips: u64) -> Store {
+    Store { bytes: Vec.with_capacity<u8>(bytes), strips: Vec.with_capacity<Strip>(strips) }
+}
+
+pub fn Store.clear(mut s: Store) {
+    s.bytes.clear()
+    s.strips.clear()
+}
+
+/// Six planes, one after the other: red, green, blue and alpha of the shapes so far, their outline, and the
+/// shadow they cast.
+pub struct Baker { px: Vec<f32> }
+
+const PLANES: u64 = 6
+
+/// The largest picture a baker holds, in pixels: the log at 4x.
+const BAKE_SIDE: u64 = 480
+pub const BAKE_MAX: u64 = BAKE_SIDE * BAKE_SIDE
+
+pub fn Baker.new() -> Baker { Baker { px: Vec.with_capacity<f32>(BAKE_MAX * PLANES) } }
+
+/// Where the light comes from: up and to the left of the screen, for every sprite and rock.
+const LIGHT_X: f32 = -0.6
+const LIGHT_Y: f32 = -0.75
+
+@derive(Copy)
+pub struct Bake {
+    /// Pixels to a body unit.
+    scale: f32
+    angle: f32 = 0.0
+    /// 1 at normal size, 4 close up: sets outline and shadow width.
+    zoom: f32 = 1.0
+    outline: u32 = 0x10121a
+    /// Width of the outline against the usual.
+    ink: f32 = 1.0
+    /// Darkness of the shadow it casts.
+    shadow: f32 = 0.5
+    /// Strength of the whole picture.
+    alpha: f32 = 1.0
+}
+
+@inline fn unit(x: f32) -> f32 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+@inline fn low(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline fn high(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+
+/// Draws `parts` in order and appends the result to `store`.
+pub fn Baker.bake(mut k: Baker, parts: [Part], how: Bake, mut store: Store) -> Cel {
+    let (s, c) = std.f32.sin_cos(how.angle)
+    let (x0, y0, x1, y1) = (1.0e6f32, 1.0e6f32, -1.0e6f32, -1.0e6f32)
+    for p in parts {
+        let r = high(p.ra, p.rb)
+        let n: u64 = if p.form == .Bar { 2 } else { 4 }
+        for i in 0..n {
+            let (px, py) = (p.at[i * 2], p.at[i * 2 + 1])
+            let (x, y) = ((px * c - py * s) * how.scale, (px * s + py * c) * how.scale)
+            x0 = low(x0, x - r * how.scale)
+            y0 = low(y0, y - r * how.scale)
+            x1 = high(x1, x + r * how.scale)
+            y1 = high(y1, y + r * how.scale)
+        }
+    }
+    if parts.is_empty() { return Cel {} }
+    let pad = 3.0 + 2.5 * how.zoom
+    let (ox, oy) = ((x0 - pad).floor(), (y0 - pad).floor())
+    let w = std.num.min((x1 + pad + 2.0 * how.zoom - ox).to_u64() / 4 * 4 + 4, BAKE_SIDE)
+    let h = std.num.min((y1 + pad + 3.0 * how.zoom - oy).to_u64() + 1, BAKE_SIDE)
+    k.px.clear()
+    for _ in 0..w * h * PLANES { k.px.push(0.0) }
+    for p in parts { k.lay(placed(p, how, s, c, ox, oy), w, h) }
+    k.finish(how, w, h, ox.to_i32(), oy.to_i32(), mut store)
+}
+
+/// One shape in pixels, turned and moved to its place.
+@derive(Copy)
+struct Placed {
+    part: Part
+    q: [f32; 8]
+    ra: f32
+    rb: f32
+    /// How far from the shape's own points a pixel can be touched.
+    reach: f32
+    x0: f32
+    y0: f32
+    x1: f32
+    y1: f32
+    /// Half the size of a quad, for its shading.
+    span: f32
+    rim: f32
+    shadow: f32
+}
+
+fn placed(p: Part, how: Bake, s: f32, c: f32, ox: f32, oy: f32) -> Placed {
+    let q: [f32; 8] = p.at
+    for i in 0..4 {
+        let (x, y) = (p.at[i * 2], p.at[i * 2 + 1])
+        q[i * 2] = (x * c - y * s) * how.scale - ox
+        q[i * 2 + 1] = (x * s + y * c) * how.scale - oy
+    }
+    let n: u64 = if p.form == .Bar { 2 } else { 4 }
+    let (x0, y0, x1, y1) = (q[0], q[1], q[0], q[1])
+    for i in 1..n {
+        x0 = low(x0, q[i * 2])
+        y0 = low(y0, q[i * 2 + 1])
+        x1 = high(x1, q[i * 2])
+        y1 = high(y1, q[i * 2 + 1])
+    }
+    let (ra, rb) = (p.ra * how.scale, p.rb * how.scale)
+    Placed {
+        part: p, q, ra, rb, x0, y0, x1, y1, reach: high(ra, rb) + 1.5 + 2.5 * how.zoom
+        span: high(high(x1 - x0, y1 - y0) * 0.5, 0.5), rim: (0.75 + 0.3 * how.zoom) * how.ink, shadow: 2.2 * how.zoom
+    }
+}
+
+/// The pixels of row `y` that shape `p` may touch: `from` to `to`, whole groups of four.
+fn Placed.across(p: Placed, y: f32, w: u64) -> (u64, u64) {
+    let (x0, x1) = (p.x0, p.x1)
+    let dy = p.q[3] - p.q[1]
+    if p.part.form == .Bar && dy.abs() > 1.0 {
+        // Only the stretch of a slanted bar that is near this row.
+        let (t0, t1) = (unit((y - p.reach - p.q[1]) / dy), unit((y + p.reach - p.q[1]) / dy))
+        let (a, b) = (p.q[0] + (p.q[2] - p.q[0]) * t0, p.q[0] + (p.q[2] - p.q[0]) * t1)
+        x0 = low(a, b)
+        x1 = high(a, b)
+    }
+    (high(x0 - p.reach, 0.0).to_u64() / 4 * 4, std.num.min((high(x1 + p.reach + 1.0, 0.0).to_u64() + 3) / 4 * 4, w))
+}
+
+@inline(always) fn all(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }
+
+/// Below 0 is 0, above 1 is 1.
+@inline(always) fn unit4(v: simd<f32, 4>) -> simd<f32, 4> {
+    std.simd.f32x4.min(std.simd.f32x4.max(v, all(0.0)), all(1.0))
+}
+
+/// Lays one shape over the ones before it, four pixels at a time. `bake_tests.blood` has the same thing a
+/// pixel at a time.
+fn Baker.lay(mut k: Baker, p: Placed, w: u64, h: u64) {
+    let (size, q) = (w * h, p.q)
+    let end = k.px.len()
+    let px: [f32] = k.px.slice_mut(0, end)
+    let (cr, cg, cb) = channels(p.part.color)
+    let (bx, by) = (q[2] - q[0], q[3] - q[1])
+    let len2 = high(bx * bx + by * by, 0.0001)
+    let (mx, my) = ((p.x0 + p.x1) * 0.5, (p.y0 + p.y1) * 0.5)
+    let (bar, haze, solid) = (p.part.form == .Bar, p.part.coat == .Haze, p.part.coat == .Solid)
+    let steps = std.simd.f32x4.from_array([0.5, 1.5, 2.5, 3.5])
+    let far = all(high(p.reach - high(p.ra, p.rb), 1.0))
+    let thick = high(high(p.ra, p.rb), 1.0)
+    for yi in high(p.y0 - p.reach, 0.0).to_u64()..std.num.min(high(p.y1 + p.reach + 1.0, 0.0).to_u64(), h) {
+        let fy = yi.to_f32() + 0.5
+        let (from, to) = p.across(fy, w)
+        let y = all(fy)
+        let xi = from
+        while xi < to {
+            let x = all(xi.to_f32()) + steps
+            let at = yi * w + xi
+            xi += 4
+            let (d, nx, ny) = if bar {
+                let (dx, dy) = (x - all(q[0]), y - all(q[1]))
+                let t = unit4((dx * all(bx) + dy * all(by)) / all(len2))
+                let (ex, ey) = (dx - all(bx) * t, dy - all(by) * t)
+                let r = std.simd.f32x4.max(all(p.ra) + all(p.rb - p.ra) * t, all(0.01))
+                (std.simd.f32x4.sqrt(ex * ex + ey * ey) - r, ex / r, ey / r)
+            } else {
+                (quad_edge(q, x, y), (x - all(mx)) / all(p.span), (y - all(my)) / all(p.span))
+            }
+            if !std.simd.boolx4.any(d < far) { continue }
+            let r = std.simd.f32x4.load_slice(px, at)
+            let g = std.simd.f32x4.load_slice(px, at + size)
+            let b = std.simd.f32x4.load_slice(px, at + size * 2)
+            let a = std.simd.f32x4.load_slice(px, at + size * 3)
+            if solid {
+                let edge = std.simd.f32x4.load_slice(px, at + size * 4)
+                let cast = std.simd.f32x4.load_slice(px, at + size * 5)
+                edge = std.simd.f32x4.max(edge, unit4(all(0.5) - d + all(p.rim)))
+                cast = std.simd.f32x4.max(cast, unit4(all(1.0) - d / all(p.shadow)))
+                std.simd.f32x4.store_slice(edge, mut px, at + size * 4)
+                std.simd.f32x4.store_slice(cast, mut px, at + size * 5)
+                // A dark seam where this shape crosses the ones below.
+                let seam = all(1.0) - all(0.55) * unit4(all(0.5) - d + all(p.rim * 0.8))
+                r = r * seam
+                g = g * seam
+                b = b * seam
+            }
+            let over = if haze { unit4(-d / all(thick)) } else { unit4(all(0.5) - d) } * all(p.part.alpha)
+            let under = all(1.0) - over
+            let lit = nx * all(LIGHT_X) + ny * all(LIGHT_Y)
+            let shade = if haze { all(1.0) } else { all(1.0) + all(0.34) * lit }
+            let shine = std.simd.f32x4.max(lit - all(0.35), all(0.0)) * all(p.part.gloss)
+            std.simd.f32x4.store_slice(r * under + unit4(all(cr) * shade + shine) * over, mut px, at)
+            std.simd.f32x4.store_slice(g * under + unit4(all(cg) * shade + shine) * over, mut px, at + size)
+            std.simd.f32x4.store_slice(b * under + unit4(all(cb) * shade + shine) * over, mut px, at + size * 2)
+            std.simd.f32x4.store_slice(a * under + over, mut px, at + size * 3)
+        }
+    }
+}
+
+/// Distance to a convex four-cornered shape, negative inside, whichever way round its corners go.
+@inline(always)
+fn quad_edge(q: [f32; 8], x: simd<f32, 4>, y: simd<f32, 4>) -> simd<f32, 4> {
+    let area = (q[4] - q[0]) * (q[7] - q[3]) - (q[5] - q[1]) * (q[6] - q[2])
+    let side: f32 = if area < 0.0 { -1.0 } else { 1.0 }
+    let inside = all(-1.0e6)
+    let near2 = all(1.0e12)
+    for i in 0..4 {
+        let j = (i + 1) % 4
+        let (ex, ey) = (q[j * 2] - q[i * 2], q[j * 2 + 1] - q[i * 2 + 1])
+        let len2 = ex * ex + ey * ey
+        if len2 < 0.000001 { continue }
+        let (px, py) = (x - all(q[i * 2]), y - all(q[i * 2 + 1]))
+        inside = std.simd.f32x4.max(inside, (px * all(ey) - py * all(ex)) * all(side / len2.sqrt()))
+        let t = unit4((px * all(ex) + py * all(ey)) / all(len2))
+        let (dx, dy) = (px - all(ex) * t, py - all(ey) * t)
+        near2 = std.simd.f32x4.min(near2, dx * dx + dy * dy)
+    }
+    std.simd.f32x4.select(inside > all(0.0), std.simd.f32x4.sqrt(near2), inside)
+}
+
+/// Red, green and blue of 0xRRGGBB, 0 to 1.
+fn channels(color: u32) -> (f32, f32, f32) {
+    (
+        ((color >> 16) & 255).to_f32() / 255.0,
+        ((color >> 8) & 255).to_f32() / 255.0,
+        (color & 255).to_f32() / 255.0,
+    )
+}
+
+/// Shadow below, outline over it, colour on top; then packs the rows without their empty ends.
+fn Baker.finish(k: Baker, how: Bake, w: u64, h: u64, ox: i32, oy: i32, mut store: Store) -> Cel {
+    let (er, eg, eb) = channels(how.outline)
+    let ink = 255.0 * how.alpha
+    let (sx, sy) = ((1.5 * how.zoom).to_u64(), (2.2 * how.zoom).to_u64())
+    let row = store.strips.len().to_u32()
+    let size = w * h
+    for y in 0..h {
+        let start = store.bytes.len()
+        let (first, last) = (w, 0u64)
+        for x in 0..w {
+            let at = y * w + x
+            let (e, solid) = (k.px[at + size * 4], k.px[at + size * 3])
+            let cast = if x >= sx && y >= sy { k.px[at - sy * w - sx + size * 5] * how.shadow } else { 0.0 }
+            let a = solid + (e + cast * (1.0 - e)) * (1.0 - solid)
+            let byte = (a * ink + 0.5).to_u8()
+            if byte == 0 && first == w { continue }
+            if first == w { first = x }
+            if byte != 0 { last = x + 1 }
+            let under = e * (1.0 - solid) * ink
+            store.bytes.push(std.num.min((k.px[at] * ink + er * under + 0.5).to_u8(), byte))
+            store.bytes.push(std.num.min((k.px[at + size] * ink + eg * under + 0.5).to_u8(), byte))
+            store.bytes.push(std.num.min((k.px[at + size * 2] * ink + eb * under + 0.5).to_u8(), byte))
+            store.bytes.push(byte)
+        }
+        let n = if first == w { 0u64 } else { (last - first + 3) / 4 * 4 }
+        for _ in store.bytes.len()..std.num.max(start + n * 4, store.bytes.len()) { store.bytes.push(0) }
+        store.bytes.truncate(start + n * 4)
+        store.strips.push(Strip { x: (if n == 0 { 0 } else { first }).to_u16(), n: n.to_u16(), at: (start / 4).to_u32() })
+    }
+    Cel { ox, oy, row, h: h.to_u32() }
+}

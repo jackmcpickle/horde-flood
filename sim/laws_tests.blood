@@ -28,32 +28,35 @@ priv fn spell(kind: rules.Skill, damage: f32) -> rules.Spell {
     }
 }
 
-/// What the player does before one step: nothing, a cast or a tap.
+/// What the player does before one step: nothing, a cast, a tap, or a purchase of a star and perhaps a new unit.
 @derive(Copy, Show)
-priv enum Deed { Wait, Cast { skill: u64 }, Tap { x: f32, y: f32 } }
+priv enum Deed { Wait, Cast { skill: u64 }, Tap { x: f32, y: f32 }, Buy { more: u64 } }
 
 @derive(Show)
-priv struct Ride { map: u32, seed: u64, men: u32, foes: u32, deeds: Vec<Deed> }
+priv struct Ride { map: u32, seed: u64, troops: u64, men: u32, foes: u32, deeds: Vec<Deed> }
 
 priv fn draw_ride(mut t: std.Tape, steps: u64) -> Ride {
     let map = t.pick(rules.MAPS.to_u64()).to_u32()
     let seed = t.pick(100000)
+    let troops = 1 + t.pick(10)
     let men = t.pick(60).to_u32()
     let foes = t.pick(200).to_u32()
     let deeds: Vec<Deed> = []
     for _ in 0..steps {
-        let k = t.pick(12)
-        deeds.push(if k == 11 { .Cast { skill: t.pick(15) } } else if k > 7 { .Tap { x: t.pick(150).to_f32() * 0.1, y: t.pick(200).to_f32() * 0.1 } } else { .Wait })
+        let k = t.pick(13)
+        deeds.push(if k == 12 { .Buy { more: t.pick(3) } } else if k == 11 { .Cast { skill: t.pick(15) } } else if k > 7 { .Tap { x: t.pick(150).to_f32() * 0.1, y: t.pick(200).to_f32() * 0.1 } } else { .Wait })
     }
-    Ride { map, seed, men, foes, deeds: move deeds }
+    Ride { map, seed, troops, men, foes, deeds: move deeds }
 }
 
 /// A deliberate mistake in the running battle.
 @derive(Copy, Eq, Show)
-priv enum Bug { None, CountTwice, LoseOne, IntoWall, NotANumber, WildShove, FeatherElite, OwnChance, SoldierInGate }
+priv enum Bug { None, CountTwice, LoseOne, IntoWall, NotANumber, WildShove, FeatherElite, OwnChance, SoldierInGate, OldRows, FreeHealing }
 
 priv fn start(r: Ride) -> Battle {
-    let b = Battle.new(plan(r.map, r.seed))
+    let army = all_troops(0.5)
+    army.truncate(r.troops)
+    let b = Battle.new(rules.Plan { troops: move army, ..plan(r.map, r.seed) })
     let rng = Rng.new(r.seed)
     crowd(mut b, mut rng, r.men, r.foes)
     move b
@@ -64,6 +67,7 @@ priv fn act_out(mut b: Battle, d: Deed) {
         .Wait => {}
         .Cast { skill } => b.cast(spell(ALL_SKILLS[skill], 8.0))
         .Tap { x, y } => { let _ = b.tap(x, y) }
+        .Buy { more } => buy(mut b, more)
     }
 }
 
@@ -83,6 +87,8 @@ priv fn plant(mut b: Battle, bug: Bug) {
         .WildShove => b.bodies.kx[0] = FASTEST * 1.5
         .FeatherElite => { for m in mut b.bodies.m { m = 0.05 } }
         .OwnChance => { let _ = b.rng.next() }
+        // These two go wrong in a purchase; see `ride`.
+        .OldRows | .FreeHealing => {}
         .SoldierInGate => {
             for i in 0..b.bodies.n {
                 if b.bodies.foe[i] { continue }
@@ -124,7 +130,15 @@ priv fn broken(b: Battle) -> str {
 priv fn ride(r: Ride, bug: Bug) -> str {
     let b = start(r)
     for d in r.deeds {
+        let orcs = orcs_of(b)
+        let shares = shares_of(b)
         act_out(mut b, d)
+        if d is .Buy { more } {
+            if bug is .OldRows && more > 0 { for i in 0..b.bodies.n { if b.bodies.foe[i] { b.bodies.row[i] = (b.bodies.row[i] + 1) % 4 } } }
+            if bug is .FreeHealing { for i in 0..b.bodies.n { if !b.bodies.foe[i] { b.bodies.hp[i] = b.stats[b.bodies.row[i].to_u64()].hp } } }
+            if orcs_of(b) != orcs { return "orcs left alone" }
+            if shares_of(b) != shares { return "share of health" }
+        }
         let early = broken(b)
         if !early.is_empty() { return early }
         b.step()
@@ -197,6 +211,8 @@ test "a planted bug in a battle breaks a law" {
         verify.breaks("a shove without a limit", law_with(.WildShove), .{})
         verify.breaks("an elite as light as a feather", law_with(.FeatherElite), .{})
         verify.breaks("a soldier let into a gate", law_with(.SoldierInGate), .{})
+        verify.breaks("orcs moved to other rows by a purchase", law_with(.OldRows), .{})
+        verify.breaks("a purchase that heals", law_with(.FreeHealing), .{})
         verify.breaks("chance from outside the seed", twin, .{})
     ])
 }

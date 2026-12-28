@@ -70,8 +70,8 @@ pub fn Bodies.add(mut b: Bodies, foe: bool, row: u64, s: rules.Stats, at: Spot, 
     b.vy.push(0.0)
     b.kx.push(0.0)
     b.ky.push(0.0)
-    b.r.push(clampf(s.radius, 0.05, 0.35))
-    b.m.push(fmax(s.mass, 0.1))
+    b.r.push(0.0)
+    b.m.push(0.0)
     b.hp.push(s.hp)
     b.cool.push(s.interval * stride)
     b.stun.push(0.0)
@@ -87,6 +87,14 @@ pub fn Bodies.add(mut b: Bodies, foe: bool, row: u64, s: rules.Stats, at: Spot, 
     b.aim_id.push(0)
     b.swept.push(0)
     b.n += 1
+    b.outfit(b.n - 1, s)
+}
+
+/// The parts of `s` that a body carries itself, but for its health.
+pub fn Bodies.outfit(mut b: Bodies, i: u64, s: rules.Stats) {
+    b.r[i] = clampf(s.radius, 0.05, 0.35)
+    b.m[i] = fmax(s.mass, 0.1)
+    b.cool[i] = fmin(b.cool[i], s.interval)
 }
 
 priv fn drop_at<T: std.Copy>(mut v: Vec<T>, i: u64) {

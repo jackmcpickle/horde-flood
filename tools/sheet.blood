@@ -1,0 +1,71 @@
+/// `blood run --release tools.sheet.main -- shots`: every figure at 1x, at 4x, walking and striking.
+namespace tools.sheet
+
+const CELL: u64 = 150
+
+/// Four angles of the walk, then the blow: facing (in sixteenths), walk, strike.
+const POSES: [(f32, f32, f32); 10] = [
+    (0.0, 0.0, 0.0), (4.0, 0.3, 0.0), (10.0, 0.7, 0.0), (0.0, 0.0, 0.1), (0.0, 0.0, 0.25)
+    (0.0, 0.0, 0.4), (0.0, 0.0, 0.55), (0.0, 0.0, 0.75), (0.0, 0.0, 0.9), (13.0, 0.0, 0.55)
+]
+
+/// `zoom` on slate, one row a figure; at 1x the whole row is drawn `grow` times over to fill the cell.
+pub fn sheet(zoom: f32, first: u64, last: u64) -> image.Image {
+    let cell = if zoom < 1.5 { 50u64 } else { CELL }
+    let (w, h) = (cell * 10, cell * (last - first))
+    let pixels = Vec.with_capacity<u8>(w * h * 4)
+    for _ in 0..w * h {
+        pixels.push(56)
+        pixels.push(64)
+        pixels.push(80)
+        pixels.push(255)
+    }
+    let pen = art.Pen.new()
+    let baker = art.Baker.new()
+    let atlas = art.Atlas.new(32 << 20, 200000)
+    atlas.resize(zoom)
+    let clip = art.Clip { at: 0, stride: w.to_i64(), x0: 0, y0: 0, x1: w.to_i64(), y1: h.to_i64() }
+    for kind in first..last {
+        for i in 0..10u64 {
+            let (facing, walk, strike) = POSES[i]
+            let id = atlas.id(kind, facing * std.f32.TAU / 16.0, walk, strike)
+            if !atlas.ready(id) { atlas.make(id, mut pen, mut baker) }
+            let (x, y) = ((i * cell + cell / 2).to_i64(), ((kind - first) * cell + cell / 2).to_i64())
+            art.blit(mut pixels, clip, atlas.store, atlas.cels[id], x, y, art.Tint {})
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }
+}
+
+const SKILLS: [rules.Skill; 15] = [
+    .ArrowRain, .Airstrike, .Meteor, .Gale, .Lightning, .Log, .Missiles, .Snowball, .Static, .Domino, .GhostArmy
+    .Rage, .Dragon, .Freeze, .Reinforcements
+]
+
+/// Every icon, five to a row, soldiers first.
+pub fn icons(size: u64) -> image.Image {
+    let (w, h) = (size * 5, size * 5)
+    let pixels = Vec.filled(w * h * 4, 0u8)
+    for n in 0..25u64 {
+        let one = if n < 10 { art.icon(tools.scene.SOLDIERS[n], size) } else { art.skill_icon(SKILLS[n - 10], size) }
+        for y in 0..size {
+            pixels.copy_from_slice(((n / 5 * size + y) * w + n % 5 * size) * 4, one, y * size * 4, size * 4)
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }
+}
+
+pub fn main() fails { std.sys.IoError, image.Error } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let dir = if args.len() > 0 { args[0].clone() } else { "shots" }
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write("$dir/soldiers-4x.png", image.png_encode(sheet(4.0, 0, 10))?)?
+        std.sys.Fs.write("$dir/orcs-4x.png", image.png_encode(sheet(4.0, 10, 17))?)?
+        std.sys.Fs.write("$dir/missiles-4x.png", image.png_encode(sheet(4.0, 17, 30))?)?
+        std.sys.Fs.write("$dir/icons.png", image.png_encode(icons(128))?)?
+        std.sys.Fs.write("$dir/icons-44.png", image.png_encode(icons(44))?)?
+        let small = sheet(1.0, 0, 17)
+        std.sys.Fs.write("$dir/all-1x.png", image.png_encode(image.resample(small, small.w * 3, small.h * 3, .Box)?)?)?
+    }
+}

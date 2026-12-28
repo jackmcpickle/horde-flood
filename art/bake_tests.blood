@@ -1,0 +1,118 @@
+/// The baker works on four pixels at a time and skips what a shape cannot reach. Here is the same sum for
+/// one pixel, over every pixel, and proof that the two agree.
+namespace art
+
+const BW: u64 = 40
+const BH: u64 = 32
+
+@derive(Eq, Show)
+struct Shapes { bars: Vec<bool>, coats: Vec<u64>, points: Vec<i64>, zoom: u64, angle: u64 }
+
+fn any_shapes(mut t: std.Tape) -> Shapes {
+    let s = Shapes { bars: [], coats: [], points: [], zoom: t.uint_span(1, 4), angle: t.pick(16) }
+    for _ in 0..t.uint_span(1, 3) {
+        s.bars.push(t.bool())
+        s.coats.push(t.pick(3))
+        for _ in 0..10u64 { s.points.push(t.int_span(-8, 8)) }
+    }
+    s
+}
+
+fn how_of(s: Shapes) -> Bake {
+    Bake { scale: 9.0, angle: s.angle.to_f32() * std.f32.TAU / 16.0, zoom: s.zoom.to_f32() }
+}
+
+fn part_of(s: Shapes, i: u64) -> Placed {
+    let at: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for k in 0..8u64 { at[k] = s.points[i * 10 + k].to_f32() * 0.2 }
+    let (ra, rb) = ((s.points[i * 10 + 8] + 9).to_f32() * 0.06, (s.points[i * 10 + 9] + 9).to_f32() * 0.06)
+    let bar = s.bars[i]
+    let part = Part {
+        form: if bar { .Bar } else { .Quad }, coat: match s.coats[i] { 0 => .Solid, 1 => .Paint, _ => .Haze }
+        at, ra: if bar { ra } else { 0.0 }, rb: if bar { rb } else { 0.0 }, color: 0x60c0f0, alpha: 0.9, gloss: 0.7
+    }
+    let how = how_of(s)
+    let (sn, c) = std.f32.sin_cos(how.angle)
+    placed(part, how, sn, c, -20.0, -16.0)
+}
+
+/// The exact numbers, with -0 made 0.
+fn exact(px: Vec<f32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for v in px { out.push((v + 0.0).to_bits()) }
+    out
+}
+
+fn laid(s: Shapes) -> Vec<u32> {
+    let k = Baker { px: Vec.filled(BW * BH * PLANES, 0.0f32) }
+    for i in 0..s.bars.len() { k.lay(part_of(s, i), BW, BH) }
+    exact(k.px)
+}
+
+fn plain_laid(s: Shapes, bug: Bug) -> Vec<u32> {
+    let px = Vec.filled(BW * BH * PLANES, 0.0f32)
+    for i in 0..s.bars.len() {
+        let p = part_of(s, i)
+        for y in 0..BH { for x in 0..BW { plain_lay(mut px, p, x, y, bug) } }
+    }
+    exact(px)
+}
+
+fn plain_lay(mut px: Vec<f32>, p: Placed, xi: u64, yi: u64, bug: Bug) {
+    let (size, at, q) = (BW * BH, yi * BW + xi, p.q)
+    let (x, y) = (xi.to_f32() + 0.5, yi.to_f32() + 0.5)
+    let (d, nx, ny) = if p.part.form == .Bar {
+        let (bx, by) = (q[2] - q[0], q[3] - q[1])
+        let t = unit(((x - q[0]) * bx + (y - q[1]) * by) / (bx * bx + by * by).max(0.0001))
+        let (ex, ey) = (x - q[0] - bx * t, y - q[1] - by * t)
+        let r = (p.ra + (p.rb - p.ra) * t).max(0.01)
+        ((ex * ex + ey * ey).sqrt() - r, ex / r, ey / r)
+    } else {
+        (plain_quad(q, x, y), (x - (p.x0 + p.x1) * 0.5) / p.span, (y - (p.y0 + p.y1) * 0.5) / p.span)
+    }
+    if p.part.coat == .Solid {
+        px[at + size * 4] = px[at + size * 4].max(unit(0.5 - d + p.rim))
+        px[at + size * 5] = px[at + size * 5].max(unit(1.0 - d / p.shadow))
+        let seam = 1.0 - 0.55 * unit(0.5 - d + p.rim * 0.8)
+        if bug != .Edge { for c in 0..3u64 { px[at + size * c] *= seam } }
+    }
+    let haze = p.part.coat == .Haze
+    let over = (if haze { unit(-d / p.ra.max(p.rb).max(1.0)) } else { unit(0.5 - d) }) * p.part.alpha
+    let lit = nx * LIGHT_X + ny * (if bug == .Round { -LIGHT_Y } else { LIGHT_Y })
+    let shade = if haze { 1.0 } else { 1.0 + 0.34 * lit }
+    let shine = (lit - 0.35).max(0.0) * p.part.gloss
+    let (r, g, b) = channels(p.part.color)
+    let ink = [r, g, b]
+    for c in 0..3u64 { px[at + size * c] = px[at + size * c] * (1.0 - over) + unit(ink[c] * shade + shine) * over }
+    px[at + size * 3] = px[at + size * 3] * (1.0 - over) + over
+}
+
+fn plain_quad(q: [f32; 8], x: f32, y: f32) -> f32 {
+    let area = (q[4] - q[0]) * (q[7] - q[3]) - (q[5] - q[1]) * (q[6] - q[2])
+    let side: f32 = if area < 0.0 { -1.0 } else { 1.0 }
+    let (inside, near2) = (-1.0e6f32, 1.0e12f32)
+    for i in 0..4 {
+        let j = (i + 1) % 4
+        let (ex, ey) = (q[j * 2] - q[i * 2], q[j * 2 + 1] - q[i * 2 + 1])
+        let len2 = ex * ex + ey * ey
+        if len2 < 0.000001 { continue }
+        let (px, py) = (x - q[i * 2], y - q[i * 2 + 1])
+        inside = inside.max((px * ey - py * ex) * (side / len2.sqrt()))
+        let t = unit((px * ex + py * ey) / len2)
+        near2 = near2.min((px - ex * t) * (px - ex * t) + (py - ey * t) * (py - ey * t))
+    }
+    if inside > 0.0 { near2.sqrt() } else { inside }
+}
+
+test "shapes laid four pixels at a time are bit for bit those laid one at a time" (seed: u64) {
+    verify.compare<Shapes, Vec<u32>>(.{ name: "lay", seed, trials: 12 }, { mut t: std.Tape => any_shapes(mut t) },
+        { s: Shapes => laid(s) }, { s: Shapes => plain_laid(s, .None) })
+}
+
+test "that comparison notices a missing seam and light from the wrong side" {
+    for bug in [Bug.Edge, Bug.Round] {
+        let proof = verify.check_compare<Shapes, Vec<u32>>(.{ name: "lay", seed: 3, trials: 60, shrink_replays: 8 },
+            { mut t: std.Tape => any_shapes(mut t) }, { s: Shapes => plain_laid(s, bug) }, { s: Shapes => laid(s) })
+        verify.breaks("lay", proof, .{}).assert_caught()
+    }
+}

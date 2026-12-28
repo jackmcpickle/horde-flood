@@ -1,0 +1,146 @@
+/// Every figure at one size, facing 16 ways, through its walk and its blow. The set for 1x is made once;
+/// the set for the current zoom is made figure by figure, as they come into view.
+namespace art
+
+pub const FACINGS: u64 = 16
+/// Ten soldiers, seven orcs, ten missiles, the javelin, the blood splash, the puff, fifteen skills, the plane.
+pub const KINDS: u64 = 46
+const SHOTS: u64 = 17
+const JAVELIN: u64 = 27
+pub const SPLAT: u64 = 28
+pub const PUFF: u64 = 29
+pub const SPELL: u64 = 30
+pub const PLANE: u64 = 45
+
+/// The picture for a look. A new `sim.Look` needs one line here, and a drawing in `draw_kind`.
+pub fn kind_of(look: sim.Look) -> u64 {
+    match look {
+        .Soldier(s) => soldier_index(s)
+        .Foe(f) => 10 + foe_index(f)
+        .Shot(s) => SHOTS + soldier_index(s)
+        .Javelin => JAVELIN
+        .Spell(s) => SPELL + skill_index(s)
+    }
+}
+
+/// Missiles are drawn after the bodies, and carry their own light.
+pub fn flies(kind: u64) -> bool { kind >= SHOTS }
+
+const SOLDIERS: [rules.Soldier; 10] = [
+    .Warrior, .Archer, .Wizard, .Grenadier, .Flamer, .Ninja, .Valkyrie, .Minigunner, .Shocker, .Sapper
+]
+const FOES: [rules.Foe; 7] = [.Orc, .Thrower, .Spear, .Horned, .Club, .Brute, .Elite]
+
+fn soldier_index(s: rules.Soldier) -> u64 {
+    match s {
+        .Warrior => 0, .Archer => 1, .Wizard => 2, .Grenadier => 3, .Flamer => 4
+        .Ninja => 5, .Valkyrie => 6, .Minigunner => 7, .Shocker => 8, .Sapper => 9
+    }
+}
+
+fn foe_index(f: rules.Foe) -> u64 {
+    match f { .Orc => 0, .Thrower => 1, .Spear => 2, .Horned => 3, .Club => 4, .Brute => 5, .Elite => 6 }
+}
+
+/// World units to a body unit. A little more than the body's radius in `docs/balance.md`: a crowd
+/// overlaps, and reads as one.
+pub fn girth(kind: u64) -> f32 {
+    let sizes: [f32; 46] = [
+        0.165, 0.155, 0.16, 0.16, 0.165, 0.155, 0.175, 0.18, 0.16, 0.165
+        0.17, 0.17, 0.215, 0.22, 0.215, 0.22, 0.34
+        0.1, 0.13, 0.12, 0.12, 0.13, 0.11, 0.1, 0.12, 0.12, 0.1
+        0.17, 0.2, 0.24
+        0.14, 0.24, 0.3, 0.2, 0.2, 1.2, 0.2, 0.36, 0.2, 0.5, 0.2, 0.2, 0.62, 0.2, 0.5, 0.62
+    ]
+    sizes[kind]
+}
+
+pub fn draw_kind(mut p: Pen, kind: u64, m: Pose) {
+    if kind < 10 { soldier(mut p, SOLDIERS[kind], m) }
+    else if kind < SHOTS { foe(mut p, FOES[kind - 10], m) }
+    else if kind < JAVELIN { shot(mut p, SOLDIERS[kind - SHOTS], m) }
+    else if kind == JAVELIN { javelin(mut p, m) }
+    else if kind == SPLAT { splat(mut p, (m.walk * 8.0 + 0.5).to_u32()) }
+    else if kind == PUFF { puff(mut p, m.walk) }
+    else if kind == PLANE { plane(mut p, m) }
+    else { prop(mut p, SKILLS[kind - SPELL], m) }
+}
+
+pub struct Atlas {
+    pub zoom: f32
+    /// Frames in a walk and in a blow.
+    pub walks: u64
+    pub strikes: u64
+    pub store: Store
+    pub cels: Vec<Cel>
+    /// Bytes the store may hold. When full it starts again.
+    room: u64
+}
+
+/// Close up, movement shows, so there are twice the frames.
+fn frames(zoom: f32) -> (u64, u64) { if zoom < 1.6 { (4u64, 3u64) } else { (8u64, 6u64) } }
+
+pub fn Atlas.new(room: u64, strips: u64) -> Atlas {
+    Atlas {
+        zoom: 1.0, walks: 4, strikes: 3, store: Store.with_room(room, strips)
+        cels: Vec.filled(KINDS * FACINGS * 14, Cel {}), room
+    }
+}
+
+/// Draws every picture at this size, but for the blows of what cannot strike, and the skills' own things,
+/// which are drawn when one is first cast.
+pub fn Atlas.fill(mut a: Atlas, mut pen: Pen, mut baker: Baker) {
+    let each = a.walks + a.strikes
+    for id in 0..SPELL * FACINGS * each {
+        if id % each < a.walks || id / each / FACINGS < SHOTS { a.make(id, mut pen, mut baker) }
+    }
+}
+
+/// Empties the atlas and sets it to another size.
+pub fn Atlas.resize(mut a: Atlas, zoom: f32) {
+    let (w, s) = frames(zoom)
+    a.zoom = zoom
+    a.walks = w
+    a.strikes = s
+    a.drop()
+}
+
+fn Atlas.drop(mut a: Atlas) {
+    a.store.clear()
+    for c in mut a.cels { c = Cel {} }
+}
+
+/// The place of a picture: `walk` and `strike` as in `sim.Mark`.
+pub fn Atlas.id(a: Atlas, kind: u64, facing: f32, walk: f32, strike: f32) -> u64 {
+    let turn = std.f32.clamp(facing * std.f32.INV_PI * 0.5, -1.0e6, 1.0e6)
+    let sixteenth = ((turn - turn.floor()) * 16.0 + 0.5).to_u64() % FACINGS
+    let frame = if strike > 0.0 && kind < SHOTS {
+        a.walks + std.num.min((strike * a.strikes.to_f32()).to_u64(), a.strikes - 1)
+    } else {
+        std.num.min((walk.max(0.0) * a.walks.to_f32()).to_u64(), a.walks - 1)
+    }
+    (kind * FACINGS + sixteenth) * (a.walks + a.strikes) + frame
+}
+
+pub fn Atlas.ready(a: Atlas, id: u64) -> bool { a.cels[id].h != 0 }
+
+/// Draws picture `id` and keeps it.
+pub fn Atlas.make(mut a: Atlas, id: u64, mut pen: Pen, mut baker: Baker) {
+    let each = a.walks + a.strikes
+    let (kind, facing, frame) = (id / each / FACINGS, id / each % FACINGS, id % each)
+    let walk = if frame < a.walks { frame.to_f32() / a.walks.to_f32() } else { 0.0 }
+    let strike = if frame < a.walks { 0.0 } else { ((frame - a.walks).to_f32() + 0.5) / a.strikes.to_f32() }
+    if a.store.bytes.len() + BAKE_MAX * 4 > a.room || a.store.strips.len() + 480 > a.store.strips.cap() { a.drop() }
+    pen.reset()
+    draw_kind(mut pen, kind, Pose { walk, strike, fine: a.zoom >= 1.6 })
+    let how = Bake {
+        scale: girth(kind) * UNIT * a.zoom, angle: facing.to_f32() * std.f32.TAU / 16.0, zoom: a.zoom
+        outline: if kind >= 10 && kind < SHOTS { 0x0c140a } else { 0x141828 }
+        // From afar orcs run together; close up each has its edge.
+        ink: if kind >= 10 && kind < SHOTS && a.zoom < 1.6 { 0.6 } else { 1.0 }
+        // What is in the air has its shadow drawn apart, further off.
+        shadow: if kind >= SPELL && kind != SPELL + 5 && kind != SPELL + 9 { 0.0 } else { 0.5 }
+        alpha: if kind == SPLAT { 0.6 } else { 1.0 }
+    }
+    a.cels[id] = baker.bake(pen.parts.view_of(), how, mut a.store)
+}

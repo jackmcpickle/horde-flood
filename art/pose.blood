@@ -1,0 +1,91 @@
+/// What every figure shares: how it walks, how it strikes, boots, arms and faces.
+namespace art
+
+/// Where a body is in its walk and its blow. `strike` is 0 at rest.
+@derive(Copy)
+pub struct Pose {
+    walk: f32 = 0.0
+    strike: f32 = 0.0
+    /// Draw what only shows close up: faces, straps, rivets, fingers.
+    fine: bool = false
+}
+
+/// -1 to 1: how far the left boot is ahead.
+pub fn Pose.step(p: Pose) -> f32 { if p.strike > 0.0 { 0.45 } else { std.f32.sin(p.walk * std.f32.TAU) } }
+
+/// The turn of the shoulders, against the boots.
+pub fn Pose.sway(p: Pose) -> f32 { if p.strike > 0.0 { (0.5 - p.strike) * 0.5 } else { p.step() * -0.16 } }
+
+/// Straight lines through `at`: pairs of time and value, in order of time.
+fn along(at: [f32], t: f32) -> f32 {
+    let i: u64 = 2
+    while i < at.len() {
+        if t <= at[i] {
+            let part = (t - at[i - 2]) / (at[i] - at[i - 2])
+            return at[i - 1] + (at[i + 1] - at[i - 1]) * part
+        }
+        i += 2
+    }
+    at[at.len() - 1]
+}
+
+/// The angle of a swung weapon: `rest`, back behind the shoulder, across the front, and home.
+pub fn Pose.swing(p: Pose, rest: f32) -> f32 { along([0.0, rest, 0.25, 1.7, 0.6, -1.0, 0.8, -0.8, 1.0, rest], p.strike) }
+
+/// How far a thrown or thrust weapon is out: a little back, then 1 at the blow.
+pub fn Pose.thrust(p: Pose) -> f32 { along([0.0, 0.0, 0.25, -0.45, 0.5, 1.0, 0.7, 0.8, 1.0, 0.0], p.strike) }
+
+pub fn boots(mut p: Pen, m: Pose, wide: f32, color: u32) {
+    let s = m.step() * 0.72
+    // A lifted boot is nearer the eye, so a little bigger.
+    let lift = if m.strike > 0.0 { 0.0 } else { std.f32.cos(m.walk * std.f32.TAU) * 0.04 }
+    p.bar(s - 0.22, -wide, s + 0.28, -wide, 0.24 + lift, 0.21 + lift, color)
+    p.bar(-s - 0.22, wide, -s + 0.28, wide, 0.24 - lift, 0.21 - lift, color)
+    if m.fine {
+        p.paint()
+        p.rod(s + 0.08, -wide - 0.14, s + 0.08, -wide + 0.14, 0.035, 0x8a8478)
+        p.rod(-s + 0.08, wide - 0.14, -s + 0.08, wide + 0.14, 0.035, 0x8a8478)
+        p.solid()
+    }
+}
+
+/// Shoulder to elbow to fist.
+pub fn arm(mut p: Pen, m: Pose, sx: f32, sy: f32, hx: f32, hy: f32, r: f32, sleeve: u32, skin: u32) {
+    let out: f32 = if sy > 0.0 { 0.16 } else { -0.16 }
+    let (ex, ey) = ((sx + hx) * 0.5 - 0.05, (sy + hy) * 0.5 + out)
+    p.bar(sx, sy, ex, ey, r * 1.15, r, sleeve)
+    p.bar(ex, ey, hx, hy, r, r * 0.8, sleeve)
+    p.dot(hx, hy, r * 0.95, skin)
+    if m.fine {
+        p.paint()
+        p.rod(hx + r * 0.3, hy - r * 0.5, hx + r * 0.75, hy - r * 0.4, r * 0.13, 0x3a2c26)
+        p.rod(hx + r * 0.3, hy + r * 0.1, hx + r * 0.8, hy + r * 0.1, r * 0.13, 0x3a2c26)
+        p.solid()
+    }
+}
+
+/// Two eyes on a head at (`x`, 0), looking ahead.
+pub fn eyes(mut p: Pen, x: f32, apart: f32, r: f32, white: u32) {
+    p.paint()
+    p.dot(x, -apart, r, white)
+    p.dot(x, apart, r, white)
+    p.dot(x + r * 0.45, -apart, r * 0.5, 0x14100e)
+    p.dot(x + r * 0.45, apart, r * 0.5, 0x14100e)
+    p.solid()
+}
+
+/// The pale sweep a fast blade leaves behind, only while it crosses.
+pub fn trail(mut p: Pen, m: Pose, r: f32, color: u32) {
+    if m.strike < 0.3 || m.strike > 0.75 { return }
+    p.home()
+    p.coat = .Haze
+    p.alpha = 0.75
+    let a0 = m.swing(0.5) + 0.25
+    for i in 0..7u64 {
+        let (s0, c0) = std.f32.sin_cos(a0 + i.to_f32() * 0.2)
+        let (s1, c1) = std.f32.sin_cos(a0 + (i + 1).to_f32() * 0.2)
+        let w = 0.4 - i.to_f32() * 0.05
+        p.bar(c0 * r, s0 * r, c1 * r, s1 * r, w, w - 0.05, color)
+    }
+    p.solid()
+}

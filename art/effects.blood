@@ -1,0 +1,179 @@
+/// What flares up and fades: blasts, puffs, taps, the red pulse. Every list has a fixed length and the
+/// oldest entry gives way, so a wild moment costs no more than the budget.
+namespace art
+
+const PUFFS: u64 = 192
+const BLASTS: u64 = 24
+const TAPS: u64 = 8
+/// Pixels that blasts may touch in one paint; later ones lose their smoke first.
+const GLOW_BUDGET: u64 = 400000
+const BLAST_LIFE: f32 = 0.75
+const PUFF_LIFE: f32 = 0.34
+const TAP_LIFE: f32 = 0.38
+
+/// Something at world point (`x`, `y`), `age` seconds old. `size` is a blast's radius or a tap's hits.
+@derive(Copy)
+struct Flare { x: f32 = 0.0, y: f32 = 0.0, size: f32 = 0.0, age: f32 = 100.0, seed: u32 = 0 }
+
+pub struct Effects {
+    puffs: Vec<Flare>
+    blasts: Vec<Flare>
+    taps: Vec<Flare>
+    bolts: Vec<Flare>
+    count: u32 = 0
+    pub pulse: f32 = 0.0
+    pub clock: f32 = 0.0
+    glow: u64 = 0
+    /// The colour of the last cast, and how much of its glow is left.
+    cast_color: u32 = 0
+    cast: f32 = 0.0
+    /// Colour and strength of the light round the edge of this paint.
+    edge_color: u32 = 0
+    edge: f32 = 0.0
+}
+
+pub fn Effects.new() -> Effects {
+    Effects {
+        puffs: Vec.filled(PUFFS, Flare {}), blasts: Vec.filled(BLASTS, Flare {})
+        taps: Vec.filled(TAPS, Flare {})
+        bolts: Vec.filled(TAPS, Flare {})
+    }
+}
+
+pub fn Effects.clear(mut e: Effects) {
+    for f in mut e.puffs { f.age = 100.0 }
+    for f in mut e.blasts { f.age = 100.0 }
+    for f in mut e.taps { f.age = 100.0 }
+    for f in mut e.bolts { f.age = 100.0 }
+    e.pulse = 0.0
+    e.cast = 0.0
+}
+
+/// Everything gets older.
+pub fn Effects.pass(mut e: Effects, seconds: f32) {
+    for f in mut e.puffs { f.age += seconds }
+    for f in mut e.blasts { f.age += seconds }
+    for f in mut e.taps { f.age += seconds }
+    for f in mut e.bolts { f.age += seconds }
+    e.cast = (e.cast - seconds * 2.5).max(0.0)
+    e.edge = 0.0
+    e.pulse = (e.pulse - seconds * 1.7).max(0.0)
+    e.clock += seconds
+    if e.clock > 1000.0 { e.clock -= 1000.0 }
+}
+
+/// Puts a flare in place of the oldest.
+fn add(mut list: Vec<Flare>, f: Flare) {
+    let oldest: u64 = 0
+    for i in 1..list.len() { if list[i].age > list[oldest].age { oldest = i } }
+    list[oldest] = f
+}
+
+pub fn Effects.puff(mut e: Effects, x: f32, y: f32) -> u32 {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.puffs, Flare { x, y, age: 0.0, seed: scramble(e.count) })
+    scramble(e.count)
+}
+
+pub fn Effects.blast(mut e: Effects, x: f32, y: f32, radius: f32) -> u32 {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.blasts, Flare { x, y, size: radius, age: 0.0, seed: scramble(e.count) })
+    scramble(e.count)
+}
+
+pub fn Effects.tap(mut e: Effects, x: f32, y: f32, hits: u32) {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.taps, Flare { x, y, size: hits.to_f32(), age: 0.0, seed: scramble(e.count) })
+}
+
+/// Lightning from the sky.
+pub fn Effects.bolt(mut e: Effects, x: f32, y: f32, radius: f32) -> u32 {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.bolts, Flare { x, y, size: radius, age: 0.0, seed: scramble(e.count) })
+    scramble(e.count)
+}
+
+/// A soldier's end: a pale puff, and no blood.
+pub fn Effects.fallen(mut e: Effects, x: f32, y: f32) {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.puffs, Flare { x, y, size: 1.0, age: 0.0, seed: scramble(e.count) })
+}
+
+/// A short glow round the edge.
+pub fn Effects.heard(mut e: Effects, color: u32) {
+    e.cast_color = color
+    e.cast = 1.0
+}
+
+/// Colours the edge of this one paint; the strongest wins.
+pub fn Effects.mood(mut e: Effects, color: u32, strength: f32) {
+    if strength <= e.edge { return }
+    e.edge_color = color
+    e.edge = strength
+}
+
+/// Anything young enough to light up the bodies near it?
+pub fn Effects.flashing(e: Effects) -> bool {
+    for f in e.blasts { if f.age < 0.12 { return true } }
+    for f in e.taps { if f.age < 0.12 && f.size > 0.0 { return true } }
+    for f in e.bolts { if f.age < 0.12 { return true } }
+    false
+}
+
+/// How white a body at (`x`, `y`) flashes, out of 256: it was just hit by a blast or a tap.
+pub fn Effects.flash_at(e: Effects, x: f32, y: f32) -> u32 {
+    let best: f32 = 0.0
+    for f in e.blasts { if f.age < 0.12 { best = best.max(struck(f, x, y, f.size)) } }
+    for f in e.taps { if f.age < 0.12 && f.size > 0.0 { best = best.max(struck(f, x, y, 0.5)) } }
+    for f in e.bolts { if f.age < 0.12 { best = best.max(struck(f, x, y, f.size)) } }
+    (best * 200.0).to_u32()
+}
+
+fn struck(f: Flare, x: f32, y: f32, r: f32) -> f32 {
+    let (dx, dy) = (x - f.x, y - f.y)
+    if dx * dx + dy * dy > r * r { 0.0 } else { 1.0 - f.age / 0.12 * 0.6 }
+}
+
+/// Where world points fall in the buffer.
+@derive(Copy)
+pub struct Lens { scale: f32, ox: f32, oy: f32 }
+
+pub fn Lens.at(l: Lens, x: f32, y: f32) -> (f32, f32) { (x * l.scale - l.ox, y * l.scale - l.oy) }
+
+fn Effects.round(mut e: Effects, mut dst: Vec<u8>, x: f32, y: f32, r: f32, fall: Fall, color: u32, alpha: f32, cover: f32) {
+    if e.glow > GLOW_BUDGET { return }
+    e.glow += disc(mut dst, whole_clip(), x, y, r, fall, color, alpha, cover)
+}
+
+pub fn Effects.draw(mut e: Effects, mut dst: Vec<u8>, l: Lens, f: Field, mut near: Near) {
+    e.glow = 0
+    e.flames(mut dst, l, f)
+    for p in e.puffs {
+        if p.age >= PUFF_LIFE { continue }
+        let (x, y) = l.at(p.x, p.y)
+        if !(x > -100.0 && x < 700.0 && y > -100.0 && y < 900.0) { continue }
+        let t = p.age / PUFF_LIFE
+        let turn = (p.seed & 15).to_f32() * 0.3927
+        near.figure(mut dst, whole_clip(), PUFF, turn, t, 0.0, x.to_i64(), y.to_i64(), if p.size > 0.0 { Tint {}.towards(0xf0f4ff, 170) } else { Tint {} })
+    }
+    for i in 0..e.blasts.len() { e.draw_blast(mut dst, l, e.blasts[i]) }
+    for i in 0..e.taps.len() { e.draw_tap(mut dst, l, e.taps[i]) }
+    for i in 0..e.bolts.len() { e.draw_bolt(mut dst, l, e.bolts[i]) }
+    if e.cast > 0.0 { e.mood(e.cast_color, e.cast * 0.6) }
+    if e.edge > 0.0 { rim(mut dst, e.edge_color, e.edge) }
+    if e.pulse > 0.0 { alarm(mut dst, e.pulse) }
+}
+
+/// Torches flicker, each in its own time.
+fn Effects.flames(mut e: Effects, mut dst: Vec<u8>, l: Lens, f: Field) {
+    let z = l.scale / UNIT
+    let tick = (e.clock * 12.0).to_u32()
+    for i in 0..f.torches.len() {
+        let (x, y) = (f.torches[i].x * z - l.ox, f.torches[i].y * z - l.oy)
+        let k = chance(tick * 16 + i.to_u32())
+        e.round(mut dst, x, y, (34.0 + k * 7.0) * z, .Ball, 0xff8a30, 0.4 + k * 0.08, 0.0)
+        e.round(mut dst, x, y, 6.5 * z, .Ball, 0x30180c, 1.0, 1.0)
+        e.round(mut dst, x + (k - 0.5) * 2.0 * z, y - k * 1.6 * z, (6.0 + k * 1.5) * z, .Ball, 0xffa030, 1.0, 0.8)
+        e.round(mut dst, x + (k - 0.5) * 2.0 * z, y - k * 2.0 * z, 3.4 * z, .Ball, 0xfff2b0, 1.0, 1.0)
+    }
+}

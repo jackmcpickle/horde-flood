@@ -60,6 +60,22 @@ test "two bodies on the very same spot come apart" {
     assert std.f32.abs(b.bodies.x[0] - b.bodies.x[1]) > 0.2
 }
 
+test "of two bodies on one spot the light one goes further, and together they part by their widths" {
+    let b = still(RANGE)
+    let _ = put_foe(mut b, 0, 7.5, 9.0)
+    let _ = put_foe(mut b, 3, 7.5, 9.0)
+    b.grid.sort(b.bodies)
+    load_all(mut b.crowd, b.bodies, b.grid)
+    b.crowd.press(b.grid)
+    // The later in the grid goes right. An orc of mass 1 and radius 0.14, an elite of 10 and 0.29.
+    let first = b.grid.order[0] == 0
+    let orc = b.crowd.ax[if first { 0 } else { 1 }]
+    let elite = b.crowd.ax[if first { 1 } else { 0 }]
+    assert std.f32.abs(std.f32.abs(orc) - 0.43 * 10.0 / 11.0) < 0.0001
+    assert std.f32.abs(std.f32.abs(elite) - 0.43 / 11.0) < 0.0001
+    assert orc * elite < 0.0
+}
+
 test "soldiers walk up, stop short of the gates and hold there" {
     let b = still(FUNNEL)
     for k in 0..30u64 { let _ = put_man(mut b, k % 2, 6.0 + (k % 6).to_f32() * 0.5, 8.0 + (k / 6).to_f32() * 0.4) }

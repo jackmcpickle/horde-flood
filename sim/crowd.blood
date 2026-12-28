@@ -35,14 +35,6 @@ pub fn Crowd.new() -> Crowd {
     }
 }
 
-/// Nobody wants to go anywhere.
-fn Crowd.halt(mut c: Crowd, n: u64) {
-    for i in 0..n {
-        c.wx[i] = 0.0
-        c.wy[i] = 0.0
-    }
-}
-
 fn Crowd.jostle(mut c: Crowd, mut b: Bodies, g: Grid, ground: Ground) {
     for k in 0..b.n {
         let i = g.order[k].to_u64()

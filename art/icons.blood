@@ -1,0 +1,104 @@
+/// Pictures for buttons, drawn by the same shapes as the battlefield. Straight-alpha RGBA, `size` by `size`.
+namespace art
+
+/// The largest icon there is.
+pub const ICON_MAX: u64 = 256
+
+/// A soldier on nothing, looking up and to the right.
+pub fn icon(soldier: rules.Soldier, size: u64) -> Vec<u8> {
+    let pen = Pen.new()
+    art.soldier(mut pen, soldier, Pose { walk: 0.1, fine: true })
+    let px = Vec.filled(size * size * 4, 0u8)
+    fit(mut px, size, pen, -1.05, 0.96)
+    straight(mut px)
+    px
+}
+
+/// A skill on a rounded plate in its rarity's colour.
+pub fn skill_icon(skill: rules.Skill, size: u64) -> Vec<u8> {
+    let px = Vec.filled(size * size * 4, 0u8)
+    plate(mut px, size, plate_of(skill))
+    let pen = Pen.new()
+    skill_shapes(mut pen, skill)
+    fit(mut px, size, pen, 0.0, 0.76)
+    straight(mut px)
+    px
+}
+
+/// A rounded square, lighter in the middle, with a bright top edge and a dark rim.
+fn plate(mut px: Vec<u8>, size: u64, colors: (u32, u32)) {
+    let half = size.to_f32() * 0.5
+    let corner = half * 0.32
+    for y in 0..size {
+        for x in 0..size {
+            let (dx, dy) = (x.to_f32() + 0.5 - half, y.to_f32() + 0.5 - half)
+            let (qx, qy) = (dx.abs() - half + corner, dy.abs() - half + corner)
+            let (cx, cy) = (qx.max(0.0), qy.max(0.0))
+            let d = (cx * cx + cy * cy).sqrt() + qx.max(qy).min(0.0) - corner
+            let cover = std.f32.clamp(0.5 - d, 0.0, 1.0)
+            let glow = (1.0 - (dx * dx + dy * dy) / (half * half)).max(0.0)
+            let rim = std.f32.clamp(1.0 + d / (half * 0.06), 0.0, 1.0)
+            for c in 0..3u32 {
+                let (a, b) = (((colors.0 >> (16 - 8 * c)) & 255).to_f32(), ((colors.1 >> (16 - 8 * c)) & 255).to_f32())
+                let v = (a + (b - a) * glow * 0.8) * (1.0 - rim * (0.05 + 0.4 * dy / half))
+                px[(y * size + x) * 4 + c.to_u64()] = (v.min(255.0) * cover).to_u8()
+            }
+            px[(y * size + x) * 4 + 3] = (cover * 255.0 + 0.5).to_u8()
+        }
+    }
+}
+
+/// Common grey, uncommon green, rare blue, legendary violet, mythic crimson.
+fn plate_of(skill: rules.Skill) -> (u32, u32) {
+    match skill {
+        .ArrowRain | .Airstrike | .Meteor => (0x3a4254u32, 0x6d7a94u32)
+        .Gale | .Lightning | .Log => (0x23503c, 0x4a9a6c)
+        .Missiles | .Snowball | .Static => (0x1f4478, 0x4688d8)
+        .Domino | .GhostArmy | .Rage => (0x4a2a74, 0x9058d0)
+        .Dragon | .Freeze | .Reinforcements => (0x742032, 0xd04a58)
+    }
+}
+
+/// Draws `pen` centred, scaled so that it fills `part` of the square.
+fn fit(mut px: Vec<u8>, size: u64, pen: Pen, angle: f32, part: f32) {
+    if size == 0 || size > ICON_MAX || pen.parts.is_empty() { return }
+    let baker = Baker.new()
+    let store = Store.with_room(1 << 19, 1024)
+    let zoom = std.f32.clamp(size.to_f32() / 40.0, 1.0, 5.0)
+    let trial = baker.bake(pen.parts.view_of(), Bake { scale: 40.0, angle }, mut store)
+    let (x0, y0, x1, y1) = bounds(store, trial)
+    let scale = 40.0 * size.to_f32() * part / std.num.max(std.num.max(x1 - x0, y1 - y0), 1).to_f32()
+    store.clear()
+    let cel = baker.bake(pen.parts.view_of(), Bake { scale, angle, zoom }, mut store)
+    let (a0, b0, a1, b1) = bounds(store, cel)
+    let clip = Clip { at: 0, stride: size.to_i64(), x0: 0, y0: 0, x1: size.to_i64(), y1: size.to_i64() }
+    let half = size.to_i64() / 2
+    blit(mut px, clip, store, cel, half - (a0 + a1) / 2, half - (b0 + b1) / 2, Tint {})
+}
+
+/// The corners of what is solid in a cel, from its middle.
+fn bounds(s: Store, c: Cel) -> (i64, i64, i64, i64) {
+    let (x0, y0, x1, y1) = (10000i64, 10000i64, -10000i64, -10000i64)
+    for i in 0..c.h.to_u64() {
+        let st = s.strips[c.row.to_u64() + i]
+        for k in 0..st.n.to_u64() {
+            // Shadows and glows do not count.
+            if s.bytes[(st.at.to_u64() + k) * 4 + 3] < 200 { continue }
+            let (x, y) = (c.ox.to_i64() + (st.x.to_u64() + k).to_i64(), c.oy.to_i64() + i.to_i64())
+            x0 = std.num.min(x0, x)
+            x1 = std.num.max(x1, x + 1)
+            y0 = std.num.min(y0, y)
+            y1 = std.num.max(y1, y + 1)
+        }
+    }
+    if x0 > x1 { (0i64, 0i64, 1i64, 1i64) } else { (x0, y0, x1, y1) }
+}
+
+/// Premultiplied to straight alpha.
+fn straight(mut px: Vec<u8>) {
+    for i in 0..px.len() / 4 {
+        let a = px[i * 4 + 3].to_u32()
+        if a == 0 || a == 255 { continue }
+        for c in 0..3u64 { px[i * 4 + c] = std.num.min((px[i * 4 + c].to_u32() * 255 + a / 2) / a, 255).to_u8() }
+    }
+}

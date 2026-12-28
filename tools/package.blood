@@ -1,0 +1,11 @@
+/// `tools`: saves pictures of `art` for a person to look at. Never shipped with the game.
+Package {
+    name: "tools"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [
+        Dep { name: "rules" }
+        Dep { name: "sim" }
+        Dep { name: "art" }
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}
