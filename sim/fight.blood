@@ -23,8 +23,6 @@ const SWEEP: u32 = 6
 /// Everybody in the army is this much faster and stronger under rage.
 const RAGE_RATE: f32 = 1.8
 const RAGE_DAMAGE: f32 = 1.5
-/// Soldiers go no nearer to a gate than this, by the way they walk.
-const HOLD: f32 = 3.0
 /// Events other than deaths and base hits in one step.
 const MAX_FX: u64 = 1024
 
@@ -119,19 +117,22 @@ priv fn Battle.act(mut b: Battle, i: u64) {
             }
             walk = speed * 0.4
         } else if d < 1.4 && b.ground.sees(me, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) {
-            if foe || b.up.cost[cell_at(me.x, me.y)] > HOLD {
-                b.crowd.wx[i] = dx / d * speed
-                b.crowd.wy[i] = dy / d * speed
-            }
+            b.crowd.wx[i] = dx / d * speed
+            b.crowd.wy[i] = dy / d * speed
             return
         }
     }
     b.stroll(i, me, foe, walk)
 }
 
-/// Follows the flow: orcs to the base, soldiers towards the gates until they are near enough.
+/// Follows the flow: orcs to the base, soldiers out through the gates, unless orcs have slipped past them.
 priv fn Battle.stroll(mut b: Battle, i: u64, me: Spot, foe: bool, speed: f32) {
-    if !foe && b.up.cost[cell_at(me.x, me.y)] <= HOLD { return }
+    if !foe && b.grid.behind(b.down.ways, b.home, cell_at(me.x, me.y)) is .Some(back) {
+        b.crowd.wx[i] = back.x * speed
+        b.crowd.wy[i] = back.y * speed
+        b.face(i, back.x, back.y)
+        return
+    }
     let d = if foe { b.down.dir(b.ground, me.x, me.y) } else { b.up.dir(b.ground, me.x, me.y) }
     if b.ground.roomy[cell_at(me.x, me.y)] {
         // Everybody has a lean of their own, or they would all walk in one file.
@@ -253,6 +254,7 @@ priv fn Battle.fall(mut b: Battle, i: u64) {
         b.foes -= 1
         b.killed += 1
         b.left -= 1
+        b.note_death(cell_at(b.bodies.x[i], b.bodies.y[i]))
         b.events.push(.Kill { kind: band.kind, gold: band.gold, x: b.bodies.x[i], y: b.bodies.y[i] })
     } else if b.haunt > 0.0 {
         b.bodies.hp[i] = b.stats[row].hp
@@ -268,5 +270,6 @@ priv fn Battle.fall(mut b: Battle, i: u64) {
 fn Battle.spend(mut b: Battle, i: u64) {
     b.bodies.hp[i] = 0.0
     b.soldiers -= 1
+    b.fallen += 1
     b.show(.Fallen { kind: b.kind_of(i), x: b.bodies.x[i], y: b.bodies.y[i] })
 }

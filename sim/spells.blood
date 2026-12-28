@@ -160,7 +160,7 @@ fn Battle.upstream(b: Battle, p: Spot, metres: f32) -> (Spot, Spot) {
         let d = b.up.dir(b.ground, at.x, at.y)
         if d.x == 0.0 && d.y == 0.0 { break }
         way = d
-        at = b.ground.settle(true, at, Spot { x: at.x + d.x * step, y: at.y + d.y * step }, 0.2)
+        at = b.ground.settle(at, Spot { x: at.x + d.x * step, y: at.y + d.y * step }, 0.2)
     }
     (at, way)
 }
@@ -310,7 +310,7 @@ priv fn Battle.near_by(mut b: Battle, p: Spot, r: f32) -> Spot {
     for _ in 0..6u64 {
         let q = Spot { x: p.x + b.rng.span(-r, r), y: p.y + b.rng.span(-r, r) }
         if near2(p, q) > r * r || q.x < 0.0 || q.y < 0.0 || q.x >= WIDE || q.y >= TALL { continue }
-        if !b.ground.shut(cell_at(q.x, q.y), false) { return q }
+        if !b.ground.shut(cell_at(q.x, q.y)) { return q }
     }
     p
 }
