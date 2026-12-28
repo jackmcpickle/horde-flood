@@ -1,0 +1,82 @@
+/// What lasts, lasts as long as its skill says, whoever came to the field first.
+namespace sim
+
+/// The steps in so many seconds.
+priv fn steps_in(seconds: f32) -> i64 { std.f32.ceil(seconds / DT - 0.001).to_i64() }
+
+/// Rounding, and the step in which a cast begins, may cost a step or two.
+priv fn on_time(steps: i64, seconds: f32) -> bool {
+    let off = steps - steps_in(seconds)
+    off >= -2 && off <= 2
+}
+
+/// What the player sees run out too early.
+@derive(Copy, Eq)
+priv enum Short { None, Ice, Ghost, Skill }
+
+/// Steps for which an orc stands frozen, once Freeze is cast for `seconds`.
+priv fn frozen_for(seconds: f32, bug: Short) -> i64 {
+    let b = still(RANGE)
+    let _ = put_foe(mut b, 0, 7.0, 6.0)
+    b.cast(rules.Spell { seconds: if bug is .Ice { seconds * 0.7 } else { seconds }, ..spell(.Freeze, 0.0) })
+    run(mut b, 2)
+    let n: i64 = 0
+    while b.crowd.held[0] || b.bodies.cold[0] > 0.0 {
+        if b.crowd.wx[0] != 0.0 || b.crowd.wy[0] != 0.0 { return -1 }
+        b.step()
+        n += 1
+    }
+    n
+}
+
+/// Steps from the cast of the Ghost Army until a soldier who fell `late` steps after it is gone.
+priv fn haunts_for(seconds: f32, late: u64, bug: Short) -> i64 {
+    let b = still(RANGE)
+    // He would walk out through the gates.
+    let row = b.troop_row(0)
+    b.stats[row].speed = 0.0
+    let id = put_man(mut b, 0, 7.0, 10.0)
+    b.cast(rules.Spell { seconds, ..spell(.GhostArmy, 0.0) })
+    run(mut b, 2 + late)
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 500.0 })
+    if bug is .Ghost { b.bodies.ghost[0] *= 0.75 }
+    let n = (2 + late).to_i64()
+    while who(b, id) is .Some(_) && n < 1000 {
+        b.step()
+        n += 1
+    }
+    n
+}
+
+/// Steps for which a skill is at work.
+priv fn works_for(kind: rules.Skill, seconds: f32, bug: Short) -> i64 {
+    let b = dummies(1.0e6)
+    let _ = put_foe(mut b, 0, 7.0, 9.0)
+    b.cast(rules.Spell { seconds: if bug is .Skill { seconds * 0.78 } else { seconds }, ..spell(kind, 1.0) })
+    let n: i64 = 0
+    b.step()
+    while !b.casts.is_empty() && n < 1000 {
+        b.step()
+        n += 1
+    }
+    n
+}
+
+priv fn lasts(mut t: std.Tape, bug: Short) -> bool {
+    let seconds = 1.0 + t.pick(60).to_f32() * 0.1
+    match t.pick(3) {
+        0 => on_time(frozen_for(seconds, bug), seconds)
+        1 => on_time(haunts_for(seconds, t.pick(20), bug), seconds)
+        _ => on_time(works_for([rules.Skill.Gale, .Log, .GhostArmy, .Rage, .Dragon, .Freeze][t.pick(6)], seconds, bug), seconds)
+    }
+}
+
+test "ice, ghosts and every long skill last their time, and no longer" {
+    verify.property(seed: 12, trials: 60) { mut t => lasts(mut t, .None) }
+}
+
+test "ice, ghosts and skills that end early are noticed" {
+    for bug in [(Short.Ice, "ice that melts early"), (.Ghost, "ghosts that leave early"), (.Skill, "a skill cut short")] {
+        verify.breaks(bug.1, verify.check(.{ seed: 12, trials: 60, shrink_replays: 5 }) { mut t => lasts(mut t, bug.0) }, .{}).assert_caught()
+    }
+}
