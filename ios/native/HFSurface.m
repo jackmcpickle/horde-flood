@@ -1,6 +1,7 @@
 // Grown from Blood's own ui/ios/BloodViewController.m (MIT, © Anomaly). It leaves out the keyboard, for the game
 // has no text fields, and adds pictures, a pinch, a fling and the game's life cycle.
 #import "HFSurface.h"
+#import "HFSound.h"
 #import "HordeFlood.h"
 #import "HFSurface+Test.h"
 #import "ui_abi.h"
@@ -30,6 +31,7 @@ static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
 @implementation HFSurface {
     NSURL *_folder;
     uint64_t _phone;
+    HFSound *_sound;
     UiMetal *_renderer;
     CADisplayLink *_link;
     CGSize _size;
@@ -147,6 +149,9 @@ uint64_t blood_ui_a11y_update(uint64_t host, const UiA11yNode *nodes, uint64_t c
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
     _folder = folder;
     self.multipleTouchEnabled = YES;
+    _sound = [HFSound new];
+    __weak HFSurface *weak = self;
+    _sound.changed = ^{ [weak tune]; };
     UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(pinch:)];
     [self addGestureRecognizer:pinch];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(powerChanged:)
@@ -159,6 +164,8 @@ uint64_t blood_ui_a11y_update(uint64_t host, const UiA11yNode *nodes, uint64_t c
     if (_phone) hf_close(_phone);
     if (_renderer) ui_metal_destroy(_renderer);
 }
+
+- (HFSound *)sound { return _sound; }
 
 - (UiMetal *)renderer { return _renderer; }
 
@@ -173,6 +180,7 @@ uint64_t blood_ui_a11y_update(uint64_t host, const UiA11yNode *nodes, uint64_t c
 
 - (void)setPlaying:(BOOL)playing {
     if (_playing == playing) return;
+    _sound.front = playing;
     if (!playing) {
         [self letGo];
         _speed = 0;
@@ -182,6 +190,13 @@ uint64_t blood_ui_a11y_update(uint64_t host, const UiA11yNode *nodes, uint64_t c
     _link.paused = !playing;
     // The next frame pays for the time away, and a new size is only looked at while playing.
     if (playing) [self setNeedsLayout];
+}
+
+/// Passes on what the phone says about sound.
+- (void)tune {
+    if (!_phone) return;
+    hf_sound(_phone, (_sound.on ? 1u : 0) | (_sound.guest ? 2u : 0) | (_sound.unplugged ? 4u : 0));
+    [self check];
 }
 
 - (void)save {
@@ -243,6 +258,7 @@ uint64_t blood_ui_a11y_update(uint64_t host, const UiA11yNode *nodes, uint64_t c
         HFMoment at = [self moment];
         _phone = hf_open((const uint8_t *)folder, strlen(folder), at.steady, at.wall, at.zone);
         [self check];
+        [self tune];
     }
     if (_renderer) ui_metal_resize(_renderer, (uint32_t)size.width, (uint32_t)size.height, (float)scale);
     else _renderer = ui_metal_create((__bridge void *)self.layer, (uint32_t)size.width, (uint32_t)size.height, (float)scale, false);

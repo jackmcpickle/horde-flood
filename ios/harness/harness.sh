@@ -10,13 +10,15 @@ sh ios/library.sh maccatalyst-arm64
 sh hooks/run.sh blood build --release game.main -o build/horde-flood
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 set --
-for f in UIKit Metal QuartzCore CoreText CoreGraphics ImageIO UniformTypeIdentifiers CoreVideo IOSurface Foundation; do
+for f in UIKit Metal QuartzCore CoreText CoreGraphics ImageIO UniformTypeIdentifiers CoreVideo IOSurface Foundation AVFAudio; do
   set -- "$@" -framework "$f"
 done
 xcrun --sdk macosx clang -target arm64-apple-ios17.4-macabi -std=c23 -fobjc-arc -Os -Wall -Wextra -Werror \
   -isystem "$sdk/System/iOSSupport/usr/include" -iframework "$sdk/System/iOSSupport/System/Library/Frameworks" \
-  -I"$out/gen" -I"$out/ui" -I"$out/ui/mac" -Iios/native \
-  ios/harness/harness.m ios/native/HFSurface.m ios/native/Renderer.m "$out/libhordeflood.a" "$@" -o "$out/harness"
+  -I"$out/gen" -I"$out/ui" -I"$out/ui/mac" -Iios/native -Igame/native \
+  ios/harness/harness.m ios/native/HFSurface.m ios/native/HFSound.m ios/native/Renderer.m "$out/libhordeflood.a" "$@" -o "$out/harness"
+# It has a pretend device of its own, and must never make a noise.
+if nm -u "$out/harness" | grep -E '_(AudioOutputUnit|AudioComponent|AudioQueue)|_AV(AudioPlayer|AudioEngine)'; then echo "the harness could play aloud" >&2; exit 1; fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -27,6 +29,7 @@ HORDE_SAMPLE=1 HORDE_SMOKE=0 HORDE_KEEP=$work/save "$game"
 status=0
 # Each run gets a copy, for playing saves.
 fresh() { rm -rf "$work/play" && cp -R "$work/save" "$work/play" && printf '%s/play' "$work"; }
+"$harness" hear "$(fresh)" || status=1
 "$harness" play "$(fresh)" || status=1
 HORDE_SAVE=$work/play HORDE_SMOKE=1 "$game" 2>/dev/null || { echo "FAIL  the Mac game reads the phone's save"; status=1; }
 if ls "$work"/play/damaged-* >/dev/null 2>&1; then echo "FAIL  the Mac game found the phone's save damaged"; status=1; else echo "ok    the Mac game reads the phone's save"; fi

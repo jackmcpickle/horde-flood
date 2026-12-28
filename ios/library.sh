@@ -8,6 +8,7 @@ target=${1:-ios-arm64}
 cd "$(dirname "$0")/.."
 if [ -z "${HORDE_CLEAN:-}" ]; then
   exec env -i HORDE_CLEAN=1 HOME="$HOME" USER="${USER:-}" TMPDIR="${TMPDIR:-/tmp}" LANG=en_US.UTF-8 \
+    ${BLOOD_CACHE_DIR:+BLOOD_CACHE_DIR="$BLOOD_CACHE_DIR"} \
     PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" sh ios/library.sh "$target"
 fi
 out=build/ios

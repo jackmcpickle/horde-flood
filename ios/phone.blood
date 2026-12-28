@@ -1,24 +1,35 @@
 /// The game in someone's hand: one screen, fingers, and a life that the system cuts into pieces.
 namespace ios
 
-pub struct Phone {
+pub linear struct Phone {
     priv app: game.App
     priv surface: ui.ios.Surface<game.Msg>
     priv watch: game.Watch
+    priv wire: game.Wire
+    /// As the phone said last.
+    priv unplugged: bool = false
     /// Where the save goes, or nothing if saving could destroy one that couldn't be read.
     priv home: Option<str>
     priv w: f32 = 0.0
     priv h: f32 = 0.0
 }
 
-/// Reads the save in `dir` and pays for the time since.
-pub fn Phone.open(dir: str) -> Phone needs { std.sys.Fs, std.sys.Clock } {
+/// Reads the save in `dir` and pays for the time since. No sound is made before the first tick, and so not before
+/// the first picture.
+pub fn Phone.open(dir: str) -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Speaker } {
     let app = game.wake(.Some(dir.clone()))
     app.allow(rules.Flags {})
     app.fingers = true
+    app.tune()
     let home: Option<str> = if app.save_trouble.is_empty() { .Some(dir.clone()) } else { .None }
     let surface = ui.ios.Surface.new<game.Msg>(1024, .Dark)
-    Phone { app: move app, surface: move surface, watch: game.Watch.start(game.now()), home: move home }
+    Phone { app: move app, surface: move surface, watch: game.Watch.start(game.now()), wire: game.Wire.open(), home: move home }
+}
+
+/// Lets go of everything, once the sound has faded.
+pub fn Phone.close(move p: Phone) {
+    let Phone { wire, .. } = move p
+    wire.close()
 }
 
 /// A touch, a new size or a tick of the display. Only the last two draw, to the native surface `host`. Says
@@ -41,7 +52,30 @@ priv fn Phone.tick(mut p: Phone, host: u64) needs { ui.WindowHost, std.sys.Fs, s
         p.app.pass(seconds, game.today())
         p.show(host, std.f64.min(seconds, game.AWAY).to_f32())
     }
+    p.wire.send(mut p.app.director)
     if turn.save || p.app.save_now { p.keep(at) }
+}
+
+/// What the phone says about sound.
+@derive(Copy)
+pub struct Hearing {
+    /// The player can listen now.
+    on: bool = true
+    /// They hear another app's music.
+    guest: bool = false
+    /// They pulled the headphones out.
+    unplugged: bool = false
+}
+
+/// Does as the phone says. A volume that the player touches after pulling the headphones out counts for more.
+pub fn Phone.sound(mut p: Phone, h: Hearing) {
+    if h.unplugged != p.unplugged { p.app.hushed = h.unplugged }
+    p.unplugged = h.unplugged
+    p.app.guest = h.guest
+    p.app.tune()
+    p.app.director.hush(!h.on)
+    // No tick comes while the game is out of sight, so this can't wait for one.
+    if !h.on { p.wire.send(mut p.app.director) }
 }
 
 priv fn Phone.show(mut p: Phone, host: u64, seconds: f32) needs { ui.WindowHost } {

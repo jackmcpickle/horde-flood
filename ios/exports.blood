@@ -16,7 +16,18 @@ layer Told(at: game.Instant, zone: i64): std.sys.Clock {
 pub fn hf_open(dir: [u8], steady: u64, wall: i64, zone: i64) -> u64 {
     let path = std.text.from_utf8_slice(dir) ?? ""
     if !std.path.is_abs(path) { return 0 }
-    provide { std.sys.SystemFs, Told(game.Instant { steady, wall }, zone) } { std.hot.box_new<Phone>(Phone.open(path)) }
+    provide { std.sys.SystemFs, Told(game.Instant { steady, wall }, zone), std.sys.Threads.Live, game.Speaker, game.Device } {
+        match std.hot.try_box_new<Phone>(Phone.open(path)) {
+            .Ok(phone) => phone
+            .Err(p) => { Phone.close(move p); 0 }
+        }
+    }
+}
+
+/// `hearing` has the bits of a `Hearing`: 1 for `on`, 2 for `guest`, 4 for `unplugged`.
+@export("hf_sound")
+pub fn hf_sound(phone: u64, hearing: u32) {
+    std.hot.with_box_mut<Phone, ()>(phone, { mut p => p.sound(Hearing { on: hearing & 1 != 0, guest: hearing & 2 != 0, unplugged: hearing & 4 != 0 }) })
 }
 
 /// A `ui.engine.HostEvent`: positions and sizes in sixteenths of a point. True while a finger holds something
@@ -44,4 +55,4 @@ pub fn hf_leave(phone: u64, steady: u64, wall: i64, zone: i64) {
 pub fn hf_slim(phone: u64) { std.hot.with_box_mut<Phone, ()>(phone, { mut p => p.slim() }) }
 
 @export("hf_close")
-pub fn hf_close(phone: u64) { std.hot.box_drop<Phone>(phone) }
+pub fn hf_close(phone: u64) { Phone.close(std.hot.box_into_inner<Phone>(phone)) }

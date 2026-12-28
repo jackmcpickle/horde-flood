@@ -1,3 +1,4 @@
+#import "HFSound.h"
 #import "HFSurface.h"
 #import "ui_abi.h"
 
@@ -6,6 +7,7 @@
 /// Tells the time instead of the system's clocks, so that a run can be repeated.
 @property(nonatomic, copy) HFMoment (^clock)(void);
 @property(nonatomic, readonly) UiMetal *renderer;
+@property(nonatomic, readonly) HFSound *sound;
 - (void)tick:(CADisplayLink *)link;
 - (void)pinch:(UIPinchGestureRecognizer *)pinch;
 @end

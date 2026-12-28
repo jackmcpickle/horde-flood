@@ -49,9 +49,9 @@
 
 /// Everything that runs only while the player can see the game starts and stops here.
 - (void)play:(BOOL)on {
+    // The surface also starts the sound and hushes it. See HFSound.h.
     ((HFController *)self.window.rootViewController).surface.playing = on;
     UIApplication.sharedApplication.idleTimerDisabled = on;
-    // SOUND: start the audio host when `on`, and stop it when not. Nothing else in the app touches audio.
 }
 
 // Inactive covers the app switcher, a call and Control Centre as well as the background, and always comes first.

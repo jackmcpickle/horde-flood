@@ -2,13 +2,18 @@
 // same exported entry points and the same Metal renderer, built for Mac Catalyst. `harness.sh` runs it.
 //
 //   harness play FOLDER            fingers, pinches, the life cycle and memory, on the save in FOLDER
+//   harness hear FOLDER            the life of the sound, with a pretend device: this program can't make a noise
 //   harness shot FOLDER WxH N TAB OUT.png    the picture after N frames, with nobody touching anything but a tab
 //   harness same A.png B.png       how far two pictures are apart
 //   harness time FOLDER WxH N      what N battle steps cost
 #import "HFSurface+Test.h"
+#import "audio_host.h"
+#import <AVFAudio/AVFAudio.h>
 #import <ImageIO/ImageIO.h>
 #import <mach/mach.h>
 #import <malloc/malloc.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 // game.SAMPLE_NOW + 20 and one frame of game/offscreen.blood, so that both hosts see the same time.
 static const int64_t kStart = 1750000020ll * 1000000000ll;
@@ -18,6 +23,37 @@ static int failures;
 static void check(BOOL ok, NSString *what) {
     printf("%s  %s\n", ok ? "ok  " : "FAIL", what.UTF8String);
     if (!ok) failures++;
+}
+
+// The pretend device, in place of game/native/audio_host.m. It takes sound at the pace of a real one and counts.
+static _Atomic int waits, pushes, loud, rests, renewals;
+static _Atomic uint64_t made; // the CPU time that the recordings took, once they are done
+
+int32_t horde_audio_wait(void) {
+    waits++;
+    usleep(10000);
+    return 480;
+}
+void horde_audio_push(const float *lr, size_t n) {
+    pushes++;
+    for (size_t i = 0; i < n; i++)
+        if (fabsf(lr[i]) > 0.001f) {
+            loud++;
+            break;
+        }
+}
+void horde_audio_rest(void) { rests++; }
+void horde_audio_renew(void) { renewals++; }
+static void thread_ends(void *unused) {
+    (void)unused;
+    made = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+}
+void horde_audio_yield(void) {
+    // As on the phone.
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    pthread_key_t key;
+    pthread_key_create(&key, thread_ends);
+    pthread_setspecific(key, "recorder");
 }
 
 @interface Finger : UITouch
@@ -62,6 +98,7 @@ static void check(BOOL ok, NSString *what) {
     _surface.traitOverrides.displayScale = 2;
     _surface.frame = _root.bounds;
     [_root addSubview:_surface];
+    _surface.sound.others = ^{ return NO; };
     __weak Box *box = self;
     _surface.clock = ^{
         box.asked++;
@@ -251,6 +288,89 @@ static void play(NSString *folder) {
         if ([file hasPrefix:@"damaged"]) check(NO, [@"no save is damaged: " stringByAppendingString:file]);
 }
 
+static void tell(NSNotificationName name, NSDictionary *info) {
+    [NSNotificationCenter.defaultCenter postNotificationName:name object:nil userInfo:info];
+}
+
+/// Plays on until something happens, for twenty seconds at most.
+static BOOL comes(Box *box, BOOL (^happened)(void)) {
+    for (int i = 0; i < 1200 && !happened(); i++) {
+        [box frames:1];
+        usleep(16000);
+    }
+    return happened();
+}
+
+/// Whether the device is let go of, and nothing asks for it again.
+static BOOL silent(Box *box, int rested) {
+    if (!comes(box, ^{ return (BOOL)(rests > rested); })) return NO;
+    int before = pushes + waits;
+    for (int i = 0; i < 40; i++) {
+        [box frames:1];
+        usleep(16000);
+    }
+    return pushes + waits == before;
+}
+
+static BOOL sounds(Box *box) {
+    int before = loud;
+    return comes(box, ^{ return (BOOL)(loud > before + 5); });
+}
+
+static void hear(NSString *folder) {
+    double empty = heap();
+    __weak HFSurface *gone;
+    @autoreleasepool {
+        Box *box = [[Box alloc] initWithFolder:folder size:CGSizeMake(375, 667)];
+        gone = box.surface;
+        usleep(300000);
+        check([box pixels] && !waits && !made, @"the first picture is there before any sound is made");
+        check(sounds(box), @"then the game is heard");
+        CFTimeInterval from = CACurrentMediaTime();
+        check(comes(box, ^{ return (BOOL)(made > 0); }), @"all the recordings are made");
+        printf("      %.1f s of CPU on the recorder's thread, %.0f s after the first sound\n", (double)made / 1e9, CACurrentMediaTime() - from);
+        double full = heap();
+        [box.surface slim];
+        printf("      heap: %.0f MB with the whole field in view and all recordings, %.0f MB after a memory warning, %.0f MB before the game\n", full, heap(), empty);
+
+        int rested = rests;
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeBegan)});
+        check(silent(box, rested), @"a call takes the speaker, and the game goes on without it");
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeEnded)});
+        check(sounds(box) && renewals == 1, @"after the call it is heard again, from a new device");
+
+        rested = rests;
+        box.playing = NO;
+        // Without a tick from anyone: the fade alone takes half a second.
+        for (int i = 0; i < 300 && rests == rested; i++) usleep(10000);
+        int before = pushes + waits;
+        usleep(300000);
+        check(rests > rested && pushes + waits == before, @"out of sight the device is let go");
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeEnded)});
+        usleep(300000);
+        check(pushes + waits == before, @"and the end of a call doesn't bring it back there");
+        box.playing = YES;
+        check(sounds(box), @"back in front it is heard again");
+
+        rested = rests;
+        tell(AVAudioSessionRouteChangeNotification, @{AVAudioSessionRouteChangeReasonKey: @(AVAudioSessionRouteChangeReasonOldDeviceUnavailable)});
+        check(silent(box, rested), @"pulled headphones silence it");
+        tell(AVAudioSessionRouteChangeNotification, @{AVAudioSessionRouteChangeReasonKey: @(AVAudioSessionRouteChangeReasonNewDeviceAvailable)});
+        check(sounds(box), @"and headphones bring it back");
+
+        tell(AVAudioSessionSilenceSecondaryAudioHintNotification, @{AVAudioSessionSilenceSecondaryAudioHintTypeKey: @(AVAudioSessionSilenceSecondaryAudioHintTypeBegin)});
+        check(box.surface.sound.guest && sounds(box), @"beside a podcast the effects are still heard");
+        dispatch_sync(dispatch_get_global_queue(0, 0), ^{ tell(AVAudioSessionMediaServicesWereResetNotification, nil); });
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+        check(renewals == 3 && sounds(box), @"when the audio server dies, a new device is asked for");
+        // UIKit keeps a view alive in places of its own, so take it down by hand.
+        [box.surface removeFromSuperview];
+    }
+    int before = pushes + waits;
+    usleep(300000);
+    check(!gone && pushes + waits == before, @"closing the game ends its threads");
+}
+
 static CGContextRef bitmap(const char *path) {
     CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(path)], NULL);
     CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
@@ -280,7 +400,7 @@ static void same(const char *a, const char *b) {
         if (worst) off++;
         most = MAX(most, worst);
     }
-    // Text may differ by a hair between UIKit's and AppKit's fonts; anything that moved would differ by far more.
+    // The gear is a system symbol, which UIKit and AppKit place a hair apart; anything that moved would differ by far more.
     check(off * 1000 < w * h, [NSString stringWithFormat:@"%s: %zu of %zu pixels differ, the worst by %d of 255", b, off, w * h, most]);
 }
 
@@ -327,6 +447,7 @@ int main(int argc, char *argv[]) {
     @autoreleasepool {
         NSString *what = argc > 1 ? @(argv[1]) : @"";
         if ([what isEqual:@"play"] && argc == 3) play(@(argv[2]));
+        else if ([what isEqual:@"hear"] && argc == 3) hear(@(argv[2]));
         else if ([what isEqual:@"same"] && argc == 4) same(argv[2], argv[3]);
         else if ([what isEqual:@"time"] && argc == 5) timeFrames(@(argv[2]), sizeOf(argv[3]), (NSUInteger)atoi(argv[4]));
         else if ([what isEqual:@"shot"] && argc == 7) {
