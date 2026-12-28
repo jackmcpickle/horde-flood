@@ -1,0 +1,261 @@
+/// Laws that hold whatever the player does. Each is also run against planted bugs, which it must catch.
+/// `NOON` and `near` live in actions_tests.blood and curves_tests.blood.
+namespace rules
+
+/// A deliberate mistake, made right after the real action.
+@derive(Copy, Eq, Show)
+priv enum Slip {
+    None
+    /// A refused purchase takes the cash anyway.
+    Credit
+    /// A refused purchase still costs a gem.
+    RefusalCosts
+    /// A purchase forgets to take its price.
+    FreeLevels
+    /// Offline cash never counts for the crowns.
+    CashFromNowhere
+    /// A prestige takes crowns, a skill or an upgrade with it.
+    LosesCrowns, LosesSkill, LosesUpgrade
+    /// An upgrade replaces attack speed instead of adding to it.
+    SlowsArmy
+}
+
+@derive(Copy, Eq)
+priv enum Did { Spent, Restarted, Lived }
+
+/// One random thing a player, a battle or the clock can do.
+priv fn act(mut p: Profile, mut t: std.Tape) -> Did fails { Refusal } {
+    match t.pick(23) {
+        0 | 1 => { let _ = p.buy_levels(t.pick(4), .One)? }
+        2 => { let _ = p.buy_levels(t.pick(4), .Ten)? }
+        3 => { let _ = p.buy_levels(t.pick(4), .Max)? }
+        4 => match p.offer() { .Two { a, b, .. } => { p.take_unit(if t.bool() { a } else { b })? }, .One(a) => { p.take_unit(a)? }, .Full => { p.take_unit(.Archer)? } }
+        5 => { p.reroll()? }
+        6 => { let _ = p.reveal()? }
+        7 | 8 => { p.buy_upgrade(UPGRADES[t.pick(12)])? }
+        9 => { p.open_path(SOLDIERS[t.pick(10)])? }
+        10 | 11 => { let _ = p.buy_step(if t.bool() { .Warrior } else { SOLDIERS[t.pick(10)] })? }
+        12 => { let _ = p.summon(if t.bool() { .One } else { .Ten })? }
+        13 => { p.level_skill(SKILLS[t.pick(15)])? }
+        14 => { p.equip(t.pick(3), SKILLS[t.pick(15)])? }
+        15 => { p.buy_skill_slot()? }
+        16 => {
+            let _ = p.prestige()?
+            return .Restarted
+        }
+        17 => {
+            let _ = p.travel(t.pick(4).to_u32())?
+            return .Restarted
+        }
+        18 => {
+            let _ = p.claim_quest(t.pick(6))?
+            return .Lived
+        }
+        19 => {
+            let _ = p.open_chest()?
+            return .Lived
+        }
+        20 => {
+            let _ = p.claim_offline()?
+            return .Lived
+        }
+        21 => {
+            if t.bool() { p.start_boost()? }
+            p.pass(t.pick(100).to_f64() / 10.0, p.seen + t.pick(30000))
+            return .Lived
+        }
+        _ => {
+            for _ in 0..t.pick(12) { let _ = p.level_cleared() }
+            if t.pick(4) == 0 { p.base_lost() }
+            p.killed(FOES[t.pick(7)], std.f64.pow(10.0, t.pick(9).to_f64()) * 1.37)
+            return .Lived
+        }
+    }
+    .Spent
+}
+
+/// A player with some crowns and gems, and random luck.
+priv fn someone(mut t: std.Tape) -> Profile {
+    let p = Profile.new(t.pick(1000), NOON)
+    p.crowns = t.pick(5000)
+    p.gems = t.pick(3000)
+    p
+}
+
+/// Everything a purchase may only raise, the army's rows last.
+priv fn strength(p: Profile) -> Vec<f64> {
+    let out: Vec<f64> = [p.base_hp(), p.cash_power(), p.tap().damage.to_f64(), p.away_hours(), p.value(.OfflineIncome), p.unit_slots().to_f64(), p.skill_slots().len().to_f64()]
+    for s in SKILLS {
+        out.push(1.0 / p.cooldown(s))
+        let cast = (try p.spell(s)).ok()
+        out.push(if cast is .Some(c) { c.damage.to_f64() + c.seconds.to_f64() } else { 0.0 })
+    }
+    for slot in 0..p.army().len() {
+        let s = p.soldier_stats(slot)
+        out.push(p.bodies(slot))
+        out.push(1.0 / s.interval.to_f64())
+        for x in [s.hp, s.damage, s.speed, s.splash, s.knockback, s.aggro, s.shot_life, s.spread] { out.push(x.to_f64()) }
+        out.push((s.pierce * s.shots).to_f64())
+    }
+    out
+}
+
+priv fn no_weaker(before: [f64], after: [f64]) -> bool {
+    if after.len() < before.len() { return false }
+    for i in 0..before.len() { if after[i] < before[i] { return false } }
+    true
+}
+
+/// Whether what a prestige must keep was kept.
+priv fn kept(before: Profile, after: Profile) -> bool {
+    after.crowns >= before.crowns && after.gems == before.gems && after.skills == before.skills && after.slots == before.slots
+        && after.summons == before.summons && after.ranks == before.ranks && after.revealed == before.revealed
+        && after.paths == before.paths && after.cleared == before.cleared && after.chests == before.chests
+}
+
+priv fn slip_on_refusal(mut p: Profile, slip: Slip) {
+    if slip is .Credit { p.cash -= 10.0 }
+    if slip is .RefusalCosts && p.gems > 0 { p.gems -= 1 }
+}
+
+priv fn slip_on_action(mut p: Profile, before: Profile, did: Did, slip: Slip) {
+    match slip {
+        .FreeLevels => { if p.cash < before.cash { p.cash = before.cash } }
+        .CashFromNowhere => { if p.away < before.away && did is .Lived { p.run_gold = before.run_gold } }
+        .LosesCrowns => { if did is .Restarted { p.crowns = before.crowns / 2 } }
+        .LosesSkill => { if did is .Restarted { p.skills = [.Unknown; 15] } }
+        .LosesUpgrade => { if did is .Restarted { p.ranks[2] = 0 } }
+        .SlowsArmy => { if p.path(.Warrior) != before.path(.Warrior) { p.ranks[Upgrade.AttackSpeed.ix()] = 0 } }
+        _ => {}
+    }
+}
+
+/// Whether one action kept every law.
+priv fn lawful(p: Profile, before: Profile, did: Did) -> bool {
+    if impossible(p) is .Some(_) { return false }
+    if !(p.cash >= 0.0) || p.cash > p.run_gold { return false }
+    match did {
+        .Restarted => kept(before, p)
+        // Something was paid, and nothing got weaker for it.
+        .Spent => no_weaker(strength(before), strength(p)) && p.cash <= before.cash && p.crowns <= before.crowns
+        .Lived => p.crowns == before.crowns
+    }
+}
+
+/// Plays up to 40 random actions. A refused one must change nothing.
+priv fn life(mut t: std.Tape, slip: Slip) -> bool {
+    let p = someone(mut t)
+    // Fast attacks from the start give `SlowsArmy` something to spoil.
+    p.revealed = 12
+    p.ranks[Upgrade.AttackSpeed.ix()] = t.pick(3).to_u32()
+    for _ in 0..t.pick(41) {
+        let before = p.clone()
+        let kept_all = match try act(mut p, mut t) {
+            .Err(_) => {
+                slip_on_refusal(mut p, slip)
+                p == before
+            }
+            .Ok(did) => {
+                slip_on_action(mut p, before, did, slip)
+                lawful(p, before, did)
+            }
+        }
+        if !kept_all { return false }
+    }
+    true
+}
+
+test "whatever the player does, balances stay whole, refusals are free, prestige keeps its word and upgrades never hurt" {
+    verify.property(seed: 11, trials: 300, name: "life") { mut t => life(mut t, .None) }
+}
+
+/// A single law of the many in `life`: levels must be paid for in full.
+priv fn levels_are_paid(mut t: std.Tape, slip: Slip) -> bool {
+    let p = someone(mut t)
+    p.killed(.Orc, (t.pick(1000000) + 10).to_f64())
+    let before = p.clone()
+    let lot = match t.pick(3) { 0 => Lot.One, 1 => Lot.Ten, _ => Lot.Max }
+    let done = try p.buy_levels(0, lot)
+    let .Ok(q) = done else { return p == before }
+    slip_on_action(mut p, before, .Spent, slip)
+    near(before.cash - p.cash, q.price, 1.0e-9) && q.price >= 10.0 && p.army[0].level == before.army[0].level + q.levels
+}
+
+test "levels are paid for in full" {
+    verify.property(seed: 12, trials: 200, name: "paid") { mut t => levels_are_paid(mut t, .None) }
+}
+
+/// Levels that a cash pile buys in one press, and one press at a time.
+@derive(Copy, Eq, Show)
+priv struct Pile { slot: u64, level: u32, cash: f64 }
+
+priv fn some_pile(mut t: std.Tape) -> Pile {
+    // An odd amount, never exactly the sum of some prices, where rounding could decide.
+    Pile { slot: t.pick(10), level: t.pick(300).to_u32() + 1, cash: std.f64.pow(10.0, t.pick(13).to_f64()) * (1.0 + t.pick(9000).to_f64() / 1000.0) + 0.0137 }
+}
+
+priv fn one_by_one(x: Pile) -> u32 {
+    let cash = x.cash
+    let n: u32 = 0
+    while level_price(x.slot, x.level + n) <= cash {
+        cash -= level_price(x.slot, x.level + n)
+        n += 1
+    }
+    n
+}
+
+test "max buys exactly the levels that buying one at a time would" {
+    verify.compare<Pile, u32>(
+        .{ name: "max", seed: 13, trials: 300 }
+        { mut t: std.Tape => some_pile(mut t) }
+        { x: Pile => affordable(x.slot, x.level, x.cash, MAX_UNIT_LEVEL).levels }
+        { x: Pile => one_by_one(x) }
+    )
+}
+
+/// Every upgrade worked out from the text of the balance document, one body at a time.
+priv fn slow_damage(p: Profile) -> f64 {
+    let sum: f64 = 0.0
+    for slot in 0..p.army.len() {
+        let kind = p.army[slot].kind
+        let step: f64 = 1.0
+        if p.path(kind) is .Open(n) { for i in 0..n.to_u64() { if kind.path()[i].gain is .Damage { step = kind.path()[i].amount } } }
+        let star: f64 = 1.0
+        for l in 2..=p.army[slot].level { if l % 25 == 0 { star *= 1.3 } }
+        sum += kind.stats().damage.to_f64() * step * star * slot_power(slot) * p.value(.DamageMultiplier)
+    }
+    sum
+}
+
+/// `forgetful` plants a mistake: the army's stars are left out of the sum.
+priv fn damage_adds_up(mut t: std.Tape, forgetful: bool) -> bool {
+    let p = someone(mut t)
+    for _ in 0..t.pick(60) { let _ = try act(mut p, mut t) }
+    let slow = slow_damage(p)
+    let tap = slow * 0.4 * p.value(.HeavyHand)
+    if forgetful { for i in 0..p.army.len() { p.army[i].level = std.num.min(p.army[i].level, STAR_LEVELS - 1) } }
+    near(p.army_damage(), slow, 1.0e-5) && near(p.tap().damage.to_f64(), tap, 1.0e-5)
+}
+
+test "Army Damage agrees with adding it up by hand" {
+    verify.property(seed: 14, trials: 60, name: "army damage") { mut t => damage_adds_up(mut t, false) }
+}
+
+test "every law catches the mistakes planted for it" {
+    let slips: [Slip; 7] = [.Credit, .RefusalCosts, .CashFromNowhere, .LosesCrowns, .LosesSkill, .LosesUpgrade, .SlowsArmy]
+    for slip in slips {
+        let proof = verify.check(.{ seed: 11, trials: 300, shrink_replays: 0, name: "life" }) { mut t => life(mut t, slip) }
+        verify.breaks("$slip", proof, .{}).assert_caught()
+    }
+    let free = verify.check(.{ seed: 12, trials: 200, shrink_replays: 0, name: "paid" }) { mut t => levels_are_paid(mut t, .FreeLevels) }
+    verify.breaks("FreeLevels", free, .{}).assert_caught()
+    let starless = verify.check(.{ seed: 14, trials: 60, shrink_replays: 0, name: "army damage" }) { mut t => damage_adds_up(mut t, true) }
+    verify.breaks("stars forgotten", starless, .{}).assert_caught()
+    let short = verify.check_compare<Pile, u32>(
+        .{ name: "max", seed: 13, trials: 300, shrink_replays: 0 }
+        { mut t: std.Tape => some_pile(mut t) }
+        { x: Pile => affordable(x.slot, x.level, x.cash, 100).levels }
+        { x: Pile => one_by_one(x) }
+    )
+    verify.breaks("max stops at 100", short, .{}).assert_caught()
+}

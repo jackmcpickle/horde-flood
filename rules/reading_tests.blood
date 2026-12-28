@@ -1,0 +1,133 @@
+/// Which profiles a save may describe: everything at its limit, and nothing beyond.
+/// `player`, `funded` and `offered` live in actions_tests.blood.
+namespace rules
+
+/// A player who has reached the end of everything.
+priv fn finished() -> Profile {
+    let p = funded(MAX_CASH, MAX_TREASURE, MAX_TREASURE)
+    p.level = MAX_LEVEL
+    p.peak = MAX_LEVEL
+    p.cleared = Vec.filled(MAX_ZONE.to_u64(), MAX_LEVEL)
+    p.zone = MAX_ZONE
+    p.revealed = UPGRADES.len().to_u32()
+    for u in UPGRADES { p.ranks[u.ix()] = u.max() }
+    p.army = [Row { kind, level: MAX_UNIT_LEVEL } for kind in SOLDIERS]
+    p.offer = .Full
+    p.paths = [.Open(STEPS); 10]
+    p.skills = [.Known { level: MAX_SKILL_LEVEL, copies: MAX_COPIES }; 15]
+    p.summons = MAX_TREASURE
+    p.slots = [.Some(.Log), .None, .Some(.Rage)]
+    p.chests = CHESTS_A_DAY
+    p.chest_wait = CHEST_SECONDS
+    p.boost = BOOST_FULL
+    p
+}
+
+/// The army of the first `n` soldiers, with a free slot and this offer.
+priv fn offering(n: u64, offer: Offer) -> Profile {
+    let p = player()
+    p.ranks[Upgrade.UnitSlots.ix()] = 7
+    p.army = [Row { kind: SOLDIERS[i] } for i in 0..n]
+    p.offer = offer
+    p
+}
+
+test "a player at the end of everything can save, load and play on" {
+    let p = finished()
+    assert impossible(p) == .None
+    assert Profile.decode(p.encode())? == p
+    let plan = p.plan(1)
+    for t in plan.troops { assert t.stats.damage > 0.0 && t.stats.damage < 1.1e30 && t.stats.hp < 1.1e30 }
+    for b in plan.bands { assert b.gold <= MAX_CASH && b.stats.hp < 1.1e30 }
+    assert plan.tap.damage < 1.1e30
+    p.level_cleared()
+    p.killed(.Elite, plan.bands[0].gold)
+    p.prestige()?
+    assert impossible(p) == .None && p.crowns() == MAX_TREASURE
+}
+
+test "one step past any end is refused" {
+    let p = finished()
+    p.level = MAX_LEVEL + 1
+    p.peak = MAX_LEVEL + 1
+    assert impossible(p) == .Some("peak")
+    let p = finished()
+    p.cleared[4] = MAX_LEVEL + 1
+    assert impossible(p) == .Some("cleared")
+    let p = finished()
+    p.cleared.push(0)
+    assert impossible(p) == .Some("cleared")
+    let p = finished()
+    p.army[3].level = MAX_UNIT_LEVEL + 1
+    assert impossible(p) == .Some("army")
+    let p = finished()
+    p.paths[4] = .Open(STEPS + 1)
+    assert impossible(p) == .Some("paths")
+    let p = finished()
+    p.skills[4] = .Known { level: MAX_SKILL_LEVEL + 1, copies: 0 }
+    assert impossible(p) == .Some("skills")
+    let p = finished()
+    p.skills[4] = .Known { level: 1, copies: MAX_COPIES + 1 }
+    assert impossible(p) == .Some("skills")
+    let p = finished()
+    p.summons += 1
+    assert impossible(p) == .Some("summons")
+    let p = finished()
+    p.crowns += 1
+    assert impossible(p) == .Some("crowns")
+    let p = finished()
+    p.gems += 1
+    assert impossible(p) == .Some("gems")
+}
+
+test "no zone, no unit, a skill twice or a quest twice make no player" {
+    let p = player()
+    p.cleared.clear()
+    assert impossible(p) == .Some("cleared")
+    let p = player()
+    p.army.clear()
+    assert impossible(p) == .Some("army")
+    let p = finished()
+    p.slots[1] = .Some(.Log)
+    assert impossible(p) == .Some("slots")
+    let p = player()
+    p.quests[2].goal = p.quests[1].goal
+    assert impossible(p) == .Some("quests")
+    let p = player()
+    p.quests[1] = Quest { goal: .GemsSpent, progress: .Running(101.0) }
+    p.quests[2] = Quest { goal: .Playtime }
+    p.quests[3] = Quest { goal: .UnitUnlock }
+    p.quests[4] = Quest { goal: .Prestige }
+    assert impossible(p) == .Some("quests")
+    p.quests[1].progress = .Running(100.0)
+    assert impossible(p) == .None
+}
+
+test "an offer must fit the army it is made to" {
+    assert impossible(offering(9, .One(.Sapper))) == .None
+    assert impossible(offering(9, .One(.Archer))) == .Some("offer")
+    assert impossible(offering(8, .One(.Sapper))) == .Some("offer")
+    assert impossible(offering(8, .Two { a: .Shocker, b: .Sapper, reroll: false })) == .None
+    // With two left there is nothing to reroll.
+    assert impossible(offering(8, .Two { a: .Shocker, b: .Sapper, reroll: true })) == .Some("offer")
+    assert impossible(offering(7, .Two { a: .Shocker, b: .Sapper, reroll: true })) == .None
+    assert impossible(offering(7, .Two { a: .Sapper, b: .Sapper, reroll: true })) == .Some("offer")
+    assert impossible(offering(7, .Two { a: .Archer, b: .Sapper, reroll: true })) == .Some("offer")
+    assert impossible(offering(7, .Two { a: .Sapper, b: .Archer, reroll: true })) == .Some("offer")
+    assert impossible(offering(7, .Full)) == .Some("offer")
+    let full = offering(3, .Two { a: .Shocker, b: .Sapper, reroll: true })
+    full.ranks = [0; 12]
+    assert impossible(full) == .Some("offer")
+    let last = offering(9, .One(.Sapper))
+    last.ranks[0] = 6
+    assert impossible(last) == .Some("offer")
+}
+
+test "a single unit on offer survives a save" {
+    let p = offering(9, .One(.Sapper))
+    assert Profile.decode(p.encode())? == p
+    for bad in ["one", "one Sapper Archer", "two Sapper", "Sapper", "one Knight"] {
+        let forged = sealed(body_of(p.encode()).replace("offer one Sapper", "offer $bad"))
+        assert (try Profile.decode(forged)).err() == .Some(.Invalid { key: "offer" })
+    }
+}

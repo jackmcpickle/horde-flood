@@ -1,0 +1,73 @@
+/// One finger, or the mouse, on the battlefield. Events go in, intents come out, and nothing else
+/// happens here: no clock, no window, no camera. Positions are points from the field's top left.
+namespace game
+
+/// A press may wander this far and still be a tap.
+pub const SLOP: f32 = 8.0
+
+/// Zoom for each point of scrolling: one notch of a wheel, 40 points, is about 15%.
+priv const ZOOM_PER_POINT: f32 = 0.0035
+/// The most one scroll event may ask for, so that a flick can't jump from end to end.
+priv const BIGGEST_SCROLL: f32 = 200.0
+
+@derive(Copy, Eq, Show)
+pub enum Touch {
+    Down { x: f32, y: f32 }
+    Move { x: f32, y: f32 }
+    Up { x: f32, y: f32 }
+    /// The system took the pointer away: the window lost focus, or a call came in.
+    Cancel
+    /// `dy` is how far a page would scroll down.
+    Wheel { x: f32, y: f32, dy: f32 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Intent {
+    Nothing
+    /// Strike where the finger went down.
+    Tap { x: f32, y: f32 }
+    /// Move the picture with the finger.
+    Pan { dx: f32, dy: f32 }
+    /// Zoom by `factor`, keeping what is under the point where it is.
+    Zoom { x: f32, y: f32, factor: f32 }
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Gesture {
+    Idle
+    /// Down, and never yet further than `SLOP` from where it began.
+    Held { x: f32, y: f32 }
+    /// A drag until it is let go, even if it comes back. `x` and `y` are where it last was.
+    Drag { x: f32, y: f32 }
+}
+
+pub fn Gesture.next(g: Gesture, t: Touch) -> (Gesture, Intent) {
+    match t {
+        .Down { x, y } => (.Held { x, y }, .Nothing)
+        .Move { x, y } => g.moved(x, y)
+        .Up { x, y } => {
+            let (after, intent) = g.moved(x, y)
+            (.Idle, if after is .Held { x: from_x, y: from_y } { .Tap { x: from_x, y: from_y } } else { intent })
+        }
+        .Cancel => (.Idle, .Nothing)
+        // The field must not slip away under a finger that is about to strike or is dragging.
+        .Wheel { x, y, dy } => (g, if g is .Idle { .Zoom { x, y, factor: wheel_factor(dy) } } else { .Nothing })
+    }
+}
+
+priv fn Gesture.moved(g: Gesture, x: f32, y: f32) -> (Gesture, Intent) {
+    match g {
+        .Idle => (.Idle, .Nothing)
+        .Held { x: from_x, y: from_y } => {
+            if std.f32.hypot(x - from_x, y - from_y) <= SLOP { return (g, .Nothing) }
+            // The picture catches up with the finger, so what was grabbed stays under it.
+            (.Drag { x, y }, .Pan { dx: x - from_x, dy: y - from_y })
+        }
+        .Drag { x: last_x, y: last_y } => (.Drag { x, y }, .Pan { dx: x - last_x, dy: y - last_y })
+    }
+}
+
+/// Scrolling up zooms in.
+priv fn wheel_factor(dy: f32) -> f32 {
+    std.f32.exp(-std.f32.clamp(dy, -BIGGEST_SCROLL, BIGGEST_SCROLL) * ZOOM_PER_POINT)
+}

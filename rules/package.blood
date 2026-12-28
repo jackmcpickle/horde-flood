@@ -2,4 +2,5 @@
 Package {
     name: "rules"
     caps: []
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }

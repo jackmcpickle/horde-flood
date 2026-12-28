@@ -92,6 +92,8 @@ pub struct Plan {
     troops: Vec<Troop>
     bands: Vec<Band>
     tap: Tap = Tap {}
+    /// Soldiers out through the gates that win the level; 0 for never.
+    breakthrough: u32 = 25
 }
 
 /// A map is 30 by 40 cells of half a world unit: 15 wide, 20 tall. Row 0 is the top, where the orcs

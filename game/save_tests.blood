@@ -1,0 +1,229 @@
+namespace game
+
+priv const HOME: str = "/home/save"
+priv const OLDER: str = "older profile"
+priv const OLD: str = "old profile"
+priv const NEW: str = "a newer, longer profile"
+
+priv fn loaded() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(s) = load(HOME, { _ => true })? else { return "new game" }
+    std.text.from_utf8(s.profile) ?? "not text"
+}
+
+priv fn put(name: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(HOME)?
+    std.sys.Fs.write(std.path.join(HOME, name), bytes)?
+}
+
+priv fn file(name: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.read(std.path.join(HOME, name))? }
+
+priv fn say(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+
+/// Two saves have gone well, and then power fails somewhere in the third.
+layer CutSave: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } {
+        store(HOME, say(OLDER), 1)?
+        store(HOME, say(OLD), 2)?
+    }
+    fn run() fails { std.sys.IoError } { store(HOME, say(NEW), 3)? }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let found = loaded()?
+        found == OLD || found == NEW
+    }
+}
+
+/// The very first save.
+layer CutFirst: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } { std.sys.Fs.make_dir_all(HOME)? }
+    fn run() fails { std.sys.IoError } { store(HOME, say(NEW), 3)? }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let found = loaded()?
+        found == "new game" || found == NEW
+    }
+}
+
+/// A damaged save is found and put aside, then the game saves again.
+layer CutRepair: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } {
+        store(HOME, say(OLD), 1)?
+        store(HOME, say(OLD), 2)?
+        std.sys.Fs.write_durable(std.path.join(HOME, NAME), say("scribble"), .Stable)?
+    }
+    fn run() fails { std.sys.IoError } {
+        let _ = loaded()?
+        store(HOME, say(NEW), 3)?
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        let found = loaded()?
+        let kept = try { file("damaged-1-save.dat")? } catch { std.sys.IoError { .. } => [] }
+        (found == OLD || found == NEW) && kept == say("scribble")
+    }
+}
+
+/// Planted bug: writes over the save where it stands.
+layer CutInPlace: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } { store(HOME, say(OLD), 2)? }
+    fn run() fails { std.sys.IoError } {
+        let fd = std.sys.Fs.open(std.path.join(HOME, NAME), .Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, Saved.seal(say(NEW), 3))?
+        std.sys.Fs.sync(fd, .Stable)?
+    }
+    fn verify() -> bool fails { std.sys.IoError } { loaded()? != "new game" }
+}
+
+/// Planted bug: moves the save out of the way before the new one is written.
+layer CutNoSave: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } { store(HOME, say(OLD), 2)? }
+    fn run() fails { std.sys.IoError } {
+        std.sys.Fs.rename(std.path.join(HOME, NAME), std.path.join(HOME, "old.dat"))?
+        std.sys.Fs.write_durable(std.path.join(HOME, NAME), Saved.seal(say(NEW), 3), .Ordered)?
+    }
+    fn verify() -> bool fails { std.sys.IoError } { loaded()? != "new game" }
+}
+
+/// Planted bug: renames a file that was never flushed.
+layer CutUnflushed: std.sim.CutSweepTarget needs { std.sys.Fs } {
+    fn setup() fails { std.sys.IoError } { store(HOME, say(OLD), 2)? }
+    fn run() fails { std.sys.IoError } { std.sys.Fs.write_atomic(std.path.join(HOME, NAME), Saved.seal(say(NEW), 3))? }
+    fn verify() -> bool fails { std.sys.IoError } { loaded()? != "new game" }
+}
+
+/// Cuts the power before and after every write, flush and rename, and lets 16 different halves of
+/// what was still in flight reach the disk.
+priv fn swept(s: std.sim.CutSweep) -> verify.Proof<u64> {
+    if s.passed() && s.edges() > 0 { return .Sampled { accepted: s.checks(), rejected: 0, masked: 0 } }
+    .Violated {
+        id: verify.FailureId.in_suite("save", "power cut", .Custom("save lost"))
+        detail: "at write ${s.first_bad().0}"
+        witness: .Trace { steps: [s.first_bad().0], root: .None }
+        secondary: []
+    }
+}
+
+test "a power cut at any moment of a save leaves the old one or the new one" {
+    provide { std.sim.SimDisk, std.sys.SimFs, CutSave } { swept(std.sim.sim_fs_cut_sweep()?).assert_ok() }
+}
+
+test "a power cut during the first save ever leaves a save or a new game, not an error" {
+    provide { std.sim.SimDisk, std.sys.SimFs, CutFirst } { swept(std.sim.sim_fs_cut_sweep()?).assert_ok() }
+}
+
+test "a power cut while a damaged save is put aside loses neither it nor the backup" {
+    provide { std.sim.SimDisk, std.sys.SimFs, CutRepair } { swept(std.sim.sim_fs_cut_sweep()?).assert_ok() }
+}
+
+test "the power cut catches careless ways to save" {
+    let in_place = provide { std.sim.SimDisk, std.sys.SimFs, CutInPlace } { swept(std.sim.sim_fs_cut_sweep()?) }
+    verify.breaks("writes in place", in_place, .{}).assert_caught()
+    let moved = provide { std.sim.SimDisk, std.sys.SimFs, CutNoSave } { swept(std.sim.sim_fs_cut_sweep()?) }
+    verify.breaks("moves the save away first", moved, .{}).assert_caught()
+    let unflushed = provide { std.sim.SimDisk, std.sys.SimFs, CutUnflushed } { swept(std.sim.sim_fs_cut_sweep()?) }
+    verify.breaks("doesn't flush", unflushed, .{}).assert_caught()
+}
+
+test "nothing saved yet is a new game" { provide { std.sys.MemFs } { assert loaded()? == "new game" } }
+
+test "a save comes back with the time it was made, and the one before is the backup" {
+    provide { std.sys.MemFs } {
+        store(HOME, say(OLD), 5)?
+        store(HOME, say(NEW), 1_798_416_000_000_000_000)?
+        assert load(HOME, { _ => true })? == .Some(Saved { profile: say(NEW), wall: 1_798_416_000_000_000_000 })
+        assert Saved.unseal(file(BACKUP)?) == .Some(Saved { profile: say(OLD), wall: 5 })
+    }
+}
+
+test "a damaged save falls back to the backup, then to a new game, and is kept every time" {
+    provide { std.sys.MemFs } {
+        store(HOME, say(OLD), 1)?
+        store(HOME, say(NEW), 2)?
+        put(NAME, say("scribble"))?
+        assert loaded()? == OLD
+        assert file("damaged-1-save.dat")? == say("scribble")
+        // Playing on writes a new save, and the backup is still there.
+        store(HOME, say(NEW), 3)?
+        assert loaded()? == NEW
+        put(NAME, say("scrawl"))?
+        put(BACKUP, say("blot"))?
+        assert loaded()? == "new game"
+        assert file("damaged-1-save.dat")? == say("scribble")
+        assert file("damaged-2-save.dat")? == say("scrawl")
+        assert file("damaged-1-save.backup.dat")? == say("blot")
+    }
+}
+
+test "a save damaged while the game runs is put aside, not made the backup" {
+    provide { std.sys.MemFs } {
+        store(HOME, say(OLDER), 1)?
+        store(HOME, say(OLD), 2)?
+        put(NAME, say("scribble"))?
+        store(HOME, say(NEW), 3)?
+        assert file("damaged-1-save.dat")? == say("scribble")
+        assert Saved.unseal(file(BACKUP)?) == .Some(Saved { profile: say(OLDER), wall: 1 })
+        assert loaded()? == NEW
+    }
+}
+
+test "a whole file that the rules refuse counts as damaged" {
+    provide { std.sys.MemFs } {
+        store(HOME, say(OLD), 1)?
+        store(HOME, say(NEW), 2)?
+        let found = load(HOME, { bytes => bytes.len == OLD.len() })?
+        assert found == .Some(Saved { profile: say(OLD), wall: 1 })
+        assert Saved.unseal(file("damaged-1-save.dat")?) is .Some(_)
+    }
+}
+
+/// A file with one byte changed, cut short, or with something added.
+priv fn spoil(mut t: std.Tape, sound: Vec<u8>) -> Vec<u8> {
+    let file = sound.clone()
+    match t.pick(3) {
+        0 => { let at = t.pick(file.len()); file[at] = file[at] ^ (1 + t.pick(255)).to_u8() }
+        1 => file.truncate(t.pick(file.len()))
+        _ => file.push(t.pick(256).to_u8())
+    }
+    file
+}
+
+test "any profile round-trips, and any single slip of the disk is noticed" {
+    verify.property(seed: 3, trials: 500) { mut t =>
+        let profile = t.vec<u8>(80) { mut t => t.pick(256).to_u8() }
+        let wall = t.draw<i64>()
+        let sound = Saved.seal(profile, wall)
+        let spoilt = spoil(mut t, sound)
+        Saved.unseal(sound) == .Some(Saved { profile, wall }) && Saved.unseal(spoilt) is .None
+    }
+}
+
+test "a file without its checksum compared would let damage through" {
+    let proof = verify.check(.{ seed: 3, trials: 500 }) { mut t =>
+        let spoilt = spoil(mut t, Saved.seal(say(OLD), 1))
+        // Planted bug: only the first bytes are looked at.
+        !(spoilt.len() >= HEAD && spoilt.view_of()[0..8] == say(MAGIC).view_of())
+    }
+    verify.breaks("ignores the checksum", proof, .{}).assert_caught()
+}
+
+test "the save lives in Application Support, or nowhere if there is no home" {
+    provide { std.sys.Env.Test } {
+        assert save_dir() is .None
+        std.sys.Env.TestControl.set("HOME", "not/absolute")
+        assert save_dir() is .None
+        std.sys.Env.TestControl.set("HOME", "/Users/orc")
+        assert save_dir() == .Some("/Users/orc/Library/Application Support/Horde Flood")
+    }
+}
+
+test "saves reach a real disk, through a path with a space in it" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let temp = std.r#test.TempDir.with_prefix("horde flood")?
+        defer std.r#test.TempDir.close(move temp)?
+        let dir = temp.join("Application Support/Horde Flood")?
+        store(dir, say(OLD), 1)?
+        store(dir, say(NEW), 2)?
+        let found = load(dir, { _ => true })?
+        // Nothing but the save and its backup is left behind.
+        let files = std.sys.Fs.list(dir)?.len()
+        assert found == .Some(Saved { profile: say(NEW), wall: 2 }) && files == 2
+    }
+}

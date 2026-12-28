@@ -1,0 +1,116 @@
+/// Time and its gifts: passing seconds, being away, daily quests, the chest and the Boost.
+namespace rules
+
+/// Away for at least this many seconds earns offline cash.
+pub const AWAY_SECONDS: f64 = 180.0
+priv const AWAY_HOURS: f64 = 4.0
+priv const AWAY_SHARE: f64 = 0.1
+/// The gold rate follows the kills of about this many seconds.
+priv const RATE_SECONDS: f64 = 60.0
+
+pub const BOOST_SECONDS: f64 = 300.0
+pub const BOOST_FULL: f64 = 1500.0
+/// What the Boost multiplies bodies a second by.
+pub const BOOST_POWER: f64 = 2.0
+
+pub const CHESTS_A_DAY: u32 = 10
+pub const CHEST_SECONDS: f64 = 60.0
+
+/// Tells the profile that `seconds` of play went by and that it is `now`. Call it every frame or so,
+/// and once on opening the game: time between calls that nobody played earns offline cash.
+pub fn Profile.pass(mut p: Profile, seconds: f64, now: u64) {
+    let dt = if seconds > 0.0 { std.f64.min(seconds, DAY_SECONDS.to_f64()) } else { 0.0 }
+    if now > p.seen {
+        let gone = (now - p.seen).to_f64() - dt
+        if gone >= AWAY_SECONDS { p.away = std.f64.min(p.away + away_cash(p, gone), MAX_CASH) }
+    }
+    p.seen = now
+    if now / DAY_SECONDS != p.day { start_day(mut p, now / DAY_SECONDS) }
+    if dt == 0.0 { return }
+    let old = std.f64.exp(-dt / RATE_SECONDS)
+    p.rate = std.f64.min(p.rate * old + p.fresh_gold / dt * (1.0 - old), MAX_CASH)
+    p.fresh_gold = 0.0
+    p.boost = std.f64.max(p.boost - dt, 0.0)
+    p.chest_wait = std.f64.max(p.chest_wait - dt, 0.0)
+    tally(mut p, .Playtime, dt)
+}
+
+priv fn start_day(mut p: Profile, day: u64) {
+    let rng = draw_luck(mut p)
+    p.quests = draw_quests(mut rng)
+    p.day = day
+    p.chests = 0
+}
+
+/// The most hours away that pay.
+pub fn Profile.away_hours(p: Profile) -> f64 { AWAY_HOURS + p.value(.OfflineDuration) }
+
+/// What so many seconds away earn. Doubled for everyone, as the reference does for watching an ad.
+priv fn away_cash(p: Profile, seconds: f64) -> f64 {
+    std.f64.min(seconds, p.away_hours() * 3600.0) * p.rate * AWAY_SHARE * p.value(.OfflineIncome) * 2.0
+}
+
+/// Cash earned while away and waiting to be claimed.
+pub fn Profile.offline_cash(p: Profile) -> f64 { p.away }
+
+pub fn Profile.claim_offline(mut p: Profile) -> f64 fails { Refusal } {
+    if p.away <= 0.0 { fail .NothingToClaim }
+    let cash = p.away
+    p.away = 0.0
+    earn(mut p, cash)
+    cash
+}
+
+/// Claims a finished quest and returns its gems. The last of the day pays the day's bonus too.
+pub fn Profile.claim_quest(mut p: Profile, ix: u64) -> u64 fails { Refusal } {
+    if ix >= DAILY { fail .NoSuchQuest }
+    if p.quests[ix].progress is .Claimed { fail .QuestClaimed }
+    if !p.quests[ix].ready() { fail .QuestUnfinished }
+    p.quests[ix].progress = .Claimed
+    let left: u64 = 0
+    for q in p.quests { if !(q.progress is .Claimed) { left += 1 } }
+    let gems = if left == 0 { QUEST_GEMS + DAY_GEMS } else { QUEST_GEMS }
+    add_gems(mut p, gems)
+    gems
+}
+
+@derive(Copy, Eq, Show)
+pub enum Loot { Gems(u64), Cash(f64) }
+
+@derive(Copy, Eq, Show)
+pub enum Chest {
+    Ready
+    /// Seconds to go.
+    Waiting(f64)
+    /// No more today.
+    Gone
+}
+
+pub fn Profile.chest(p: Profile) -> Chest {
+    if p.chests >= CHESTS_A_DAY { return .Gone }
+    if p.chest_wait > 0.0 { .Waiting(p.chest_wait) } else { .Ready }
+}
+
+pub fn Profile.open_chest(mut p: Profile) -> Loot fails { Refusal } {
+    match p.chest() { .Ready => {}, .Waiting(_) => { fail .ChestNotReady }, .Gone => { fail .NoChestsToday } }
+    p.chests += 1
+    p.chest_wait = CHEST_SECONDS
+    tally(mut p, .ChestsOpened, 1.0)
+    let rng = draw_luck(mut p)
+    let cash = p.rate * 30.0 * 14.0
+    // Without an income yet the cash would be nothing, so the chest holds gems.
+    if rng.below(100) < 30 || cash <= 0.0 {
+        let gems = 20 + rng.below(11)
+        add_gems(mut p, gems)
+        return .Gems(gems)
+    }
+    earn(mut p, cash)
+    .Cash(cash)
+}
+
+/// Adds five minutes of Boost, up to 25.
+pub fn Profile.start_boost(mut p: Profile) fails { Refusal } {
+    if p.boost >= BOOST_FULL { fail .BoostFull }
+    p.boost = std.f64.min(p.boost + BOOST_SECONDS, BOOST_FULL)
+    tally(mut p, .BoostActivated, 1.0)
+}

@@ -1,0 +1,129 @@
+/// Between a profile and its battles: the plan going in, the kills and the outcome coming back.
+namespace rules
+
+/// A tap's share of Army Damage before Heavy Hand. The one number to tune taps with.
+pub const TAP_SHARE: f64 = 0.4
+
+/// A battle number as the battle stores it.
+priv fn grown(x: f32, by: f64) -> f32 { std.f64.min(x.to_f64() * by, MAX_POWER).to_f32() }
+
+/// The numbers of the soldier in `slot`, with every upgrade applied.
+pub fn Profile.soldier_stats(p: Profile, slot: u64) -> Stats {
+    let row = p.army[slot]
+    let s = row.kind.stats()
+    p.path(row.kind).improve(row.kind, mut s)
+    let power = slot_power(slot) * star_power(row.level)
+    s.hp = grown(s.hp, power * p.value(.ArmyHealth))
+    s.damage = grown(s.damage, power * p.value(.DamageMultiplier))
+    s.interval = grown(s.interval, 1.0 / p.value(.AttackSpeed))
+    s.speed = grown(s.speed, p.value(.MoveSpeed))
+    s
+}
+
+/// Bodies a second from `slot`, with Spawn Rate and a running Boost.
+pub fn Profile.bodies(p: Profile, slot: u64) -> f64 {
+    let row = p.army[slot]
+    spawn_rate(row.kind, slot, row.level) * p.value(.SpawnRate) * (if p.boost > 0.0 { BOOST_POWER } else { 1.0 })
+}
+
+/// The army as a battle needs it. For a battle under way, put it in `plan.troops` after a purchase.
+pub fn Profile.troops(p: Profile) -> Vec<Troop> {
+    let out = Vec.with_capacity<Troop>(p.army.len())
+    for slot in 0..p.army.len() {
+        out.push(Troop { kind: p.army[slot].kind, rate: p.bodies(slot).to_f32(), stats: p.soldier_stats(slot) })
+    }
+    out
+}
+
+/// The damage of one soldier of each unit in the army, together. Skills and taps are shares of it.
+pub fn Profile.army_damage(p: Profile) -> f64 {
+    let sum: f64 = 0.0
+    for slot in 0..p.army.len() { sum += p.soldier_stats(slot).damage.to_f64() }
+    sum
+}
+
+/// What a tap does now.
+pub fn Profile.tap(p: Profile) -> Tap { Tap { damage: std.f64.min(p.army_damage() * TAP_SHARE * p.value(.HeavyHand), MAX_POWER).to_f32() } }
+
+pub fn Profile.base_hp(p: Profile) -> f64 { BASE_HP + p.value(.FortifiedBase) }
+
+/// The battle for the current level.
+pub fn Profile.plan(p: Profile, seed: u64) -> Plan {
+    Plan {
+        seed, level: p.level, zone: p.zone, map: map_for(p.level), base_hp: p.base_hp().to_f32()
+        budget: budget(p.level), pour: pour(p.level).to_f32(), troops: p.troops(), bands: bands(p), tap: p.tap()
+    }
+}
+
+/// The orcs of the current level.
+priv fn bands(p: Profile) -> Vec<Band> {
+    let health = orc_health(p.level, p.zone)
+    let damage = orc_damage(p.level, p.zone)
+    let speed = orc_speed(p.level)
+    let gold = std.f64.min(kill_gold(p.level) * zone_gold(p.zone) * p.cash_power(), MAX_CASH / 100.0)
+    let out = Vec.with_capacity<Band>(FOES.len())
+    for f in FOES {
+        let row = f.row()
+        if row.from > p.level { continue }
+        let s = f.stats()
+        s.hp = grown(s.hp, health)
+        s.damage = grown(s.damage, damage)
+        s.speed = grown(s.speed, speed)
+        out.push(Band { kind: f, weight: row.weight.to_f32(), gold: row.gold * gold, base_damage: row.base_damage, stats: s })
+    }
+    out
+}
+
+/// One cast of a known skill, for `Battle.cast`. The caller waits `cooldown` before the next.
+pub fn Profile.spell(p: Profile, s: Skill) -> Spell fails { Refusal } {
+    let .Known { level, .. } = p.mastery(s) else { fail .SkillUnknown }
+    s.spell(level, p.army_damage())
+}
+
+/// Seconds between casts of a skill.
+pub fn Profile.cooldown(p: Profile, s: Skill) -> f64 { s.row().cooldown * p.value(.SkillCooldown) }
+
+/// A skill was cast. Only quests care.
+pub fn Profile.skill_cast(mut p: Profile) { tally(mut p, .SkillsCast, 1.0) }
+
+/// An orc died. `gold` is the band's, with every multiplier in it already.
+pub fn Profile.killed(mut p: Profile, foe: Foe, gold: f64) {
+    if gold > 0.0 { p.fresh_gold = std.f64.min(p.fresh_gold + gold, MAX_CASH) }
+    earn(mut p, gold)
+    tally(mut p, .OrcsKilled, 1.0)
+    if foe.big() { tally(mut p, .BigOrcsKilled, 1.0) }
+}
+
+/// What a cleared level brought besides gold.
+@derive(Copy, Eq, Show)
+pub struct Clear {
+    /// For milestones reached for the first time in this zone.
+    gems: u64
+    opened: Option<u32>
+}
+
+/// Gems for clearing `level` of a zone for the first time.
+pub fn milestone(level: u32) -> u64 { match level { 5 | 10 => 25, 15 => 50, 20 => 100, _ => 0 } }
+
+/// The battle was won: on to the next level.
+pub fn Profile.level_cleared(mut p: Profile) -> Clear {
+    let level = p.level
+    let at = (p.zone - 1).to_u64()
+    let out = Clear { gems: 0, opened: .None }
+    if level > p.cleared[at] {
+        p.cleared[at] = level
+        out.gems = milestone(level)
+        add_gems(mut p, out.gems)
+        if level == ZONE_LEVELS && p.zones_open() < MAX_ZONE {
+            p.cleared.push(0)
+            out.opened = .Some(p.zones_open())
+        }
+    }
+    p.level = std.num.min(level + 1, MAX_LEVEL)
+    p.peak = std.num.max(p.peak, p.level)
+    tally(mut p, .LevelsCleared, 1.0)
+    out
+}
+
+/// The base fell: back one level, with the cash.
+pub fn Profile.base_lost(mut p: Profile) { p.level = std.num.max(p.level, 2) - 1 }

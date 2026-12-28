@@ -1,0 +1,77 @@
+/// The one home of colours, spacing and type. Dark slate, warm torchlight, blue buttons.
+namespace game
+
+pub const WINDOW_W: f32 = 400.0
+pub const WINDOW_H: f32 = 860.0
+pub const WINDOW_MIN_W: f32 = 320.0
+pub const WINDOW_MIN_H: f32 = 600.0
+/// In a wide window the controls stop here and stand in the middle.
+pub const COLUMN_MAX: f32 = 640.0
+
+/// No control is smaller than a fingertip.
+pub const TOUCH: f32 = 44.0
+pub const GAP: f32 = 8.0
+pub const GAP_SMALL: f32 = 4.0
+pub const EDGE: f32 = 12.0
+pub const RADIUS: f32 = 8.0
+
+pub const BASE_H: f32 = 32.0
+pub const BAR_H: f32 = 10.0
+pub const SKILLS_H: f32 = 60.0
+pub const TABS_H: f32 = 56.0
+/// The panel never shrinks below about one and a half rows.
+pub const PANEL_MIN: f32 = 100.0
+
+pub const TEXT_BIG: f32 = 20.0
+pub const TEXT: f32 = 14.0
+pub const TEXT_SMALL: f32 = 12.0
+
+pub const SLATE: u32 = 0x14181f
+pub const SLATE_RAISED: u32 = 0x1e242e
+pub const SLATE_LINE: u32 = 0x343d4b
+pub const INK: u32 = 0xf2ede4
+pub const INK_DIM: u32 = 0xa9b2c0
+pub const TORCH: u32 = 0xffb347
+pub const BLUE: u32 = 0x2563c9
+pub const BLUE_LIT: u32 = 0x3b7ae0
+pub const BLUE_DEEP: u32 = 0x1b4a99
+pub const HEALTH: u32 = 0x57b36a
+pub const DANGER: u32 = 0xe0563f
+
+pub fn colour(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+pub fn text_style(size: f32, face: u8, rgb: u32) -> ui.Style {
+    ui.Style { font: ui.Font.sized(size, face), color: .Some(colour(rgb)) }
+}
+
+/// A slab of raised slate.
+pub fn slab_style() -> ui.Style {
+    ui.Style { bg: .Some(colour(SLATE_RAISED)), border: .Some(colour(SLATE_LINE)), border_w: 1.0, radius: RADIUS }
+}
+
+/// Dark glass under words that lie over the battlefield.
+pub fn glass_style() -> ui.Style {
+    ui.Style { bg: .Some(ui.Color.from_rgb(SLATE, 0.72)), radius: RADIUS, pad: ui.Insets.xy(EDGE, GAP_SMALL) }
+}
+
+pub fn button_style() -> ui.Style {
+    ui.Style {
+        bg: .Some(colour(BLUE))
+        hover_bg: .Some(colour(BLUE_LIT))
+        pressed_bg: .Some(colour(BLUE_DEEP))
+        radius: RADIUS
+        pad: ui.Insets.zero()
+        ..text_style(TEXT_BIG, ui.FACE_SEMIBOLD, INK)
+    }
+}
+
+pub fn tab_style(chosen: bool) -> ui.Style {
+    ui.Style {
+        bg: .Some(colour(if chosen { SLATE_LINE } else { SLATE_RAISED }))
+        hover_bg: .Some(colour(SLATE_LINE))
+        pressed_bg: .Some(colour(BLUE_DEEP))
+        radius: RADIUS
+        pad: ui.Insets.zero()
+        ..text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, if chosen { TORCH } else { INK_DIM })
+    }
+}

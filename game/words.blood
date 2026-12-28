@@ -1,0 +1,32 @@
+/// Numbers as the player reads them.
+namespace game
+
+/// Cash and counts: `950`, `1.23K`, `45.6M`, `7.89T`, and `1.23e+18` beyond the names.
+pub fn short(n: f64) -> str {
+    if !(n >= 1.0) { return "0" }
+    let names: [str; 5] = ["", "K", "M", "B", "T"]
+    let value = n
+    let ix: u64 = 0
+    while value >= 1000.0 && ix < 4 {
+        value /= 1000.0
+        ix += 1
+    }
+    let s = ""
+    if value >= 1000.0 {
+        std.text.push_f64_sci(mut s, n, 2)
+        return s
+    }
+    // Cut, never rounded up: a price the player can't pay yet must not look paid.
+    let places: u8 = if ix == 0 || value >= 100.0 { 0 } else if value >= 10.0 { 1 } else { 2 }
+    let scale = if places == 0 { 1.0 } else if places == 1 { 10.0 } else { 100.0 }
+    std.text.push_f64(mut s, std.f64.floor(value * scale) / scale, places)
+    s.push(names[ix])
+    s
+}
+
+/// `1.0x` to `4.0x`.
+pub fn times(zoom: f32) -> str {
+    let s = std.text.fmt_f32_fixed(zoom, 1)
+    s.push("x")
+    s
+}

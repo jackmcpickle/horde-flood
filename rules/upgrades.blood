@@ -1,0 +1,108 @@
+/// The general crown upgrades.
+namespace rules
+
+/// In the order they are revealed. The first three are there from the start.
+@derive(Copy, Eq, Show)
+pub enum Upgrade {
+    UnitSlots, CashMultiplier, SpawnRate
+    HeavyHand, OfflineDuration, OfflineIncome, MoveSpeed, AttackSpeed
+    SkillCooldown, ArmyHealth, FortifiedBase, DamageMultiplier
+}
+
+pub const UPGRADES: [Upgrade; 12] = [
+    .UnitSlots, .CashMultiplier, .SpawnRate, .HeavyHand, .OfflineDuration, .OfflineIncome
+    .MoveSpeed, .AttackSpeed, .SkillCooldown, .ArmyHealth, .FortifiedBase, .DamageMultiplier
+]
+/// How many are there from the start.
+pub const OPEN_UPGRADES: u32 = 3
+
+@derive(Copy, Eq)
+priv enum Shape { Linear, Geometric }
+
+priv struct UpgradeRow {
+    name: str
+    reveal: u64
+    max: u32
+    shape: Shape
+    first: f64
+    last: f64
+    /// Without the upgrade.
+    none: f64 = 1.0
+}
+
+pub fn Upgrade.ix(u: Upgrade) -> u64 {
+    match u {
+        .UnitSlots => 0, .CashMultiplier => 1, .SpawnRate => 2, .HeavyHand => 3, .OfflineDuration => 4, .OfflineIncome => 5
+        .MoveSpeed => 6, .AttackSpeed => 7, .SkillCooldown => 8, .ArmyHealth => 9, .FortifiedBase => 10, .DamageMultiplier => 11
+    }
+}
+
+priv fn upgrade_row(u: Upgrade) -> UpgradeRow {
+    match u {
+        .UnitSlots => UpgradeRow { name: "Unit Slots", reveal: 10, max: 7, shape: .Linear, first: 1.0, last: 7.0, none: 0.0 }
+        .CashMultiplier => UpgradeRow { name: "Cash Multiplier", reveal: 10, max: 20, shape: .Geometric, first: 1.25, last: 10.0 }
+        .SpawnRate => UpgradeRow { name: "Spawn Rate", reveal: 10, max: 20, shape: .Linear, first: 1.05, last: 2.0 }
+        .HeavyHand => UpgradeRow { name: "Heavy Hand", reveal: 10, max: 20, shape: .Geometric, first: 1.25, last: 10.0 }
+        .OfflineDuration => UpgradeRow { name: "Offline Duration", reveal: 15, max: 16, shape: .Linear, first: 0.25, last: 4.0, none: 0.0 }
+        .OfflineIncome => UpgradeRow { name: "Offline Income", reveal: 25, max: 15, shape: .Linear, first: 1.2, last: 4.0 }
+        .MoveSpeed => UpgradeRow { name: "Move Speed", reveal: 40, max: 8, shape: .Linear, first: 1.1, last: 2.0 }
+        .AttackSpeed => UpgradeRow { name: "Attack Speed", reveal: 65, max: 20, shape: .Linear, first: 1.1, last: 3.0 }
+        .SkillCooldown => UpgradeRow { name: "Skill Cooldown", reveal: 100, max: 20, shape: .Linear, first: 0.975, last: 0.5 }
+        .ArmyHealth => UpgradeRow { name: "Army Health", reveal: 160, max: 20, shape: .Geometric, first: 1.25, last: 10.0 }
+        .FortifiedBase => UpgradeRow { name: "Fortified Base", reveal: 260, max: 10, shape: .Linear, first: 5.0, last: 50.0, none: 0.0 }
+        .DamageMultiplier => UpgradeRow { name: "Damage Multiplier", reveal: 410, max: 20, shape: .Geometric, first: 1.25, last: 10.0 }
+    }
+}
+
+pub fn Upgrade.name(u: Upgrade) -> str { upgrade_row(u).name.clone() }
+pub fn Upgrade.reveal_price(u: Upgrade) -> u64 { upgrade_row(u).reveal }
+pub fn Upgrade.max(u: Upgrade) -> u32 { upgrade_row(u).max }
+
+/// What it does at `rank`, 0 being not bought: a multiplier, but slots for Unit Slots, hours for Offline
+/// Duration and health points for Fortified Base.
+pub fn Upgrade.value(u: Upgrade, rank: u32) -> f64 {
+    let row = upgrade_row(u)
+    if rank == 0 { return row.none }
+    let t = (rank - 1).to_f64() / (row.max - 1).to_f64()
+    match row.shape {
+        .Linear => row.first + (row.last - row.first) * t
+        .Geometric => row.first * std.f64.pow(row.last / row.first, t)
+    }
+}
+
+/// What it does at `rank`, for a label.
+pub fn Upgrade.effect(u: Upgrade, rank: u32) -> str {
+    let v = u.value(rank)
+    match u {
+        .UnitSlots => "+${v.to_u64()}"
+        .FortifiedBase => "+${v.to_u64()} health"
+        .OfflineDuration => "+${fmt_time(v * 3600.0)}"
+        _ => "x${fmt_number(v)}"
+    }
+}
+
+priv const CASH_COSTS: [u32; 20] = [15, 16, 18, 19, 21, 24, 35, 45, 65, 90, 120, 170, 240, 330, 460, 630, 1700, 5400, 17000, 54000]
+priv const SPEED_COSTS: [u32; 20] = [10, 11, 12, 13, 14, 16, 23, 30, 45, 60, 85, 110, 160, 220, 300, 420, 1100, 3600, 11000, 36000]
+priv const SPAWN_COSTS: [u32; 20] = [12, 13, 14, 16, 17, 20, 27, 35, 50, 70, 100, 140, 190, 260, 370, 510, 1400, 4300, 14000, 43000]
+priv const SLOT_COSTS: [u32; 7] = [20, 130, 230, 500, 850, 1300, 5000]
+priv const HOURS_COSTS: [u32; 16] = [10, 10, 10, 11, 13, 20, 30, 45, 70, 100, 160, 240, 360, 1400, 5800, 23000]
+priv const INCOME_COSTS: [u32; 15] = [10, 11, 13, 14, 19, 29, 45, 70, 110, 170, 260, 410, 1600, 6300, 25000]
+priv const MOVE_COSTS: [u32; 8] = [10, 10, 10, 14, 35, 80, 320, 1300]
+priv const BASE_COSTS: [u32; 10] = [10, 10, 10, 10, 15, 30, 60, 120, 470, 1900]
+
+/// Crowns from `rank` to the next; nothing at the last.
+pub fn Upgrade.price(u: Upgrade, rank: u32) -> Option<u64> {
+    if rank >= u.max() { return .None }
+    let i = rank.to_u64()
+    let cost = match u {
+        .UnitSlots => SLOT_COSTS[i]
+        .CashMultiplier | .HeavyHand | .DamageMultiplier => CASH_COSTS[i]
+        .SpawnRate | .ArmyHealth => SPAWN_COSTS[i]
+        .AttackSpeed | .SkillCooldown => SPEED_COSTS[i]
+        .OfflineDuration => HOURS_COSTS[i]
+        .OfflineIncome => INCOME_COSTS[i]
+        .MoveSpeed => MOVE_COSTS[i]
+        .FortifiedBase => BASE_COSTS[i]
+    }
+    .Some(cost.to_u64())
+}

@@ -1,0 +1,116 @@
+/// The curves against readings from the reference game and values worked out by hand.
+namespace rules
+
+/// Equal but for a share of `off`.
+priv fn near(got: f64, want: f64, off: f64) -> bool { std.f64.max(got - want, want - got) <= std.f64.max(want, -want) * off }
+
+test "a prestige pays the crowns the reference game shows" {
+    assert crowns_for(200000.0) == 33
+    assert crowns_for(1.1e6) == 42
+    assert crowns_for(1.04e7) == 59
+    assert crowns_for(1.0487e8) == 84
+    assert crowns_for(5.3587e8) == 108
+    assert crowns_for(0.0) == 30
+}
+
+test "Warrior levels cost what the reference game shows" {
+    assert level_price(0, 1) == 10.0
+    assert near(level_price(0, 50), 110.0, 0.01)
+    assert near(level_price(0, 97), 1080.0, 0.01)
+}
+
+test "a later slot starts at its unlock price" {
+    let prices: [f64; 10] = [10.0, 100.0, 700.0, 4900.0, 34000.0, 240000.0, 1.7e6, 1.2e7, 8.2e7, 5.8e8]
+    let powers: [f64; 10] = [1.0, 3.3, 10.89, 35.94, 118.6, 391.4, 1291.5, 4261.9, 14064.0, 46412.0]
+    for slot in 0..10u64 {
+        assert unlock_price(slot) == prices[slot] && level_price(slot, 1) == prices[slot] && slot_power(slot) == powers[slot]
+        assert near(level_price(slot, 3), prices[slot] * 1.1025, 1.0e-12)
+    }
+}
+
+test "the Warrior comes out as fast as in the reference game" {
+    assert near(spawn_rate(.Warrior, 0, 25) * 1.45, 2.55, 0.002)
+    assert near(spawn_rate(.Warrior, 0, 11) * 1.45, 1.74, 0.001)
+}
+
+test "a new unit starts at 30% of its rate and has all of it at level 6" {
+    assert near(spawn_rate(.Archer, 1, 1), 0.5 * 0.3, 1.0e-12)
+    assert near(spawn_rate(.Archer, 1, 5), 0.5 * 1.2 * 0.86, 1.0e-12)
+    assert near(spawn_rate(.Archer, 1, 6), 0.5 * 1.25, 1.0e-12)
+    assert spawn_rate(.Archer, 0, 1) == 0.5
+}
+
+test "levels pour as many orcs, for as long, as the balance says" {
+    assert budget(1) == 270
+    assert pour(1) == 6.0 && pour(2) == 7.5 && pour(10) < 45.0 && pour(11) == 45.0 && pour(500) == 45.0
+    let seconds: [f64; 13] = [45.0, 55.0, 65.0, 75.0, 85.0, 95.0, 105.0, 115.0, 120.0, 120.0, 120.0, 130.0, 140.0]
+    for i in 0..seconds.len() { assert pour_seconds(i.to_u32() + 1) == seconds[i] }
+    assert pour_seconds(23) == 240.0 && pour_seconds(24) == 250.0 && pour_seconds(25) == 250.0
+    assert budget(2) == 413 && budget(11) == 5400 && budget(24) == 11250 && budget(MAX_LEVEL) == 11250
+}
+
+test "orcs toughen by the factor of each level" {
+    for level in 2..=60u32 {
+        let (health, damage): (f64, f64) = if level <= 3 { (1.3, 1.22) } else if level <= 10 { (1.402, 1.293) } else if level <= 13 { (1.73, 1.52) } else { (1.36781, 1.27031) }
+        assert near(orc_health(level, 1) / orc_health(level - 1, 1), health, 1.0e-9)
+        assert near(orc_damage(level, 1) / orc_damage(level - 1, 1), damage, 1.0e-9)
+    }
+    assert orc_health(1, 1) == 1.0 && orc_damage(1, 1) == 1.0 && orc_speed(1) == 1.0
+    assert near(orc_speed(11), 1.15, 1.0e-12)
+}
+
+test "each zone is three times as tough and pays 2.4 times as much" {
+    assert near(orc_health(7, 3) / orc_health(7, 2), 3.0, 1.0e-9)
+    assert near(orc_damage(7, 3) / orc_damage(7, 2), 2.3, 1.0e-9)
+    assert zone_gold(1) == 1.0 && near(zone_gold(3), 5.76, 1.0e-12)
+    assert place(1) == 1 && place(10) == 10 && place(11) == 1
+}
+
+test "every level holds more gold than the one before by the promised growth" {
+    assert near(level_gold(1), 270.0 * 0.667, 1.0e-12) && near(kill_gold(1), 0.667, 1.0e-12)
+    assert near(level_gold(2), 413.0 * 0.667 * 1.25, 1.0e-12)
+    for level in 2..=100u32 { assert level_gold(level) >= level_gold(level - 1) * (if level < 14 { 1.65 } else { 1.3313 }) * 0.999999999 }
+    // A level with new, richer orcs pays by the kill: level 4 is where the three big ones come.
+    assert near(level_gold(4), budget(4).to_f64() * (12.0 + 5.4) / 12.9 * 0.667 * 1.75, 1.0e-12)
+    assert near(level_gold(13) / level_gold(12), 1.65, 1.0e-9) && near(level_gold(14) / level_gold(13), 1.3313, 1.0e-9)
+    // Past the point where the pour stops growing, the growth is exactly that.
+    assert near(level_gold(41) / level_gold(40), 1.3313, 1.0e-9)
+    assert kill_gold(41) > kill_gold(40)
+}
+
+test "every 25 unit levels are a star worth 1.3 times the strength" {
+    assert stars(24) == 0 && stars(25) == 1 && stars(49) == 1 && stars(50) == 2
+    assert star_power(24) == 1.0 && star_power(25) == 1.3 && near(star_power(50), 1.69, 1.0e-12)
+}
+
+test "levels cannot be bought past the last" {
+    assert affordable(0, MAX_UNIT_LEVEL - 3, MAX_CASH, 10).levels == 3 && affordable(0, MAX_UNIT_LEVEL, MAX_CASH, 10).levels == 0
+    // Cash for exactly two levels buys two.
+    assert affordable(0, 1, 20.5, 10) == Quote { levels: 2, price: 20.5 }
+}
+
+test "1,200 soldiers fit the field, and the next level starts after 2 seconds" { assert ALIVE_CAP == 1200 && CLEAR_PAUSE == 2.0 }
+
+test "nothing overflows at the end of every scale" {
+    for x in [orc_health(MAX_LEVEL, MAX_ZONE), orc_damage(MAX_LEVEL, MAX_ZONE), orc_speed(MAX_LEVEL), zone_gold(MAX_ZONE), kill_gold(MAX_LEVEL), level_price(9, MAX_UNIT_LEVEL), star_power(MAX_UNIT_LEVEL), crowns_for(MAX_CASH).to_f64()] {
+        assert x > 0.0 && x <= MAX_CASH
+    }
+}
+
+test "cash reads short, and never as more than there is" {
+    let cases: [(f64, str); 17] = [(0.7, "0"), (1.0, "1"), (1100.0, "1.1K"), (0.0, "0"), (9.99, "9"), (999.9, "999"), (1000.0, "1K"), (1710.0, "1.71K"), (6.13e6, "6.13M"), (1.2e9, "1.2B"), (1.05e12, "1.05T"), (3.0e15, "3q"), (1.0e18, "1aa"), (2.5e21, "2.5ab"), (1.0e96, "1ba"), (999999.0, "999.99K"), (-5.0, "0")]
+    for (x, text) in cases { assert fmt_cash(x) == text }
+    assert fmt_cash(std.f64.INFINITY).len() > 0 && fmt_cash(std.f64.NAN) == "0"
+}
+
+test "a price never reads as less than it is" {
+    assert fmt_price(10.5) == "11" && fmt_price(level_price(0, 50)) == "110" && fmt_price(1000.1) == "1.01K"
+    assert fmt_price(999.5) == "1K" && fmt_price(999999.0) == "1M"
+}
+
+test "counts, rates and times read well" {
+    assert fmt_count(1200) == "1.2K" && fmt_number(2.552) == "2.55" && fmt_number(0.05) == "0.05" && fmt_number(1.0) == "1"
+    assert fmt_time(45.9) == "45s" && fmt_time(245.0) == "4m 05s" && fmt_time(12000.0) == "3h 20m" && fmt_time(-1.0) == "0s"
+    assert fmt_time(60.0) == "1m 00s" && fmt_time(70.0) == "1m 10s" && fmt_time(3600.0) == "1h 00m" && fmt_time(36000.0) == "10h 00m" && fmt_number(1000.0) == "1K"
+    assert Upgrade.UnitSlots.effect(2) == "+2" && Upgrade.CashMultiplier.effect(1) == "x1.25" && Upgrade.OfflineDuration.effect(1) == "+15m 00s"
+}

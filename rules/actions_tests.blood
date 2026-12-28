@@ -1,0 +1,253 @@
+/// What each action does, and when it refuses. A refusal must leave the profile as it was.
+/// `near` lives in curves_tests.blood.
+namespace rules
+
+/// Noon of day 20000, so that nothing here crosses midnight by accident.
+priv const NOON: u64 = 1728043200
+
+priv fn player() -> Profile { Profile.new(7, NOON) }
+
+/// A player with these riches and nothing else.
+priv fn funded(cash: f64, crowns: u64, gems: u64) -> Profile {
+    let p = player()
+    p.cash = cash
+    p.crowns = crowns
+    p.gems = gems
+    p
+}
+
+priv fn win(mut p: Profile, levels: u64) { for _ in 0..levels { let _ = p.level_cleared() } }
+
+/// The two units on offer; twice the Warrior, who never is, when there are not two.
+priv fn offered(p: Profile) -> (Soldier, Soldier) { if p.offer() is .Two { a, b, .. } { (a, b) } else { (.Warrior, .Warrior) } }
+
+priv fn quest_of(mut p: Profile, goal: Goal) { p.quests[1] = Quest { goal } }
+
+priv fn progress(p: Profile) -> f64 { if p.quests[1].progress is .Running(n) { n } else { -1.0 } }
+
+test "a new player has one Warrior, no money and two units on offer" {
+    let p = player()
+    assert p.cash() == 0.0 && p.crowns() == 0 && p.gems() == 0 && p.level() == 1 && p.zone() == 1
+    assert p.army().len() == 1 && p.army()[0] == Row { kind: .Warrior, level: 1 }
+    assert p.unit_slots() == 3 && p.offer_price() == .Some(100.0)
+    assert p.offer() is .Two { reroll: true, .. }
+    assert p.quests()[0].goal == .Login && p.quests()[0].ready()
+    assert impossible(p) == .None
+}
+
+test "a level costs its price and no less" {
+    let p = funded(9.99, 0, 0)
+    assert (try p.buy_levels(0, .One)) == .Err(.NotEnoughCash)
+    assert p.cash() == 9.99 && p.army()[0].level == 1
+    p.cash = 10.0
+    assert p.buy_levels(0, .One)? == Quote { levels: 1, price: 10.0 }
+    assert p.cash() == 0.0 && p.army()[0].level == 2
+}
+
+test "ten levels are bought together or not at all" {
+    let p = funded(125.0, 0, 0)
+    assert (try p.buy_levels(0, .Ten)) == .Err(.NotEnoughCash)
+    assert p.army()[0].level == 1
+    p.cash = 125.8
+    assert p.buy_levels(0, .Ten)?.levels == 10
+    assert p.army()[0].level == 11 && p.cash() < 0.1
+}
+
+test "max buys all the cash pays for, and asks for one level when it pays for none" {
+    let p = funded(125.0, 0, 0)
+    assert p.buy_levels(0, .Max)?.levels == 9
+    assert p.quote(0, .Max)?.levels == 1
+    assert (try p.buy_levels(0, .Max)) == .Err(.NotEnoughCash)
+    assert (try p.buy_levels(1, .One)) == .Err(.NoSuchRow)
+    p.army[0].level = MAX_UNIT_LEVEL
+    assert (try p.buy_levels(0, .Max)) == .Err(.Maxed)
+}
+
+test "every star pays a gem, also when a purchase passes several" {
+    let p = funded(1.0e6, 0, 0)
+    p.army[0].level = 24
+    p.buy_levels(0, .One)?
+    assert p.gems() == 1
+    p.army[0].level = 45
+    p.buy_levels(0, .Ten)?
+    assert p.gems() == 2
+    p.cash = 1.0e6
+    let before = p.army()[0].level
+    let q = p.buy_levels(0, .Max)?
+    assert q.levels > 50 && p.gems() == 2 + (stars(before + q.levels) - stars(before)).to_u64()
+}
+
+test "a unit joins the next slot for its price, and only if it is on offer" {
+    let p = funded(99.0, 0, 0)
+    let (a, b) = offered(p)
+    assert a != b && a != .Warrior && b != .Warrior
+    assert (try p.take_unit(a)) == .Err(.NotEnoughCash)
+    assert (try p.take_unit(.Warrior)) == .Err(.NotOffered)
+    p.cash = 800.0
+    p.take_unit(b)?
+    assert p.cash() == 700.0 && p.army()[1] == Row { kind: b, level: 1 } && p.offer_price() == .Some(700.0)
+    p.take_unit(offered(p).0)?
+    assert p.offer() == .Full && p.offer_price() == .None
+    assert (try p.take_unit(a)) == .Err(.NotOffered)
+}
+
+test "an offer can be rerolled once, for two other units" {
+    for seed in 0..30u64 {
+        let p = Profile.new(seed, NOON)
+        let (a, b) = offered(p)
+        p.reroll()?
+        let (c, d) = offered(p)
+        assert p.offer() is .Two { reroll: false, .. }
+        assert c != d && c != a && c != b && d != a && d != b
+        assert (try p.reroll()) == .Err(.NoReroll)
+    }
+}
+
+test "all ten units can join, the last without a choice" {
+    let p = funded(1.0e10, 0, 0)
+    p.ranks[Upgrade.UnitSlots.ix()] = 7
+    while p.offer() != .Full {
+        assert impossible(p) == .None
+        if p.army().len() == 7 {
+            // Three left: one of the two turned down has to come back.
+            p.reroll()?
+            assert impossible(p) == .None
+        }
+        match p.offer() { .One(a) => p.take_unit(a)?, .Two { a, .. } => p.take_unit(a)?, .Full => {} }
+    }
+    assert p.army().len() == 10 && impossible(p) == .None
+}
+
+test "upgrades are revealed one at a time, in order, for their reveal cost" {
+    let p = funded(0.0, 24, 0)
+    assert p.is_revealed(.SpawnRate) && !p.is_revealed(.HeavyHand)
+    assert (try p.buy_upgrade(.HeavyHand)) == .Err(.StillHidden)
+    assert p.reveal()? == .HeavyHand
+    assert p.crowns() == 14 && p.is_revealed(.HeavyHand)
+    assert p.next_reveal() == .Some(.OfflineDuration)
+    assert (try p.reveal()) == .Err(.NotEnoughCrowns)
+    p.crowns = 10000
+    while p.next_reveal() is .Some(_) { p.reveal()? }
+    assert (try p.reveal()) == .Err(.AllRevealed)
+    assert p.is_revealed(.DamageMultiplier)
+}
+
+test "an upgrade costs its rank's price until it is at the top" {
+    let p = funded(0.0, 27, 0)
+    p.buy_upgrade(.CashMultiplier)?
+    assert p.crowns() == 12 && p.rank(.CashMultiplier) == 1 && p.value(.CashMultiplier) == 1.25
+    assert (try p.buy_upgrade(.CashMultiplier)) == .Err(.NotEnoughCrowns)
+    p.crowns = 100000
+    while p.rank(.CashMultiplier) < 20 { p.buy_upgrade(.CashMultiplier)? }
+    assert (try p.buy_upgrade(.CashMultiplier)) == .Err(.Maxed)
+    assert near(p.value(.CashMultiplier), 10.0, 1.0e-12)
+}
+
+test "a new unit slot brings a new offer" {
+    let p = funded(1.0e6, 20, 0)
+    while p.offer() is .Two { a, .. } { p.take_unit(a)? }
+    p.buy_upgrade(.UnitSlots)?
+    assert p.unit_slots() == 4 && p.offer() is .Two { .. } && p.offer_price() == .Some(4900.0)
+}
+
+test "a path opens first, then sells its steps in order" {
+    let p = funded(0.0, 9, 0)
+    assert (try p.open_path(.Archer)) == .Err(.NotEnoughCrowns)
+    assert (try p.buy_step(.Archer)) == .Err(.PathClosed)
+    assert (try p.open_path(.Warrior)) == .Err(.PathOpen)
+    p.crowns = 10 + 12
+    p.open_path(.Archer)?
+    assert p.path_next(.Archer) == .Buying(.{ gain: .Pierce, amount: 3.0, price: 12 })
+    assert p.buy_step(.Archer)?.gain == .Pierce
+    assert p.crowns() == 0 && p.path(.Archer) == .Open(1)
+    assert (try p.buy_step(.Archer)) == .Err(.NotEnoughCrowns)
+    p.paths[1] = .Open(STEPS)
+    assert p.path_next(.Archer) == .Finished && (try p.buy_step(.Archer)) == .Err(.Maxed)
+}
+
+test "a prestige needs level 10, in this run, even if a lost base has since taken it back" {
+    let p = player()
+    win(mut p, 8)
+    assert p.level() == 9 && p.crowns_due() == 0
+    assert (try p.prestige()) == .Err(.LevelTooLow)
+    win(mut p, 1)
+    p.base_lost()
+    assert p.level() == 9 && p.crowns_due() == 60
+    assert p.prestige()? == 60
+    assert (try p.prestige()) == .Err(.LevelTooLow)
+}
+
+test "a prestige resets the run and nothing else" {
+    let p = funded(5.0e6, 1000, 500)
+    p.buy_upgrade(.SpawnRate)?
+    p.summon(.One)?
+    win(mut p, 9)
+    p.buy_levels(0, .Ten)?
+    p.take_unit(offered(p).0)?
+    p.reroll()?
+    p.killed(.Orc, 200000.0)
+    p.pass(1.0, NOON + 1)
+    let (crowns, gems) = (p.crowns(), p.gems())
+    // Everyone gets double: 33 at $200K is 66.
+    assert p.crowns_due() == 66 && p.prestige()? == 66
+    assert p.cash() == 0.0 && p.run_gold() == 0.0 && p.gold_rate() == 0.0 && p.fresh_gold == 0.0 && p.level() == 1 && p.peak() == 1
+    assert p.army().len() == 1 && p.army()[0] == Row { kind: .Warrior, level: 1 } && p.offer() is .Two { reroll: true, .. }
+    assert p.crowns() == crowns + 66 && p.gems() == gems && p.rank(.SpawnRate) == 1 && p.summons == 1 && p.cleared_in(1) == 9
+}
+
+test "travel needs an open zone, and pays like a prestige" {
+    let p = player()
+    assert (try p.travel(1)) == .Err(.AlreadyThere)
+    assert (try p.travel(2)) == .Err(.ZoneClosed) && (try p.travel(0)) == .Err(.ZoneClosed)
+    win(mut p, 19)
+    assert p.zones_open() == 1
+    assert p.level_cleared() == Clear { gems: 100, opened: .Some(2) }
+    // The first Blessing doubles the double.
+    assert p.travel(2)? == 120
+    assert p.zone() == 2 && p.level() == 1
+    win(mut p, 3)
+    assert p.travel(1)? == 0
+    assert p.zone() == 1 && p.level() == 1 && p.crowns() == 120
+    quest_of(mut p, .Prestige)
+    p.killed(.Orc, 5.0)
+    // Too early to pay, so no prestige for the quest; and the last kills stay behind.
+    assert p.travel(2)? == 0 && progress(p) == 0.0 && p.fresh_gold == 0.0
+}
+
+test "levels 5, 10, 15 and 20 pay 25, 25, 50 and 100 gems" {
+    let p = player()
+    for level in 1..=22u32 { assert p.level_cleared().gems == (match level { 5 => 25, 10 => 25, 15 => 50, 20 => 100, _ => 0 }) }
+    assert p.zones_open() == 2 && p.cleared_in(2) == 0 && p.cleared_in(3) == 0
+}
+
+test "milestones pay gems the first time in each zone" {
+    let p = player()
+    win(mut p, 20)
+    assert p.gems() == 200
+    p.travel(2)?
+    win(mut p, 5)
+    assert p.gems() == 225
+    p.travel(1)?
+    win(mut p, 20)
+    assert p.gems() == 225
+}
+
+test "Blessings come from the first three zones and multiply" {
+    let p = player()
+    assert !p.has(.DoubleCrowns) && p.cash_power() == 1.0
+    p.cleared = [20, 20, 0]
+    p.peak = 10
+    assert p.has(.DoubleCrowns) && p.has(.TripleCrowns) && !p.has(.DoubleCash)
+    assert p.crowns_due() == 30 * 2 * 6 && p.cash_power() == 1.0
+    p.cleared = [20, 20, 20, 0]
+    assert p.has(.DoubleCash) && p.cash_power() == 2.0
+}
+
+test "losing the base costs one level and no cash" {
+    let p = funded(50.0, 0, 0)
+    p.base_lost()
+    assert p.level() == 1
+    win(mut p, 4)
+    p.base_lost()
+    assert p.level() == 4 && p.peak() == 5 && p.cash() == 50.0
+}
