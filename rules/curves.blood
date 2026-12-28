@@ -35,8 +35,10 @@ pub fn pour_seconds(level: u32) -> f64 {
     std.f64.min(120.0 + 10.0 * (level - 11).to_f64(), 250.0)
 }
 
-/// Orcs in a level.
-pub fn budget(level: u32) -> u32 { std.f64.min(std.f64.round(pour(level) * pour_seconds(level)), MAX_BUDGET).to_u32() }
+/// Orcs in a level where the flow is 1.
+pub fn budget(level: u32) -> u32 { horde(level, 1.0) }
+/// Orcs in a level on a map with this flow.
+pub fn horde(level: u32, flow: f64) -> u32 { std.f64.min(std.f64.round(pour(level) * pour_seconds(level) * flow), MAX_BUDGET).to_u32() }
 
 /// How many of the levels `from` to `to` have come by `level`.
 priv fn passed(level: u32, from: u32, to: u32) -> u32 { if level < from { 0 } else { std.num.min(level, to) - from + 1 } }
