@@ -10,9 +10,9 @@ pub struct Prize {
 }
 
 /// Medals and tower tokens from a chest, on top of what is in it, and from the Daily Champion: claiming
-/// every quest of a day. Tokens only once towers are open, medals once heroes are. For the bots to tune:
-/// a player who does it all gets 75 medals and 100 tokens a day.
-pub const CHEST_EXTRA: Prize = Prize { medals: 5, tokens: 5 }
+/// every quest of a day. Tokens only once towers are open, medals once heroes are. Set with `bots days`: the
+/// chests of a day pay 50 medals and 80 tokens, so that a tower comes on most days even without the quests.
+pub const CHEST_EXTRA: Prize = Prize { medals: 5, tokens: 8 }
 pub const DAY_EXTRA: Prize = Prize { medals: 25, tokens: 50 }
 
 priv const MILESTONE_LEVELS: [u32; 4] = [5, 10, 15, 20]
