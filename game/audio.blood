@@ -144,9 +144,9 @@ priv fn play_out(ch: std.sync.Channel<sound.Say>, hidden: std.sync.Shared<Hidden
     while open {
         // With nothing to hear the device is let go, and only a word from the game wakes this thread.
         if desk.still {
+            // Once: letting go also tells the phone's other apps that they may play.
             Output.rest()
-            open = listen(ch, hidden, mut desk)
-            if desk.still { continue }
+            while open && desk.still { open = listen(ch, hidden, mut desk) }
         }
         if open { open = hark(ch, hidden, mut desk) }
         while made.try_recv() is .Ok(m) { desk.bank.keep(m.slot, move m.clip) }

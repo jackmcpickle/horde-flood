@@ -62,8 +62,7 @@
     } else if ([note.name isEqual:AVAudioSessionSilenceSecondaryAudioHintNotification]) {
         _guest = [note.userInfo[AVAudioSessionSilenceSecondaryAudioHintTypeKey] unsignedIntegerValue] == AVAudioSessionSilenceSecondaryAudioHintTypeBegin;
     } else {
-        // The system's audio server died, and every device opened before is dead with it.
-        _taken = NO;
+        // The system's audio server died, and every device opened before is dead with it. A call goes on regardless.
         horde_audio_renew();
     }
     if (_changed) _changed();

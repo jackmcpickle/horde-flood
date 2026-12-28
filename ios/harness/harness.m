@@ -398,6 +398,14 @@ static void hear(NSString *folder) {
         dispatch_sync(dispatch_get_global_queue(0, 0), ^{ tell(AVAudioSessionMediaServicesWereResetNotification, nil); });
         [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         check(renewals == 3 && sounds(box), @"when the audio server dies, a new device is asked for");
+        rested = rests;
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeBegan)});
+        check(silent(box, rested), @"a call silences the new one too");
+        tell(AVAudioSessionMediaServicesWereResetNotification, nil);
+        [box frames:10];
+        still = pushes + waits;
+        [box frames:30];
+        check(!box.surface.sound.on && pushes + waits == still, @"and the audio server dying in a call doesn't end the call");
         // UIKit keeps a view alive in places of its own, so take it down by hand.
         [box.surface removeFromSuperview];
     }

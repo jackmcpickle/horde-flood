@@ -88,6 +88,15 @@ test "sound reaches the device, stops when nobody is there, and comes back" {
         end = std.perf.now_ns() + PATIENCE
         while rests(c) == had && std.perf.now_ns() < end { wire.send(mut d) }
         assert rests(c) > had
+        // Let go once, however long it lasts and whatever is said meanwhile.
+        let once = rests(c)
+        let until = std.perf.now_ns() + 700_000_000
+        while std.perf.now_ns() < until {
+            d.now += 1.0
+            d.news(.Buy)
+            wire.send(mut d)
+        }
+        assert rests(c) == once
         let still = pushed(c)
         d.hush(false)
         end = std.perf.now_ns() + PATIENCE
