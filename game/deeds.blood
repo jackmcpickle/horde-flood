@@ -56,6 +56,12 @@ pub fn Deed.perform(d: Deed, mut p: rules.Profile) -> Fruit fails { rules.Refusa
     .Nothing
 }
 
+/// Performs a deed whose fruit nobody waits for. Returns why it was refused, if it was.
+pub fn Deed.attempt(d: Deed, mut p: rules.Profile) -> Option<rules.Refusal> {
+    let _ = d.perform(mut p) catch { r => return .Some(r) }
+    .None
+}
+
 /// Why the profile would refuse a deed now, without trying it: a button says so before it is pressed.
 /// The rules decide again when it is.
 pub fn Deed.refusal(d: Deed, p: rules.Profile) -> Option<rules.Refusal> {

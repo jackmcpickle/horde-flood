@@ -45,29 +45,7 @@ priv fn keys(mut v: ui.View<Msg>) {
 priv fn stage(a: App, mut v: ui.View<Msg>, w: f32, field_w: f32) {
     let h = field_w * 4.0 / 3.0
     let wide = std.f32.max(w, field_w)
-    let margin = (wide - field_w) / 2.0
     v.stack("stage", ui.Box.fixed(wide, h)) { mut v =>
-        // Presses come through on_drag, not on_input: on iOS only on_drag stops a moving finger from
-        // turning into a scroll. Words over the field are not in the way; its margins are not the field.
-        v.on_drag { e =>
-            let x = e.x - e.rect.x - margin
-            let y = e.y - e.rect.y
-            match e.kind {
-                .Start => if x < 0.0 || x > field_w { .None } else { .Some(.Touched { touch: .Down { x, y }, width: field_w }) }
-                .Move => .Some(.Touched { touch: .Move { x, y }, width: field_w })
-                .End => .Some(.Touched { touch: .Up { x, y }, width: field_w })
-                .Cancel => .Some(.Touched { touch: .Cancel, width: field_w })
-            }
-        }
-        v.on_input { move e =>
-            let x = e.x - margin
-            match e.kind {
-                .Wheel { dy, .. } => .Send(.Touched { touch: .Wheel { x, y: e.y, dy }, width: field_w })
-                .Move => .Send(.Hovered { at: .Some(pixel_at(x, e.y, field_w)) })
-                .Leave => .Send(.Hovered { at: .None })
-                _ => .Pass
-            }
-        }
         v.row("middle", ui.Box { h: .Fill, justify: .Center }) { mut v =>
             v.stack("field", ui.Box.fixed(field_w, h)) { mut v =>
                 v.image("picture", ui.Size { w: field_w, h }, a.picture)
@@ -77,6 +55,27 @@ priv fn stage(a: App, mut v: ui.View<Msg>, w: f32, field_w: f32) {
                     color: .Some(ui.Color.clear())
                 })
                 v.button_box("strike", STRIKE, .Fill, .Fill, bare, .Struck)
+                // Presses come through on_drag, not on_input: on iOS only on_drag stops a moving finger
+                // from turning into a scroll.
+                v.on_drag { e =>
+                    let x = e.x - e.rect.x
+                    let y = e.y - e.rect.y
+                    let touch: Touch = match e.kind {
+                        .Start => .Down { x, y }
+                        .Move => .Move { x, y }
+                        .End => .Up { x, y }
+                        .Cancel => .Cancel
+                    }
+                    .Some(.Touched { touch, width: e.rect.w })
+                }
+                v.on_input { move e =>
+                    match e.kind {
+                        .Wheel { dy, .. } => .Send(.Touched { touch: .Wheel { x: e.x, y: e.y, dy }, width: e.rect.w })
+                        .Move => .Send(.Hovered { at: .Some(pixel_at(e.x, e.y, e.rect.w)) })
+                        .Leave => .Send(.Hovered { at: .None })
+                        _ => .Pass
+                    }
+                }
             }
         }
         hud(a, mut v)
@@ -94,7 +93,7 @@ priv fn hud(a: App, mut v: ui.View<Msg>) {
         // Fixed widths, so that nothing moves as the numbers do.
         v.col("cash", ui.Box { w: .Fixed { pt: 118.0 }, style: glass }) { mut v =>
             v.text("amount", cash(a.player.profile.cash()), v.style(count_style(TEXT_BIG, TORCH)))
-            v.text("rate", "+${cash(a.player.profile.gold_rate())}/s", small)
+            v.text("rate", income(a.player.profile.gold_rate()), small)
         }
         v.col("level", ui.Box { w: .Fixed { pt: 118.0 }, style: glass }) { mut v =>
             v.text_box("number", level(a.field.level()), .Fill, .Hug, title)
@@ -106,7 +105,7 @@ priv fn hud(a: App, mut v: ui.View<Msg>) {
 priv fn zoom_buttons(a: App, mut v: ui.View<Msg>) {
     v.col("zoom", ui.Box { h: .Fill, align: .End, justify: .End, gap: GAP_SMALL, pad: ui.Insets.all(GAP) }) { mut v =>
         round_button(mut v, "in", "Zoom in", "+", TEXT_BIG, .ZoomedIn)
-        round_button(mut v, "reset", "Show the whole field", times(a.field.lens.zoom), TEXT_SMALL, .ZoomReset)
+        round_button(mut v, "reset", "Show the whole field", times(a.field.camera.zoom), TEXT_SMALL, .ZoomReset)
         round_button(mut v, "out", "Zoom out", "–", TEXT_BIG, .ZoomedOut)
     }
 }

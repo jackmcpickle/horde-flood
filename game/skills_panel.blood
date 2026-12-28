@@ -31,7 +31,7 @@ priv fn cast_button(a: App, mut v: ui.View<Msg>, slot: u64) {
         action(mut v, name, press_style(if ready && a.fighting() { .Blue } else { .Refused }), false, .Cast(slot))
         v.row("face", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: GAP_SMALL }) { mut v =>
             v.decorative()
-            icon(mut v, "icon", .Skill(skill), 30.0)
+            icon(a, mut v, "icon", .Skill(skill), 30.0)
             let state = if ready { "Cast" } else { rules.fmt_time(std.f64.ceil(wait)) }
             v.text_box("state", state, .Fixed { pt: 30.0 }, .Hug, v.style(count_style(TEXT_SMALL, if ready { INK } else { INK_DIM })))
         }
@@ -49,14 +49,14 @@ pub fn skills_rows(a: App, mut v: ui.View<Msg>) {
     for i in 0..rules.SKILLS.len {
         let skill = rules.SKILLS[i]
         if a.player.profile.mastery(skill) is .Unknown { v.row_ix(i, slab(mut v)) { mut v =>
-            icon(mut v, "icon", .Skill(skill), 30.0)
+            icon(a, mut v, "icon", .Skill(skill), 30.0)
             lines(mut v, "text", skill.name(), ["${rarity(skill.rarity())}. ${effect(skill)}"])
         } }
     }
 }
 
 priv fn known(a: App, mut v: ui.View<Msg>, skill: rules.Skill, n: u32, copies: u32) {
-    icon(mut v, "icon", .Skill(skill), ICON)
+    icon(a, mut v, "icon", .Skill(skill), ICON)
     v.col("text", ui.Box { gap: 1.0 }) { mut v =>
         v.text_box("name", skill.name(), .Fill, .Hug, v.style(name_style()))
         v.text("rarity", rarity(skill.rarity()), v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, rarity_ink(skill.rarity()))))

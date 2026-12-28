@@ -6,11 +6,18 @@ priv const FRAME_WAIT_MS: u64 = 100
 priv const UNSEEN_WAIT_MS: u64 = 500
 
 /// Paints if needed, then draws and presents one frame.
-pub fn show(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, seconds: f32, offscreen: bool) needs { ui.WindowHost } {
-    if a.field.paint(seconds) {
-        a.picture = sh.replace_image(a.picture, a.field.pixels(), art.WIDTH, art.HEIGHT)
-        scene.invalidate()
-    }
+pub fn show(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, seconds: f32) needs { ui.WindowHost } {
+    if a.field.paint(seconds) { upload(mut a, mut sh, mut scene) }
+    present(a, mut sh, mut scene, false)
+}
+
+/// Hands the painted field to the window.
+pub fn upload(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost } {
+    a.picture = sh.replace_image(a.picture, a.field.pixels(), art.WIDTH, art.HEIGHT)
+    scene.invalidate()
+}
+
+pub fn present(a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, offscreen: bool) needs { ui.WindowHost } {
     let kind = scene.step_host_with(a, mut sh, draw)
     let _ = if offscreen { sh.present_offscreen(mut scene, kind, false) } else { sh.present(mut scene, kind, true) }
 }
@@ -84,8 +91,9 @@ pub fn play(dir: Option<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.C
 pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     let scene = ui.Scene.new<Msg>(WINDOW_W, WINDOW_H)
     let events: [ui.engine.HostEvent; 32] = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+    a.icons = icons(mut sh)
     let watch = Watch.start(now())
-    show(mut a, mut sh, mut scene, 0.0, false)
+    show(mut a, mut sh, mut scene, 0.0)
     while true {
         for e in mut events { e.kind = 0 }
         let wait = if watch.seen { FRAME_WAIT_MS } else { UNSEEN_WAIT_MS }
@@ -96,7 +104,7 @@ pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>) needs { ui.WindowH
         let turn = watch.turn(ticked, at)
         if turn.seconds is .Some(seconds) {
             a.pass(seconds, today())
-            show(mut a, mut sh, mut scene, std.f64.min(seconds, AWAY).to_f32(), false)
+            show(mut a, mut sh, mut scene, std.f64.min(seconds, AWAY).to_f32())
         }
         if home is .Some(dir) && (turn.save || a.save_now) {
             keep(mut a, dir)

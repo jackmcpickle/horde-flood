@@ -4,6 +4,7 @@
 /// as fast as it goes, with taps, zooms and pans, and prints what each frame cost; with both, the
 /// picture is of the end. HORDE_SIZE=320x600 is the window's size, HORDE_TAB=skills the panel to begin with,
 /// HORDE_SAMPLE=1 a player some days in instead of a new one, and HORDE_CARD=away or prestige the card on top.
+/// HORDE_ZOOM=4 looks at the middle of the field that close all the time, and then only taps.
 namespace game
 
 /// 60 frames to a second of play.
@@ -18,6 +19,7 @@ pub struct Errand {
     tab: Tab = .Army
     sample: bool = false
     card: str = ""
+    zoom: Option<f32> = .None
 }
 
 /// The errand, or nothing for a normal start.
@@ -34,6 +36,8 @@ pub fn errand() -> Option<Errand> needs { std.sys.Env } {
     let tab = std.sys.Env.var("HORDE_TAB") ?? ""
     for t in TABS { if t.name().lower() == tab { e.tab = t } }
     e.sample = std.sys.Env.var("HORDE_SAMPLE") is .Some(_)
+    let zoom = std.num.parse_u64(std.sys.Env.var("HORDE_ZOOM") ?? "") ?? 0
+    if zoom > 0 { e.zoom = .Some(zoom.to_f32()) }
     e.card = std.sys.Env.var("HORDE_CARD") ?? ""
     .Some(e)
 }
@@ -45,13 +49,15 @@ pub fn Errand.app(e: Errand) -> App {
     if e.card == "away" { a.pass(AWAY, SAMPLE_NOW + 7200) }
     if e.card == "prestige" { a.asked = .Some(.Prestige) }
     a.tab = e.tab
+    if e.zoom is .Some(z) { a.field.zoom_at(art.WIDTH.to_f32() / 2.0, art.HEIGHT.to_f32() / 2.0, z) }
     a
 }
 
-/// What the pretend player does on frame `n`, in a field `w` points wide.
-priv fn scripted(n: u64, w: f32) -> Option<ui.Input> {
-    let x = w * 0.6
+/// What the pretend player does on frame `n`, in a field `w` points wide that starts at `left`.
+priv fn scripted(n: u64, left: f32, w: f32, roams: bool) -> Option<ui.Input> {
+    let x = left + w * 0.6
     let y = w * 0.5
+    if !roams && n % 120 >= 60 { return .None }
     match n % 120 {
         10 | 30 | 50 => .Some(.Down { x, y })
         12 | 32 | 52 => .Some(.Up { x, y })
@@ -65,26 +71,55 @@ priv fn scripted(n: u64, w: f32) -> Option<ui.Input> {
     }
 }
 
+/// Buys what it can, the new unit first.
+priv fn App.shop(mut a: App) {
+    if a.player.profile.offer() is .Two { a: kind, .. } && Deed.TakeUnit(kind).refusal(a.player.profile) is .None { let _ = on(mut a, .Did(.TakeUnit(kind)), ui.Cmds.new<Msg>()) }
+    for i in 0..a.player.profile.army().len {
+        let deed = Deed.BuyLevels { slot: a.player.profile.army().len - 1 - i, lot: .One }
+        if deed.refusal(a.player.profile) is .None { let _ = on(mut a, .Did(deed), ui.Cmds.new<Msg>()) }
+    }
+}
+
+/// Where the time of a frame goes.
+priv const PARTS: [str; 6] = ["step", "paint", "upload", "present", "all", "new battle"]
+
 /// Exit status: 0, 2 if there is no offscreen surface, 3 if the picture couldn't be written.
 pub fn run(e: Errand) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
     let sh = ui.Window.open(e.w, e.h, "Horde Flood", .Dark, .Headless {})
     if !sh.is_open() { return 2 }
     defer sh.close()
     let a = e.app()
+    a.icons = icons(mut sh)
     let scene = ui.Scene.new<Msg>(e.w, e.h)
-    show(mut a, mut sh, mut scene, 0.0, true)
-    let costs: Vec<u64> = []
+    let _ = a.field.paint(0.0)
+    upload(mut a, mut sh, mut scene)
+    present(a, mut sh, mut scene, true)
+    let costs: [Vec<u64>; 6] = [[], [], [], [], [], []]
+    let battle = a.seed
     let field_w = field_width(e.w, e.h, a.tab)
+    let margin = std.f32.max(e.w - field_w, 0.0) / 2.0
     for n in 0..e.seconds * 60 {
-        let start = std.sys.Clock.now()
-        if scripted(n, field_w) is .Some(input) {
-            scene.input_with(mut a, input, draw, on)
-        }
+        if scripted(n, margin, field_w, e.zoom is .None) is .Some(input) { scene.input_with(mut a, input, draw, on) }
+        if !e.sample && n % 30 == 0 { a.shop() }
+        let at = [std.sys.Clock.now(); 5]
         a.pass(FRAME_SECONDS, SAMPLE_NOW + 20 + n / 60)
-        show(mut a, mut sh, mut scene, FRAME_SECONDS.to_f32(), true)
-        costs.push(std.sys.Clock.now() - start)
+        at[1] = std.sys.Clock.now()
+        let painted = a.field.paint(FRAME_SECONDS.to_f32())
+        at[2] = std.sys.Clock.now()
+        if painted { upload(mut a, mut sh, mut scene) }
+        at[3] = std.sys.Clock.now()
+        present(a, mut sh, mut scene, true)
+        at[4] = std.sys.Clock.now()
+        for i in 0..4u64 { costs[i].push(at[i + 1] - at[i]) }
+        costs[4].push(at[4] - at[0])
+        // A battle and its ground are made in one go.
+        if a.seed != battle { costs[5].push(at[3] - at[0]) }
+        battle = a.seed
     }
-    if costs.len() > 0 { std.sys.Stdio.eprintln(summary(mut costs)) }
+    if e.seconds > 0 {
+        for i in 0..PARTS.len { if costs[i].len() > 0 { std.sys.Stdio.eprintln("${PARTS[i]}: ${summary(mut costs[i])}") } }
+        std.sys.Stdio.eprintln("level ${a.field.level()}, ${a.field.orcs_here()} orcs and ${a.field.soldiers_here()} soldiers at the end")
+    }
     if e.shot is .Some(path) { if !sh.screenshot(path) { return 3 } }
     0
 }

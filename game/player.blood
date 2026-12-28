@@ -20,7 +20,7 @@ pub fn Player.to_save(p: Player) -> Vec<u8> {
 /// Nothing if these are not the bytes of a sound profile.
 pub fn Player.from_save(bytes: [u8]) -> Option<Player> {
     if bytes.len == 0 || bytes[0] > 1 { return .None }
-    let profile = rules.Profile.decode(bytes[1..bytes.len]) catch { _ => return .None }
+    let profile = rules.Profile.decode(bytes[1..bytes.len]) catch { rules.SaveError.NotASave | rules.SaveError.Damaged | rules.SaveError.Newer { .. } | rules.SaveError.Invalid { .. } => return .None }
     .Some(Player { profile, auto: bytes[0] == 1 })
 }
 

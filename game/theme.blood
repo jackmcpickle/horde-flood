@@ -61,7 +61,7 @@ pub fn slab_style() -> ui.Style {
 
 /// Dark glass under words that lie over the battlefield.
 pub fn glass_style() -> ui.Style {
-    ui.Style { bg: .Some(ui.Color.from_rgb(SLATE, 0.72)), radius: RADIUS, pad: ui.Insets.xy(EDGE, GAP_SMALL) }
+    ui.Style { bg: .Some(ui.Color.from_rgb(SLATE, 0.84)), radius: RADIUS, pad: ui.Insets.xy(EDGE, GAP_SMALL) }
 }
 
 pub fn button_style() -> ui.Style {

@@ -47,7 +47,7 @@ priv fn path(a: App, mut v: ui.View<Msg>, s: rules.Soldier) {
     let p = a.player.profile
     let name = s.name()
     let done = if p.path(s) is .Open(n) { "Step $n of ${rules.STEPS}" } else { "Closed" }
-    icon(mut v, "icon", .Unit(s), ICON)
+    icon(a, mut v, "icon", .Unit(s), ICON)
     match p.path_next(s) {
         .Opening { price: cost } => {
             lines(mut v, "text", name, ["${rules.STEPS} steps to buy in order", "Closed"])

@@ -20,6 +20,8 @@ pub fn times(zoom: f32) -> str {
 }
 
 pub fn cash(x: f64) -> str { "$$${rules.fmt_cash(x)}" }
+/// Cash a second. Small incomes keep their cents, or a new player would read of none.
+pub fn income(x: f64) -> str { "+$$${rules.fmt_number(x)}/s" }
 pub fn price(x: f64) -> str { "$$${rules.fmt_price(x)}" }
 pub fn crowns(n: u64) -> str { counted(n, "crown", "crowns") }
 pub fn gems(n: u64) -> str { counted(n, "gem", "gems") }

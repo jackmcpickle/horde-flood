@@ -77,6 +77,8 @@ pub struct App {
     /// Where the + and - keys aim. Nothing means the middle.
     hover: Option<(f32, f32)> = .None
     picture: ui.ImageId = ui.ImageId.none()
+    /// See `icons` in parts.blood. Empty without a window.
+    icons: Vec<ui.ImageId> = []
     pacer: Pacer = Pacer {}
     /// Something worth keeping happened, so the loop shouldn't wait for the next save.
     save_now: bool = false

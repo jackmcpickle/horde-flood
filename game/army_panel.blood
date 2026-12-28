@@ -26,7 +26,7 @@ priv fn unit_row(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row, w: f32)
     let name = row.kind.name()
     let stars_now = rules.stars(row.level)
     v.row_ix(slot, slab(mut v)) { mut v =>
-        icon(mut v, "icon", .Unit(row.kind), ICON)
+        icon(a, mut v, "icon", .Unit(row.kind), ICON)
         v.col("text", ui.Box { gap: 2.0 }) { mut v =>
             v.row("top", ui.Box { justify: .SpaceBetween }) { mut v =>
                 v.text("name", name, v.style(name_style()))
@@ -41,10 +41,11 @@ priv fn unit_row(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row, w: f32)
             v.text("power", "${rules.fmt_number(p.bodies(slot))}/s, $damage damage", v.style(dim_style()))
         }
         let deed = Deed.BuyLevels { slot, lot: a.lot }
-        let q = p.quote(slot, a.lot) catch { _ => rules.Quote { levels: 0, price: 0.0 } }
-        let face = if q.levels == 0 { Press { name: "$name is at the top", main: "Top" } } else {
-            Press { name: "Buy ${counted(q.levels.to_u64(), "level", "levels")} of $name for ${price(q.price)}. ${to_star(row.level)}", main: price(q.price), sub: "+${counted(q.levels.to_u64(), "level", "levels")}" }
-        }
+        let face = try {
+            let q = p.quote(slot, a.lot)?
+            let lot = counted(q.levels.to_u64(), "level", "levels")
+            Press { name: "Buy $lot of $name for ${price(q.price)}. ${to_star(row.level)}", main: price(q.price), sub: "+$lot" }
+        } catch { r => Press { name: "$name. ${r.text()}", main: "Top" } }
         deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, face, deed)
     }
 }

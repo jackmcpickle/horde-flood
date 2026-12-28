@@ -49,17 +49,22 @@ pub fn action(mut v: ui.View<Msg>, name: str, style: ui.Style, chosen: bool, msg
 @derive(Copy)
 pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill) }
 
-/// STAND-IN: a plate with two letters. Becomes the image of `art.icon` or `art.skill_icon`.
-pub fn icon(mut v: ui.View<Msg>, key: str, who: Portrait, size: f32) {
-    let (name, ink) = match who {
-        .Unit(s) => (s.name(), TORCH)
-        .Skill(s) => (s.name(), rarity_ink(s.rarity()))
-    }
-    let plate = v.style(ui.Style { bg: .Some(colour(SLATE)), border: .Some(colour(ink)), border_w: 1.0, radius: RADIUS })
-    v.col(key, ui.Box { align: .Center, justify: .Center, style: plate, ..ui.Box.fixed(size, size) }) { mut v =>
-        v.decorative()
-        v.text("letters", name[0..2], v.style(text_style(size * 0.4, ui.FACE_BOLD, ink)))
-    }
+/// Pixels across an uploaded icon: sharp at 40 points on a dense screen.
+priv const ICON_PIXELS: u64 = 96
+
+/// Draws and uploads every icon: the soldiers, then the skills.
+pub fn icons(mut sh: ui.Window) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+    let out: Vec<ui.ImageId> = []
+    for s in rules.SOLDIERS { out.push(sh.replace_image(ui.ImageId.none(), art.icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    for s in rules.SKILLS { out.push(sh.replace_image(ui.ImageId.none(), art.skill_icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    out
+}
+
+/// The picture of a unit or a skill. The name is always beside it, so a screen reader skips it.
+pub fn icon(a: App, mut v: ui.View<Msg>, key: str, who: Portrait, size: f32) {
+    let ix = match who { .Unit(s) => s.ix(), .Skill(s) => rules.SOLDIERS.len + s.ix() }
+    v.image(key, ui.Size { w: size, h: size }, if ix < a.icons.len() { a.icons[ix] } else { ui.ImageId.none() })
+    v.decorative()
 }
 
 /// A row on raised slate.

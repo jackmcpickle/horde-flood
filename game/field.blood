@@ -1,47 +1,49 @@
 /// The battlefield on screen: one battle, its painter and the camera between them. Everything the
-/// window needs of `sim` and `art` goes through here.
-///
-/// STAND-IN marks what changes when their next versions land; standin.blood then goes.
+/// window needs of `sim` and `art` goes through here, but for the icons.
 namespace game
 
 pub struct Field {
     priv battle: sim.Battle
-    priv painter: art.Painter
-    /// STAND-IN: becomes `art.View`.
-    lens: Lens = Lens {}
+    /// One, from the first paint on: making it draws every sprite, and a battle that nobody sees needs none.
+    priv painter: Vec<art.Painter> = []
+    camera: art.View = art.View {}
     /// The picture no longer shows what is there.
     priv stale: bool = true
-    /// The army grew, and the battle under way does not have it yet.
-    army_due: bool = false
+    /// Seconds since the last paint, for effects that fade.
+    priv unpainted: f32 = 0.0
 }
 
 pub fn Field.new(move plan: rules.Plan) -> Field {
-    Field { battle: sim.Battle.new(move plan), painter: art.Painter.new() }
+    Field { battle: sim.Battle.new(move plan) }
 }
 
 /// The next battle. The camera stays where the player put it.
 pub fn Field.fight(mut f: Field, move plan: rules.Plan) {
     f.battle = sim.Battle.new(move plan)
-    f.army_due = false
     f.stale = true
 }
 
 pub fn Field.step(mut f: Field) {
-    sim.Battle.step(mut f.battle)
+    f.battle.step()
+    if f.painter.len() > 0 { f.painter[0].notice(f.battle) }
     f.stale = true
 }
 
-/// Paints if anything changed since the last time, and says whether it did.
+/// Paints if anything changed since the last time, and says whether it did. `seconds` have passed since
+/// the last call.
 pub fn Field.paint(mut f: Field, seconds: f32) -> bool {
+    f.unpainted += seconds
     if !f.stale { return false }
     f.stale = false
-    // STAND-IN: becomes `art.Painter.look(mut f.painter, f.lens)`.
-    paint_ground(mut f.painter.pixels, f.lens, .None)
-    art.Painter.paint(mut f.painter, f.battle, seconds)
+    if f.painter.len() == 0 { f.painter.push(art.Painter.new()) }
+    f.painter[0].look(f.camera)
+    f.painter[0].paint(f.battle, f.unpainted)
+    f.unpainted = 0.0
     true
 }
 
-pub fn Field.pixels(f: Field) -> [u8] { f.painter.pixels.view_of() }
+/// The picture as it was last painted.
+pub fn Field.pixels(f: Field) -> [u8] requires f.painter.len() > 0 { f.painter[0].pixels.view_of() }
 
 /// A point of a field drawn `width` points wide, as a pixel of the picture. Always on the picture.
 pub fn pixel_at(x: f32, y: f32, width: f32) -> (f32, f32) {
@@ -53,37 +55,37 @@ pub fn pixel_at(x: f32, y: f32, width: f32) -> (f32, f32) {
 
 /// Strikes the world under a pixel. The battle decides whether it counts, and says so.
 pub fn Field.tap(mut f: Field, px: f32, py: f32) -> bool {
-    let (x, y) = f.lens.to_world(px, py)
-    sim.Battle.tap(mut f.battle, x, y)
+    let (x, y) = f.camera.to_world(px, py)
+    f.battle.tap(x, y)
 }
 
-pub fn Field.cast(mut f: Field, s: rules.Spell) { sim.Battle.cast(mut f.battle, s) }
+pub fn Field.cast(mut f: Field, s: rules.Spell) { f.battle.cast(s) }
 
 /// Gives the battle under way the army and the tap as they are now.
-/// STAND-IN: becomes `f.battle.reinforce(move troops, tap)`. Until then the next battle brings them.
-pub fn Field.reinforce(mut f: Field, move _troops: Vec<rules.Troop>, _tap: rules.Tap) { f.army_due = true }
+pub fn Field.reinforce(mut f: Field, move troops: Vec<rules.Troop>, tap: rules.Tap) { f.battle.reinforce(move troops, tap) }
 
 pub fn Field.zoom_at(mut f: Field, px: f32, py: f32, factor: f32) {
-    f.lens.zoom_at(px, py, factor)
+    f.camera = f.camera.zoom_at(px, py, factor)
     f.stale = true
 }
 
 /// Moves the picture by pixels.
 pub fn Field.pan(mut f: Field, dx: f32, dy: f32) {
-    f.lens.pan(dx, dy)
+    f.camera = f.camera.pan(dx, dy)
     f.stale = true
 }
 
 pub fn Field.reset(mut f: Field) {
-    f.lens = Lens {}
+    f.camera = art.View {}
     f.stale = true
 }
 
 pub fn Field.outcome(f: Field) -> sim.Outcome { f.battle.outcome }
 pub fn Field.events(f: Field) -> [sim.Event] { f.battle.events.view_of() }
-pub fn Field.level(f: Field) -> u32 { f.battle.plan.level }
+pub fn Field.level(f: Field) -> u32 { f.battle.plan().level }
 /// Orcs on the field now.
 pub fn Field.orcs_here(f: Field) -> u32 { f.battle.foes }
+pub fn Field.soldiers_here(f: Field) -> u32 { f.battle.soldiers }
 pub fn Field.orcs_left(f: Field) -> u32 { f.battle.left }
 pub fn Field.base_hp(f: Field) -> f32 { f.battle.base_hp }
 pub fn Field.base_full(f: Field) -> f32 { f.battle.plan().base_hp }
