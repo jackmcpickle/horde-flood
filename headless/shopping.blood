@@ -1,0 +1,190 @@
+/// What the bots buy: unit levels and units with cash, upgrades with crowns, skills with gems.
+namespace headless
+
+@derive(Copy, Eq, Show)
+pub enum Policy {
+    /// Buys what does most for its price, saves up for new units, prestiges at the wall.
+    Sensible
+    /// Now and then buys the one cheapest thing in the army panel.
+    Lazy
+}
+
+/// Steps between two looks at the shop.
+pub fn Policy.shop_every(p: Policy) -> u64 { match p { .Sensible => 30, .Lazy => 300 } }
+
+/// How often the base may fall at a wall before the bot prestiges.
+pub fn Policy.patience(p: Policy) -> u32 { match p { .Sensible => 4, .Lazy => 6 } }
+
+/// How good a unit is for its slot, next to a Warrior. From the table that `bots units` prints.
+fn worth(s: rules.Soldier) -> f64 {
+    match s {
+        .Warrior => 1.0, .Archer => 1.0, .Wizard => 1.8, .Grenadier => 2.0, .Flamer => 1.1
+        .Ninja => 1.0, .Valkyrie => 1.2, .Minigunner => 1.0, .Shocker => 1.5, .Sapper => 1.6
+    }
+}
+
+/// What a unit at some level adds to the army.
+priv fn strength(row: rules.Row, slot: u64, level: u32) -> f64 {
+    rules.spawn_rate(row.kind, slot, level) * rules.slot_power(slot) * rules.star_power(level) * worth(row.kind)
+}
+
+/// Strength per coin of the next level, or of all levels to the next star when that is the better deal.
+priv fn deal(row: rules.Row, slot: u64) -> f64 {
+    let had = strength(row, slot, row.level)
+    let one = (strength(row, slot, row.level + 1) - had) / rules.level_price(slot, row.level)
+    let star = (row.level / rules.STAR_LEVELS + 1) * rules.STAR_LEVELS
+    let price: f64 = 0.0
+    for l in row.level..star { price += rules.level_price(slot, l) }
+    std.f64.max(one, (strength(row, slot, star) - had) / price)
+}
+
+/// Spends cash as the policy would. True if anything changed.
+pub fn spend_cash(mut p: rules.Profile, h: Habits) -> bool {
+    match h.policy {
+        .Sensible => {
+            let any = false
+            for _ in 0..200u64 {
+                if !buy_best(mut p, h.unit) { return any }
+                any = true
+            }
+            any
+        }
+        .Lazy => buy_cheapest(mut p)
+    }
+}
+
+/// The unit a player would take from the offer: one with a path, or else the better one.
+priv fn choice(p: rules.Profile, a: rules.Soldier, b: rules.Soldier) -> rules.Soldier {
+    if appeal(p, a) >= appeal(p, b) { a } else { b }
+}
+
+priv fn appeal(p: rules.Profile, s: rules.Soldier) -> f64 {
+    worth(s) + (match p.path(s) { .Closed => 0.0, .Open(n) => 0.2 + 0.2 * n.to_f64() })
+}
+
+priv fn take(mut p: rules.Profile, only: Option<rules.Soldier>) -> bool {
+    if only is .Some(s) {
+        // With one unit in mind it takes that and no other.
+        if p.army().len() > 1 { return false }
+        return (try p.take_unit(s)).is_ok()
+    }
+    let kind = match p.offer() { .Full => { return false }, .One(a) => a, .Two { a, b, .. } => choice(p, a, b) }
+    (try p.take_unit(kind)).is_ok()
+}
+
+priv fn buy_level(mut p: rules.Profile, slot: u64) -> bool {
+    (try p.buy_levels(slot, .One)).is_ok()
+}
+
+priv fn buy_best(mut p: rules.Profile, only: Option<rules.Soldier>) -> bool {
+    if take(mut p, only) { return true }
+    // Nearly enough for a new unit: wait for it.
+    if only is .None && p.offer_price() is .Some(price) && p.cash() + p.gold_rate() * 40.0 >= price { return false }
+    let best: f64 = 0.0
+    let slot: u64 = 0
+    for i in 0..p.army().len() {
+        let d = deal(p.army()[i], i)
+        if d > best {
+            best = d
+            slot = i
+        }
+    }
+    buy_level(mut p, slot)
+}
+
+priv fn buy_cheapest(mut p: rules.Profile) -> bool {
+    let best = rules.level_price(0, p.army()[0].level)
+    let slot: u64 = 0
+    for i in 1..p.army().len() {
+        let price = rules.level_price(i, p.army()[i].level)
+        if price < best {
+            best = price
+            slot = i
+        }
+    }
+    if p.offer_price() is .Some(price) && price < best { take(mut p, .None) } else { buy_level(mut p, slot) }
+}
+
+/// Units whose paths a bot opens, and no more, so that its crowns add up to something.
+priv const FAVOURITES: u64 = 3
+
+/// One thing crowns can buy.
+@derive(Copy)
+priv enum Ware { Reveal, Rank(rules.Upgrade), Step(rules.Soldier), Opening(rules.Soldier) }
+
+/// How much a sensible player wants the next rank, at the same price.
+priv fn wish(u: rules.Upgrade, taps: bool) -> f64 {
+    match u {
+        .UnitSlots => 12.0, .CashMultiplier => 2.0, .SpawnRate => 1.0, .AttackSpeed => 1.5, .DamageMultiplier => 2.5, .ArmyHealth => 2.0
+        .MoveSpeed => 0.5, .SkillCooldown => 0.3, .FortifiedBase => 0.5, .HeavyHand => if taps { 1.0 } else { 0.0 }
+        .OfflineDuration | .OfflineIncome => 0.0
+    }
+}
+
+/// Spends crowns: each time on what is wanted most for its price, among what they pay for.
+pub fn spend_crowns(mut p: rules.Profile, taps: bool) {
+    for _ in 0..500u64 {
+        let best: f64 = 0.0
+        let ware: Ware = .Reveal
+        for u in rules.UPGRADES {
+            if !p.is_revealed(u) { continue }
+            let .Some(price) = u.price(p.rank(u)) else { continue }
+            weigh(p, price, wish(u, taps), .Rank(u), mut best, mut ware)
+        }
+        if p.next_reveal() is .Some(u) { weigh(p, u.reveal_price(), 1.0, .Reveal, mut best, mut ware) }
+        let open: u64 = 0
+        for s in rules.SOLDIERS { if !(p.path(s) is .Closed) { open += 1 } }
+        for s in rules.SOLDIERS {
+            match p.path_next(s) {
+                .Opening { price } => { if open < FAVOURITES { weigh(p, price, worth(s), .Opening(s), mut best, mut ware) } }
+                .Buying(step) => { weigh(p, step.price, worth(s), .Step(s), mut best, mut ware) }
+                .Finished => {}
+            }
+        }
+        if best == 0.0 { return }
+        if (try buy(mut p, ware)).is_err() { return }
+    }
+}
+
+priv fn buy(mut p: rules.Profile, ware: Ware) fails { rules.Refusal } {
+    match ware {
+        .Reveal => { let _ = p.reveal()? }
+        .Rank(u) => { p.buy_upgrade(u)? }
+        .Step(s) => { let _ = p.buy_step(s)? }
+        .Opening(s) => { p.open_path(s)? }
+    }
+}
+
+priv fn weigh(p: rules.Profile, price: u64, want: f64, as_ware: Ware, mut best: f64, mut ware: Ware) {
+    let v = want / price.to_f64()
+    if price > p.crowns() || v <= best { return }
+    best = v
+    ware = as_ware
+}
+
+/// Claims quests, summons, levels and equips skills.
+pub fn spend_gems(mut p: rules.Profile) {
+    for i in 0..5u64 { if p.quests()[i].ready() { let _ = p.claim_quest(i) ?? 0 } }
+    // Slots first: a second skill is worth more than a better first one.
+    if p.skill_slot_price() is .Some(price) && p.gems() >= price { p.buy_skill_slot() ?? () }
+    let saving = p.skill_slots().len() == 1 && p.summoner().level > 1
+    while p.gems() >= p.summon_price(.One) && !saving {
+        let got = p.summon(.One) ?? []
+        if got.is_empty() { break }
+    }
+    for s in rules.SKILLS {
+        while p.mastery(s) is .Known { level, copies } {
+            if copies < rules.copies_needed(level) { break }
+            p.level_skill(s) ?? ()
+        }
+    }
+    // The rarest known skills go in the slots.
+    let slot: u64 = 0
+    let i = rules.SKILLS.len()
+    while i > 0 && slot < p.skill_slots().len() {
+        i -= 1
+        if p.mastery(rules.SKILLS[i]) is .Unknown { continue }
+        if p.skill_slots()[slot] != .Some(rules.SKILLS[i]) { p.equip(slot, rules.SKILLS[i]) ?? () }
+        slot += 1
+    }
+}

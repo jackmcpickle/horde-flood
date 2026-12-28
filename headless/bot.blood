@@ -1,0 +1,186 @@
+/// A bot: a player with habits, and the battles it fights.
+namespace headless
+
+/// Noon on some day, so that a run never sees midnight early.
+priv const START: u64 = 1700049600
+/// Steps in a second.
+pub const HZ: u64 = 30
+priv const NOWHERE: sim.Spot = sim.Spot { x: -99.0, y: -99.0 }
+
+@derive(Copy)
+pub struct Habits {
+    policy: Policy = .Sensible
+    /// Taps a second.
+    taps: u32 = 0
+    skills: bool = true
+    /// Keeps the free Boost running.
+    boost: bool = true
+    /// Opens the chest whenever it comes.
+    chests: bool = false
+    shops: bool = true
+    /// Multiplies the health and the damage of the orcs, on top of the map's own factor.
+    scale: f64 = 1.0
+    /// A battle that goes on for so many seconds is as good as lost.
+    patience: f64 = 1800.0
+    /// The only unit beside the Warrior, to see what it is worth.
+    unit: Option<rules.Soldier> = .None
+    /// Casts this skill at its first level instead of those it owns, to see what it is worth.
+    skill: Option<rules.Skill> = .None
+}
+
+pub struct Bot {
+    habits: Habits
+    p: rules.Profile
+    rng: std.rand.Rng
+    /// Steps played, over all runs, and at the start of this run.
+    ticks: u64 = 0
+    began: u64 = 0
+    /// The step from which each skill can be cast again.
+    ready: [u64; 15]
+    /// Falls of the base since the last level reached for the first time in this run.
+    losses: u32 = 0
+}
+
+/// How one battle went.
+@derive(Copy, Eq, Show)
+pub struct Bout {
+    level: u32
+    map: u32
+    won: bool
+    /// Won by breaking through, before the last orc had died.
+    broke: bool
+    seconds: f64
+    /// Share of the base's health lost.
+    hurt: f64
+    killed: u32
+    leaked: u32
+    budget: u32
+}
+
+pub fn Bot.new(seed: u64, habits: Habits) -> Bot {
+    let b = Bot { habits, p: rules.Profile.new(seed, START), rng: std.rand.seeded(seed ^ 0x5eed), ready: [0; 15] }
+    if habits.skills { spend_gems(mut b.p) }
+    b
+}
+
+/// Seconds played, over all runs.
+pub fn Bot.clock(b: Bot) -> f64 { b.ticks.to_f64() / HZ.to_f64() }
+
+/// Seconds into this run.
+pub fn Bot.run_clock(b: Bot) -> f64 { (b.ticks - b.began).to_f64() / HZ.to_f64() }
+
+/// Fights a battle to its end. The profile earns, but its level stays.
+pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
+    for f in mut plan.bands {
+        f.stats.hp *= me.habits.scale.to_f32()
+        f.stats.damage *= me.habits.scale.to_f32()
+    }
+    let b = sim.Battle.new(move plan)
+    let steps: u64 = 0
+    let longest = (me.habits.patience * HZ.to_f64()).to_u64()
+    while b.outcome is .Fighting && steps < longest {
+        if me.habits.taps > 0 && steps * me.habits.taps.to_u64() / HZ != (steps + 1) * me.habits.taps.to_u64() / HZ { strike(mut b) }
+        if me.habits.skills && steps % 15 == 0 && b.foes > 10 { me.cast(mut b) }
+        b.step()
+        steps += 1
+        me.ticks += 1
+        for e in b.events {
+            if e is .Kill { kind, gold, .. } { me.p.killed(kind, gold) }
+            if e is .Breakthrough { gold, .. } { me.p.broke_through(gold) }
+        }
+        if steps % HZ == 0 { me.p.pass(1.0, START + me.ticks / HZ) }
+        if me.habits.shops && steps % me.habits.policy.shop_every() == 0 && spend_cash(mut me.p, me.habits) { b.reinforce(me.p.troops(), me.p.tap()) }
+        if me.habits.boost && me.p.boost_left() < 1.0 && steps % HZ == 0 {
+            me.p.start_boost() ?? ()
+            b.reinforce(me.p.troops(), me.p.tap())
+        }
+        if me.habits.chests && steps % HZ == 0 { let _ = me.p.open_chest() ?? rules.Loot.Gems(0) }
+    }
+    let won = b.outcome is .Cleared
+    Bout {
+        level: b.plan().level, map: b.plan().map, won, broke: won && b.left > 0, seconds: b.time.to_f64()
+        hurt: 1.0 - (b.base_hp / b.plan().base_hp).to_f64(), killed: b.killed, leaked: b.leaked, budget: b.plan().budget
+    }
+}
+
+/// Taps the thickest pack near the orc that has come furthest.
+priv fn strike(mut b: sim.Battle) {
+    if b.foes == 0 { return }
+    let front = b.front()
+    let at = if b.grid.thickest(true, front, 3.0, NOWHERE, 0.0) is .Some(c) { sim.centre(c) } else { front }
+    let _ = b.tap(at.x, at.y)
+}
+
+/// Casts every skill that is ready.
+priv fn Bot.cast(mut me: Bot, mut b: sim.Battle) {
+    if me.habits.skill is .Some(s) {
+        if me.ready[s.ix()] <= me.ticks {
+            b.cast(s.spell(1, me.p.army_damage()))
+            me.ready[s.ix()] = me.ticks + (me.p.cooldown(s) * HZ.to_f64()).to_u64()
+        }
+        return
+    }
+    for i in 0..me.p.skill_slots().len() {
+        let .Some(s) = me.p.skill_slots()[i] else { continue }
+        if me.ready[s.ix()] > me.ticks { continue }
+        let .Ok(spell) = try me.p.spell(s) else { continue }
+        b.cast(spell)
+        me.p.skill_cast()
+        me.ready[s.ix()] = me.ticks + (me.p.cooldown(s) * HZ.to_f64()).to_u64()
+    }
+}
+
+/// Fights the next battle of the run, moves on, and prestiges at the wall.
+pub fn Bot.play(mut me: Bot) -> Bout {
+    let peak = me.p.peak()
+    let seed = me.rng.next()
+    let bout = me.fight(me.p.plan(seed))
+    if bout.won {
+        let _ = me.p.level_cleared()
+        if me.p.peak() > peak { me.losses = 0 }
+    } else {
+        me.p.base_lost()
+        me.losses += 1
+    }
+    me.ticks += (rules.CLEAR_PAUSE.to_f64() * HZ.to_f64()).to_u64()
+    if me.habits.skills { spend_gems(mut me.p) }
+    bout
+}
+
+/// Whether this run has met its wall and a prestige would pay.
+pub fn Bot.walled(me: Bot) -> bool { me.p.crowns_due() > 0 && me.losses >= me.habits.policy.patience() }
+
+/// Starts the next run, in the newest open zone, and spends the crowns. Returns those earned.
+pub fn Bot.again(mut me: Bot) -> u64 {
+    let zone = me.p.zones_open()
+    let got = if zone == me.p.zone() { me.p.prestige() ?? 0 } else { me.p.travel(zone) ?? 0 }
+    spend_crowns(mut me.p, me.habits.taps > 0)
+    me.losses = 0
+    me.began = me.ticks
+    got
+}
+
+/// A player who has come to `level` of `zone` with an army worth `wealth` times what the levels before pay.
+/// If a unit is asked for, the seed after `seed` that offers it first.
+pub fn veteran(seed: u64, level: u32, zone: u32, wealth: f64, habits: Habits) -> Bot {
+    let me = Bot.new(seed, habits)
+    if habits.unit is .Some(s) && s != .Warrior {
+        for next in seed..seed + 1000 {
+            if me.p.offer() is .Two { a, b, .. } { if a == s || b == s { break } }
+            me = Bot.new(next * 1000 + 7, habits)
+        }
+    }
+    while me.p.zones_open() < zone { let _ = me.p.level_cleared() }
+    if zone > 1 { let _ = me.p.travel(zone) ?? 0 }
+    let gold: f64 = 0.0
+    while me.p.level() < level {
+        gold += rules.level_gold(me.p.level()) * rules.map_flow(rules.map_for(me.p.level())) * rules.zone_gold(zone)
+        let _ = me.p.level_cleared()
+    }
+    // In parts, as it comes in, so that it buys what a run would have bought.
+    for _ in 0..100u64 {
+        me.p.killed(.Orc, gold * wealth / 100.0)
+        let _ = spend_cash(mut me.p, Habits { policy: .Sensible, ..habits })
+    }
+    me
+}

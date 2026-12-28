@@ -1,0 +1,36 @@
+/// Numbers in columns.
+namespace headless
+
+pub fn pad(s: str, width: u64) -> str {
+    let out = ""
+    for _ in s.len()..std.num.max(width, s.len()) { out.push(" ") }
+    out.push(s)
+    out
+}
+
+/// With one decimal.
+pub fn tenths(x: f64) -> str { fixed(x, 10) }
+pub fn hundredths(x: f64) -> str { fixed(x, 100) }
+
+priv fn fixed(x: f64, scale: u64) -> str {
+    let n = std.f64.round(std.f64.max(x, 0.0) * scale.to_f64()).to_u64()
+    let rest = "${n % scale}"
+    "${n / scale}.${if scale == 100 && rest.len() < 2 { "0" } else { "" }}$rest"
+}
+
+pub fn percent(x: f64) -> str { "${std.f64.round(std.f64.max(x, 0.0) * 100.0).to_u64()}%" }
+
+/// Minutes and seconds.
+pub fn clock(seconds: f64) -> str {
+    let s = seconds.to_u64()
+    "${s / 60}:${if s % 60 < 10 { "0" } else { "" }}${s % 60}"
+}
+
+/// A line of cells, the first of them wide.
+pub fn row(first: str, cells: Vec<str>) -> str {
+    let out = first.clone()
+    for _ in first.len()..std.num.max(16, first.len()) { out.push(" ") }
+    for c in cells { out.push(pad(c, 9)) }
+    out.push("\n")
+    out
+}

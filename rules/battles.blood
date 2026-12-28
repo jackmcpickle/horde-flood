@@ -51,17 +51,21 @@ pub fn Profile.tap(p: Profile) -> Tap {
 pub fn Profile.base_hp(p: Profile) -> f64 { BASE_HP + p.value(.FortifiedBase) }
 
 /// The battle for the current level.
-pub fn Profile.plan(p: Profile, seed: u64) -> Plan {
+pub fn Profile.plan(p: Profile, seed: u64) -> Plan { p.plan_on(map_for(p.level), seed) }
+
+/// The current level fought on another map, to compare maps.
+pub fn Profile.plan_on(p: Profile, map: u32, seed: u64) -> Plan {
+    let flow = map_flow(map)
     Plan {
-        seed, level: p.level, zone: p.zone, map: map_for(p.level), base_hp: p.base_hp().to_f32()
-        budget: budget(p.level), pour: pour(p.level).to_f32(), troops: p.troops(), bands: bands(p), tap: p.tap()
+        seed, level: p.level, zone: p.zone, map, base_hp: p.base_hp().to_f32()
+        budget: horde(p.level, flow), pour: (pour(p.level) * flow).to_f32(), troops: p.troops(), bands: bands(p, map), tap: p.tap()
     }
 }
 
-/// The orcs of the current level.
-priv fn bands(p: Profile) -> Vec<Band> {
-    let health = orc_health(p.level, p.zone)
-    let damage = orc_damage(p.level, p.zone)
+/// The orcs of the current level, on this map. What a kill pays is the same on every map.
+priv fn bands(p: Profile, map: u32) -> Vec<Band> {
+    let health = orc_health(p.level, p.zone) * map_health(map)
+    let damage = orc_damage(p.level, p.zone) * map_damage(map)
     let speed = orc_speed(p.level)
     let gold = std.f64.min(kill_gold(p.level) * zone_gold(p.zone) * p.cash_power(), MAX_CASH / 100.0)
     let out = Vec.with_capacity<Band>(FOES.len())
