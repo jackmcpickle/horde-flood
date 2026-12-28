@@ -107,13 +107,15 @@ pub struct App {
     director: sound.Director
     /// Started silent, whatever the player has set.
     hushed: bool = false
+    /// The player listens to something else, so the band keeps quiet.
+    guest: bool = false
     /// The sound card is open.
     tuning: bool = false
 }
 
 pub fn App.new(move player: Player, seed: u64) -> App {
     let field = Field.new(player.profile.plan(seed))
-    let a = App { player: move player, field: move field, seed, director: sound.Director.new(seed) }
+    let a = App { player: move player, field: move field, seed, director: sound.Director.new(seed % 1_000_000_007) }
     a.tune()
     a
 }
