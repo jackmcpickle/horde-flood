@@ -80,6 +80,8 @@ pub struct App {
     /// See `icons` in parts.blood. Empty without a window.
     icons: Vec<ui.ImageId> = []
     pacer: Pacer = Pacer {}
+    /// It is played with fingers on glass: no wheel, no keys.
+    fingers: bool = false
     /// Something worth keeping happened, so the loop shouldn't wait for the next save.
     save_now: bool = false
     /// Why progress isn't being kept, or empty.

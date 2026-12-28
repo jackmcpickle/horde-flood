@@ -52,12 +52,17 @@ pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill) }
 /// Pixels across an uploaded icon: sharp at 40 points on a dense screen.
 priv const ICON_PIXELS: u64 = 96
 
-/// Draws and uploads every icon: the soldiers, then the skills.
-pub fn icons(mut sh: ui.Window) -> Vec<ui.ImageId> needs { ui.WindowHost } {
+/// Draws and uploads every icon to the window `host`: the soldiers, then the skills.
+pub fn icons(host: u64) -> Vec<ui.ImageId> needs { ui.WindowHost } {
     let out: Vec<ui.ImageId> = []
-    for s in rules.SOLDIERS { out.push(sh.replace_image(ui.ImageId.none(), art.icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
-    for s in rules.SKILLS { out.push(sh.replace_image(ui.ImageId.none(), art.skill_icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    for s in rules.SOLDIERS { out.push(hang(host, ui.ImageId.none(), art.icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    for s in rules.SKILLS { out.push(hang(host, ui.ImageId.none(), art.skill_icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     out
+}
+
+/// Hands a picture to the window `host`, in place of `old` if there is one. A phone has no `ui.Window`, only a host.
+pub fn hang(host: u64, old: ui.ImageId, rgba: [u8], w: u64, h: u64) -> ui.ImageId needs { ui.WindowHost } {
+    ui.ImageId { raw: ui.WindowHost.image(host, old.raw.to_u64(), rgba, w, h).to_u32() }
 }
 
 /// The picture of a unit or a skill. The name is always beside it, so a screen reader skips it.

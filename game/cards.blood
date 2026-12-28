@@ -11,7 +11,7 @@ pub fn field_notes(a: App, mut v: ui.View<Msg>, w: f32) {
             }
         }
     }
-    let lesson: view str = match a.lesson { .Tap => HINT_TAP, .Zoom => HINT_ZOOM, .Done => "" }
+    let lesson: view str = match a.lesson { .Tap => HINT_TAP, .Zoom => if a.fingers { HINT_PINCH } else { HINT_ZOOM }, .Done => "" }
     let line: view str = if a.notice.text.is_empty() { lesson } else { a.notice.text }
     if line.is_empty() { return }
     v.col("notice", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(GAP) }) { mut v =>

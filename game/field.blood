@@ -42,6 +42,13 @@ pub fn Field.paint(mut f: Field, seconds: f32) -> bool {
     true
 }
 
+/// Gives back the memory of the painter, which is most of what the game uses. The next paint makes another in
+/// a tenth of a second. Blood on the ground is lost, and nothing that counts.
+pub fn Field.forget(mut f: Field) {
+    f.painter = []
+    f.stale = true
+}
+
 /// The picture as it was last painted.
 pub fn Field.pixels(f: Field) -> [u8] requires f.painter.len() > 0 { f.painter[0].pixels.view_of() }
 

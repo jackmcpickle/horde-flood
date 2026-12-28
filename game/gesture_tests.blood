@@ -122,6 +122,10 @@ priv fn zoom(dy: f32) -> f32 {
     match Gesture.Idle.next(.Wheel { x: 1.0, y: 2.0, dy }).1 { .Zoom { factor, .. } => factor, _ => 0.0 }
 }
 
+test "a pinch zooms by as much as the fingers moved apart" {
+    for factor in [0.5f32, 0.98, 1.0, 1.03, 2.0] { assert std.f32.abs(zoom(wheel_for(factor)) - factor) < 1e-4 }
+}
+
 test "scrolling up zooms in, scrolling back undoes it, and one flick is limited" {
     assert zoom(-40.0) > 1.1 && zoom(-40.0) < 1.2
     assert std.f32.abs(zoom(-40.0) * zoom(40.0) - 1.0) < 1e-5
