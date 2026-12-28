@@ -53,7 +53,7 @@ test "an archer's arrow goes through two orcs and stops" {
 test "a wall stops an arrow, and nobody shoots at what he can't see" {
     // A rock lies across the middle of the range, from y 11 to 13.
     let b = still(RANGE)
-    b.shots.push(Shot { kind: .Archer, at: Spot { x: 7.0, y: 10.0 }, vel: Spot { x: 0.0, y: 11.0 }, life: 5.0, pierce: 1, hit: Hit { from: Spot { x: 0.0, y: 0.0 } } })
+    b.shots.push(Shot { look: .Shot(.Archer), at: Spot { x: 7.0, y: 10.0 }, vel: Spot { x: 0.0, y: 11.0 }, life: 5.0, pierce: 1, hit: Hit { from: Spot { x: 0.0, y: 0.0 } } })
     run(mut b, 5)
     assert b.shots.is_empty()
     let _ = put_man(mut b, 1, 7.0, 10.6)

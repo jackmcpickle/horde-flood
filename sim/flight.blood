@@ -8,7 +8,8 @@ const THIN: f32 = 0.04
 
 @derive(Copy)
 pub struct Shot {
-    kind: rules.Soldier
+    look: Look
+    stage: Stage = .Plain
     at: Spot
     vel: Spot
     life: f32
@@ -16,11 +17,21 @@ pub struct Shot {
     /// The last orc it went through, which may be running along with it.
     last: u32 = 0
     hit: Hit
+    /// Half its width.
+    wide: f32 = THIN
+    /// From a tower: it flies over rock.
+    high: bool = false
+    /// Bursts this wide on the orcs it meets, the bursts at least `gap` apart; 0 strikes only the orc itself.
+    blast: f32 = 0.0
+    gap: f32 = 0.0
+    /// Where it burst last; off the field at first.
+    burst_at: Spot = Spot { x: -99.0, y: -99.0 }
 }
 
 @derive(Copy)
 pub struct Drop {
     look: Look
+    stage: Stage = .Plain
     from: Spot
     to: Spot
     /// Seconds in the air so far, and in all.
@@ -33,8 +44,12 @@ pub struct Drop {
     /// Whom it hurts.
     foes: bool = true
     hit: Hit
+    /// At most this many of them.
+    most: u32 = 100000
     /// Leaves a squad of soldiers.
     squad: bool = false
+    /// Leaves a net.
+    net: bool = false
 }
 
 pub fn Drop.part(d: Drop) -> f32 { clampf(d.age / d.time, 0.0, 1.0) }
@@ -49,7 +64,7 @@ pub fn Drop.lift(d: Drop) -> f32 {
 
 fn Battle.throw(mut b: Battle, d: Drop) { if b.drops.len() < MAX_DROPS { b.drops.push(d) } }
 
-fn Battle.shoot(mut b: Battle, kind: rules.Soldier, me: Spot, to: Spot, s: rules.Stats, hit: Hit) {
+fn Battle.shoot(mut b: Battle, look: Look, me: Spot, to: Spot, s: rules.Stats, hit: Hit) {
     let n = std.num.max(s.shots, 1)
     for k in 0..n {
         if b.shots.len() >= MAX_SHOTS { return }
@@ -58,7 +73,7 @@ fn Battle.shoot(mut b: Battle, kind: rules.Soldier, me: Spot, to: Spot, s: rules
         let cs = std.f32.cos(turn)
         let sn = std.f32.sin(turn)
         let vel = Spot { x: (to.x * cs - to.y * sn) * s.shot_speed, y: (to.x * sn + to.y * cs) * s.shot_speed }
-        b.shots.push(Shot { kind, at: me, vel, life: s.shot_life, pierce: std.num.max(s.pierce, 1), hit })
+        b.shots.push(Shot { look, at: me, vel, life: s.shot_life, pierce: std.num.max(s.pierce, 1), hit })
     }
 }
 
@@ -82,9 +97,14 @@ fn Battle.lob(mut b: Battle, i: u64, t: u64, s: rules.Stats, hit: Hit) {
             x: clampf(to.x + b.bodies.vx[mark] * time + b.rng.span(-off, off), 0.0, WIDE),
             y: clampf(to.y + b.bodies.vy[mark] * time + b.rng.span(-off, off), 0.0, TALL),
         }
-        let look: Look = if foe { .Javelin } else { .Shot(b.kind_of(i)) }
+        let look: Look = if foe { .Javelin } else { b.missile_of(i) }
         b.throw(Drop { look, from: me, to, time, arc: 0.8, radius: s.splash, foes: !foe, hit })
     }
+}
+
+/// What a soldier's or a hero's shot looks like.
+fn Battle.missile_of(b: Battle, i: u64) -> Look {
+    if b.hero_of(i) is .Some(h) { .Craft(b.plan.heroes[h].kind) } else { .Shot(b.kind_of(i)) }
 }
 
 /// Moves the shots.
@@ -107,16 +127,18 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
     if speed < 0.01 { return false }
     let ux = s.vel.x / speed
     let uy = s.vel.y / speed
+    // How far to the side the middle of an orc that it touches may be.
+    let side = fmax(0.35, s.wide + 0.31)
     let from: f32 = 0.0
     let from_id: u32 = 0
     // One orc after another along the way, so that the first in line stops the shot. Of two just as far, the older.
     while true {
         let best = speed * DT
         let found = MAX_BODIES
-        let y0 = axis_y(fmax(fmin(s.at.y, to.y) - 0.35, 0.0))
-        for j in y0..axis_y(fmax(s.at.y, to.y) + 0.35) + 1 {
-            let x0 = axis_x(fmax(fmin(s.at.x, to.x) - 0.35, 0.0))
-            let run = b.grid.run(true, j * COLS + x0, j * COLS + axis_x(fmax(s.at.x, to.x) + 0.35) + 1)
+        let y0 = axis_y(fmax(fmin(s.at.y, to.y) - side, 0.0))
+        for j in y0..axis_y(fmax(s.at.y, to.y) + side) + 1 {
+            let x0 = axis_x(fmax(fmin(s.at.x, to.x) - side, 0.0))
+            let run = b.grid.run(true, j * COLS + x0, j * COLS + axis_x(fmax(s.at.x, to.x) + side) + 1)
             for n in run.0..run.1 {
                 let i = b.grid.order[n].to_u64()
                 let dx = b.bodies.x[i] - s.at.x
@@ -124,7 +146,7 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
                 let along = dx * ux + dy * uy
                 if along < from || along > best { continue }
                 let off = dx * uy - dy * ux
-                let wide = b.bodies.r[i] + THIN
+                let wide = b.bodies.r[i] + s.wide
                 if off * off > wide * wide || b.bodies.hp[i] <= 0.0 || b.bodies.id[i] == s.last { continue }
                 let id = b.bodies.id[i]
                 if (along == from && id <= from_id) || (along == best && (found == MAX_BODIES || id > b.bodies.id[found])) { continue }
@@ -136,14 +158,21 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
         s.last = b.bodies.id[found]
         from = best
         from_id = s.last
-        b.hurt(found, s.hit)
+        if s.blast > 0.0 {
+            let spot = Spot { x: b.bodies.x[found], y: b.bodies.y[found] }
+            if near2(spot, s.burst_at) < s.gap * s.gap { continue }
+            s.burst_at = spot
+            b.burst(spot, s.blast, true, s.hit)
+        } else {
+            b.hurt(found, s.hit)
+        }
         s.pierce -= 1
         if s.pierce == 0 { return false }
     }
     s.at = to
     s.life -= DT
     b.shots[k] = s
-    s.life > 0.0 && to.x > 0.0 && to.y > 0.0 && to.x < WIDE && to.y < TALL && b.ground.cells[cell_at(to.x, to.y)] != WALL
+    s.life > 0.0 && to.x > 0.0 && to.y > 0.0 && to.x < WIDE && to.y < TALL && (s.high || b.ground.cells[cell_at(to.x, to.y)] != WALL)
 }
 
 /// Brings the drops down.
@@ -157,7 +186,9 @@ fn Battle.land(mut b: Battle) {
         let last = b.drops.len() - 1
         b.drops.swap(k, last)
         b.drops.truncate(last)
-        b.burst(d.to, d.radius, d.foes, d.hit)
+        let _ = b.sweep(d.to, d.radius, d.foes, Hit { from: d.to, ..d.hit }, d.most, MAX_BODIES)
+        b.show(.Blast { x: d.to.x, y: d.to.y, radius: d.radius })
+        if d.net { b.spread_net(d) }
         if d.squad && b.squads.len() < MAX_CASTS { b.squads.push(d.to) }
     }
 }

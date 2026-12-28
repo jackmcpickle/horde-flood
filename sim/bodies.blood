@@ -44,6 +44,8 @@ pub struct Bodies {
     aim_id: Vec<u32>
     /// The last sweep that hit it, so that a log hits once.
     swept: Vec<u32>
+    /// A bit for each craft at work that has struck it; see `Battle.fresh_tag`.
+    struck: Vec<u32>
 }
 
 priv fn floats() -> Vec<f32> { Vec.with_capacity<f32>(MAX_BODIES) }
@@ -54,7 +56,7 @@ pub fn Bodies.new() -> Bodies {
         id: words(), foe: Vec.with_capacity<bool>(MAX_BODIES), row: Vec.with_capacity<u8>(MAX_BODIES),
         x: floats(), y: floats(), vx: floats(), vy: floats(), kx: floats(), ky: floats(), r: floats(), m: floats(),
         hp: floats(), cool: floats(), stun: floats(), cold: floats(), fire: floats(), heat: floats(), ghost: floats(),
-        swing: floats(), stride: floats(), fx: floats(), fy: floats(), aim: words(), aim_id: words(), swept: words(),
+        swing: floats(), stride: floats(), fx: floats(), fy: floats(), aim: words(), aim_id: words(), swept: words(), struck: words(),
     }
 }
 
@@ -86,6 +88,7 @@ pub fn Bodies.add(mut b: Bodies, foe: bool, row: u64, s: rules.Stats, at: Spot, 
     b.aim.push(0)
     b.aim_id.push(0)
     b.swept.push(0)
+    b.struck.push(0)
     b.n += 1
     b.outfit(b.n - 1, s)
 }
@@ -130,5 +133,6 @@ pub fn Bodies.remove(mut b: Bodies, i: u64) {
     drop_at(mut b.aim, i)
     drop_at(mut b.aim_id, i)
     drop_at(mut b.swept, i)
+    drop_at(mut b.struck, i)
     b.n -= 1
 }

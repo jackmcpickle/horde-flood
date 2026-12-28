@@ -1,14 +1,16 @@
 /// Turns the state of a battle into marks, far to near.
 namespace sim
 
-/// Everything that can be drawn, sorted by y: bodies, then shots, drops and casts share one numbering.
+/// Everything that can be drawn, sorted by y: bodies, shots, drops, casts, crafts and towers share one numbering.
 pub struct Scene { order: Vec<u32>, key: Vec<u16>, start: Vec<u32>, n: u64 = 0 }
 
 const LINES: u64 = 800
 const SHOTS_AT: u64 = 10000
 const DROPS_AT: u64 = 14096
 const CASTS_AT: u64 = 15120
-const THINGS: u64 = 15184
+const CRAFTS_AT: u64 = 15184
+const GUNS_AT: u64 = 15312
+const THINGS: u64 = 15315
 
 pub fn Scene.new() -> Scene {
     Scene { order: Vec.filled<u32>(THINGS, 0), key: Vec.filled<u16>(THINGS, 0), start: Vec.filled<u32>(LINES + 1, 0) }
@@ -31,19 +33,23 @@ priv fn Scene.place(mut s: Scene, from: u64, count: u64) {
     }
 }
 
-fn Scene.arrange(mut s: Scene, b: Bodies, shots: Vec<Shot>, drops: Vec<Drop>, casts: Vec<Cast>) {
+fn Scene.arrange(mut s: Scene, b: Bodies, shots: Vec<Shot>, drops: Vec<Drop>, casts: Vec<Cast>, crafts: Vec<Craft>, guns: Vec<Gun>) {
     s.n = 0
     for v in mut s.start { v = 0 }
     for i in 0..b.n { s.note(i, b.y[i]) }
     for i in 0..shots.len() { s.note(SHOTS_AT + i, shots[i].at.y) }
     for i in 0..drops.len() { s.note(DROPS_AT + i, drops[i].now().y) }
     for i in 0..casts.len() { s.note(CASTS_AT + i, casts[i].at.y) }
+    for i in 0..crafts.len() { s.note(CRAFTS_AT + i, crafts[i].at.y) }
+    for i in 0..guns.len() { s.note(GUNS_AT + i, guns[i].at.y) }
     let sum: u32 = 0
     for v in mut s.start {
         sum += v
         v = sum
     }
     // From the last kind to the first, so that equals keep their order.
+    s.place(GUNS_AT, guns.len())
+    s.place(CRAFTS_AT, crafts.len())
     s.place(CASTS_AT, casts.len())
     s.place(DROPS_AT, drops.len())
     s.place(SHOTS_AT, shots.len())
@@ -60,11 +66,16 @@ pub fn Battle.marks(b: Battle, mut out: Vec<Mark>) {
             if b.bodies.hp[t] > 0.0 { out.push(b.body_mark(t)) }
         } else if t < DROPS_AT {
             let s = b.shots[t - SHOTS_AT]
-            out.push(flying(.Shot(s.kind), s.at, std.f32.atan2(s.vel.y, s.vel.x)))
+            out.push(Mark { stage: s.stage, radius: s.blast, ..flying(s.look, s.at, std.f32.atan2(s.vel.y, s.vel.x)) })
         } else if t < CASTS_AT {
             let d = b.drops[t - DROPS_AT]
             let way = std.f32.atan2(d.to.y - d.from.y, d.to.x - d.from.x)
-            out.push(Mark { lift: d.lift(), radius: if d.look is .Spell(_) { d.radius } else { 0.0 }, ..flying(d.look, d.now(), way) })
+            out.push(Mark { lift: d.lift(), stage: d.stage, radius: if d.look is .Spell(_) || !(d.stage is .Plain) { d.radius } else { 0.0 }, ..flying(d.look, d.now(), way) })
+        } else if t >= GUNS_AT {
+            out.push(b.tower_mark(t - GUNS_AT))
+        } else if t >= CRAFTS_AT {
+            let c = b.crafts[t - CRAFTS_AT]
+            if c.shows() { out.push(c.mark()) }
         } else {
             let c = b.casts[t - CASTS_AT]
             if !c.shows() { continue }
@@ -74,7 +85,7 @@ pub fn Battle.marks(b: Battle, mut out: Vec<Mark>) {
     }
 }
 
-priv fn flying(look: Look, at: Spot, facing: f32) -> Mark {
+fn flying(look: Look, at: Spot, facing: f32) -> Mark {
     Mark { look, x: at.x, y: at.y, facing, stride: 0.0, strike: 0.0, stunned: false, burning: false }
 }
 
@@ -82,8 +93,10 @@ priv fn Battle.body_mark(b: Battle, i: u64) -> Mark {
     let row = b.bodies.row[i].to_u64()
     let foe = b.bodies.foe[i]
     let left = b.bodies.swing[i]
+    let lead = match b.hero_of(i) { .Some(h) => b.leaders[h], .None => Leader {} }
     Mark {
-        look: if foe { .Foe(b.plan.bands[row].kind) } else { .Soldier(b.kind_of(i)) },
+        look: if foe { .Foe(b.plan.bands[row].kind) } else if b.hero_of(i) is .Some(h) { .Hero(b.plan.heroes[h].kind) } else { .Soldier(b.kind_of(i)) },
+        lift: lead.lift, stage: if lead.busy { .Strike } else { .Plain }, strong: !foe && b.might(i) > 1.0,
         x: b.bodies.x[i], y: b.bodies.y[i], facing: std.f32.atan2(b.bodies.fy[i], b.bodies.fx[i]),
         stride: b.bodies.stride[i],
         strike: if left > 0.0 { clampf(1.0 - left / swing_time(b.stats[row]), 0.01, 1.0) } else { 0.0 },
