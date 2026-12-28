@@ -30,6 +30,14 @@ Change a number in `rules/`, not here, once the game has its own balance.
 - Slot 1 is always the Warrior. Each later unlock offers two random units not yet in the army, with one
   free reroll. Three slots, plus one per level of Unit Slots.
 
+## Taps (ours, not in the reference)
+
+A tap hits up to 6 of the nearest orcs within 0.45 units for 40% of Army Damage, at most 8 times a second.
+The crown upgrade Heavy Hand (reveal cost 10, 20 levels, geometric x1.25 to x10, Cash Multiplier's costs)
+raises it. Kills by tap pay like any other. Taps are a bonus for playing along, never a need: over a
+run to level 10, a bot tapping 4 times a second should finish 10% to 25% sooner than one that never
+taps, and every level must stay winnable without a tap. Tune the 40% until that holds.
+
 ## Prestige
 
 - From level 10. Crowns = `max(30, floor(10 * (run gold / 69.034)^0.15))`.

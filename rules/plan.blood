@@ -65,6 +65,19 @@ pub struct Band {
     stats: Stats
 }
 
+/// What one tap on the battlefield does. The player's own weapon, beside the army.
+@derive(Copy)
+pub struct Tap {
+    /// In health points, to each orc it hits.
+    damage: f32 = 0.0
+    radius: f32 = 0.45
+    /// The nearest orcs to the finger, at most this many.
+    max_hits: u32 = 6
+    force: f32 = 1.5
+    /// Seconds before the next tap counts, so that a tapping machine gains nothing over a quick thumb.
+    gap: f32 = 0.125
+}
+
 /// Everything a battle needs to know. A battle never reads the profile.
 pub struct Plan {
     seed: u64
@@ -78,6 +91,7 @@ pub struct Plan {
     pour: f32
     troops: Vec<Troop>
     bands: Vec<Band>
+    tap: Tap = Tap {}
 }
 
 /// A map is 30 by 40 cells of half a world unit: 15 wide, 20 tall. Row 0 is the top, where the orcs
