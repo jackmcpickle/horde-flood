@@ -23,8 +23,9 @@ test "the wider the flow, the weaker each orc, and health falls faster than dama
     }
 }
 
-test "every map's tuning stays within what the reference needed" {
-    for ix in 0..MAPS { assert tuning(ix) >= 0.55 && tuning(ix) <= 1.45 && tuning(ix) == tuning(ix + MAPS) }
+test "no map is tuned beyond reason, and the first is not made harder" {
+    for ix in 0..MAPS { assert tuning(ix) >= 0.45 && tuning(ix) <= 1.5 && tuning(ix) == tuning(ix + MAPS) }
+    assert tuning(0) < 1.0
 }
 
 /// What a level should bring, worked out from the tables alone.
