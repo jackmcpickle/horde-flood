@@ -17,7 +17,7 @@ pub const KEPT: str = "You keep crowns, upgrades, paths, gems, skills, quests an
 /// The same with heroes and towers.
 pub const KEPT_ALL: str = "You keep crowns, upgrades, paths, gems, medals, tokens, skills, heroes, towers, quests and zones."
 pub const LOST: str = "You lose cash, your army and your level."
-pub const PRESTIGE_LEAD: str = "Trade this run for crowns, which make every later run stronger."
+pub const PRESTIGE_LEAD: str = "Trade this run for crowns"
 
 pub fn skills_wait() -> str { "Skills come at level ${ARSENAL_LEVEL}" }
 

@@ -12,6 +12,17 @@ pub enum More {
     Unit(u64)
     /// The new units to choose from.
     Offer
+    Skill(rules.Skill)
+    Hero(rules.Hero)
+    Tower(rules.Tower)
+    /// A summoner's odds, and what it hasn't found yet.
+    Odds
+    Unknown
+    /// What a prestige keeps and takes.
+    Kept
+    /// The unit paths not begun, and the zones far off.
+    Paths
+    Zones
 }
 
 @derive(Copy, Eq, Show)
@@ -178,7 +189,7 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             match kit { .Skills => a.slot = slot, .Heroes => a.hero_slot = slot, .Towers => a.tower_slot = slot }
             a.director.news(.Tick)
         }
-        .ChoseSide(side) => { a.side = side; a.director.news(.Tick) }
+        .ChoseSide(side) => { a.side = side; a.more = .None; a.director.news(.Tick) }
         .Cast(slot) => a.cast(slot)
         .ToggledAuto => { a.player.auto = !a.player.auto; a.director.news(.Tick) }
         .Asked(deed) => {

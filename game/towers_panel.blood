@@ -1,17 +1,11 @@
 /// The Arsenal: skills on one side, towers on the other.
 namespace game
 
-/// Which side shows, and what there is to spend on it. It stays put above the rows.
+/// Which side shows. It stays put above the rows.
 pub fn arsenal_top(a: App, mut v: ui.View<Msg>) {
-    let p = a.player.profile
-    v.row("sides", ui.Box { gap: GAP_SMALL, align: .Center }) { mut v =>
-        press(mut v, "skills", .Fixed { pt: 72.0 }, Press { name: "Show skills", main: "Skills", chosen: a.side is .Skills, quiet: true }, .ChoseSide(.Skills))
-        press(mut v, "towers", .Fixed { pt: 72.0 }, Press { name: "Show towers", main: "Towers", chosen: a.side is .Towers, quiet: true }, .ChoseSide(.Towers))
-        v.col("purse", ui.Box { gap: 1.0 }) { mut v =>
-            let right = v.style(ui.Style { text_align: .Some(.Right), ..count_style(TEXT, TORCH) })
-            v.text_box("gems", gems(p.gems()), .Fill, .Hug, right)
-            if a.side is .Towers { v.text_box("tokens", tokens(p.tokens()), .Fill, .Hug, right) }
-        }
+    v.row("sides", ui.Box { gap: GAP_SMALL }) { mut v =>
+        press(mut v, "skills", .Fixed { pt: SIDE_W }, Press { name: "Show skills", main: "Skills", chosen: a.side is .Skills, quiet: true }, .ChoseSide(.Skills))
+        press(mut v, "towers", .Fixed { pt: SIDE_W }, Press { name: "Show towers", main: "Towers", chosen: a.side is .Towers, quiet: true }, .ChoseSide(.Towers))
     }
 }
 
@@ -23,39 +17,43 @@ pub fn towers_rows(a: App, mut v: ui.View<Msg>) {
     }
     summoner(a, mut v, .Towers)
     slot_picker(a, mut v, .Towers)
-    note(mut v, "next", "$NEXT_BATTLE $EVERY_SOLDIER")
-    let damage = p.army_damage()
+    note(mut v, "next", NEXT_BATTLE)
     for i in 0..rules.TOWERS.len {
         let t = rules.TOWERS[i]
-        if p.tower(t) is .Some(card) { v.col_ix(i, slab(mut v)) { mut v => tower_card(a, mut v, t, card, damage) } }
+        if p.tower(t) is .Some(card) { v.col_ix(i, card_box(mut v)) { mut v => tower_card(a, mut v, t, card) } }
     }
-    subheading(mut v, "unknown", "Not found yet")
-    for i in 0..rules.TOWERS.len {
-        let t = rules.TOWERS[i]
-        if p.tower(t) is .None { v.row_ix(i, slab(mut v)) { mut v =>
-            icon(a, mut v, "icon", .Tower(t), 30.0)
+    let lost = [t for t in rules.TOWERS if p.tower(t) is .None]
+    let open = a.more == .Some(.Unknown)
+    if !lost.is_empty() { fold(mut v, "unknown", "Not found yet", "${lost.len()} towers", [], open, .Opened(.Unknown)) }
+    if !open { return }
+    for t in lost {
+        v.row_at("lost", t.ix(), loose_box(mut v)) { mut v =>
+            icon(a, mut v, "icon", .Tower(t), ICON)
             lines(mut v, "text", t.name(), ["${rarity(t.rarity())}. ${tower_effect(t)}"])
-        } }
+        }
     }
 }
 
-priv fn tower_card(a: App, mut v: ui.View<Msg>, t: rules.Tower, card: rules.TowerCard, army_damage: f64) {
+priv fn tower_card(a: App, mut v: ui.View<Msg>, t: rules.Tower, card: rules.TowerCard) {
+    let p = a.player.profile
     let row = t.row()
-    v.row("top", ui.Box { gap: GAP, align: .Center }) { mut v =>
-        icon(a, mut v, "icon", .Tower(t), ICON)
-        nameplate(mut v, row.name, t.rarity(), "Reach ${rules.fmt_number(row.reach.to_f64())}")
+    let count = card.stars()
+    v.row("line", row_box()) { mut v =>
+        card_front(a, mut v, .Tower(t), row.name, t.rarity(), if count == 0 { "No stars" } else { stars(count) }, .Tower(t))
         let at: Option<u64> = .None
-        let slots = a.player.profile.tower_slots()
+        let slots = p.tower_slots()
         for i in 0..slots.len { if slots[i] == .Some(t) { at = .Some(i) } }
         equip_button(a, mut v, .Towers, row.name, at, .EquipTower { slot: a.tower_slot, tower: t })
     }
-    note(mut v, "now", "Now: ${tower_effect(t)}. ${rules.fmt_number(army_damage * t.damage_share(card))} damage for ${row.per}")
-    let count = card.stars()
+    if a.more != .Some(.Tower(t)) { return }
+    let army = p.army_damage()
+    let story: Vec<str> = ["${rarity(t.rarity())}. ${tower_effect(t)}", "${rules.fmt_number(army * t.damage_share(card))} damage for ${row.per}, reach ${rules.fmt_number(row.reach.to_f64())}"]
     if count < rules.MAX_STARS {
         // A star more, whatever copies that takes.
         let more = rules.TowerCard { copies: card.copies + rules.star_copies(count) - rules.stars_from(card.copies).spare }
-        note(mut v, "next", "At ${stars(count + 1)}: ${rules.fmt_number(army_damage * t.damage_share(more))} damage, ${bonus(t.owned_power(more))}")
+        story.push("At ${stars(count + 1)}: ${rules.fmt_number(army * t.damage_share(more))} damage, ${bonus(t.owned_power(more))}")
     }
-    note(mut v, "stars", star_line(card.copies))
-    note(mut v, "owned", "Owned: ${bonus(t.owned_power(card))}")
+    story.push(star_line(card.copies))
+    story.push("Owned: ${bonus(t.owned_power(card))}, in a slot or not")
+    card_back(mut v, story)
 }

@@ -1,0 +1,153 @@
+/// Nothing on the screen lies over anything else or is cut off, however small the window and however long the
+/// numbers.
+namespace game
+
+priv const SIZES: [(f32, f32); 5] = [(320.0, 600.0), (375.0, 667.0), (393.0, 759.0), (402.0, 778.0), (440.0, 860.0)]
+
+/// The profile with some lines of its save written anew.
+fn rewritten(p: rules.Profile, lines: [(str, str)]) -> Option<rules.Profile> {
+    let body = ""
+    for line in p.encode().lines() {
+        let key = line[0..line.find(" ") ?? 0]
+        if key == "sum" { continue }
+        let kept = line.clone()
+        for l in lines { if l.0 == key { kept = "$key ${l.1}" } }
+        body.push("$kept\n")
+    }
+    let h = std.hash.Xxh64.new(0)
+    h.update(body)
+    body.push("sum ")
+    let sum = h.finish()
+    for i in 0..16u32 {
+        let digit = (sum >> (60 - 4 * i)) & 15
+        body.push_byte((if digit < 10 { 48 + digit } else { 87 + digit }).to_u8())
+    }
+    body.push("\n")
+    let q = rules.Profile.decode(body) catch { rules.SaveError.NotASave | rules.SaveError.Damaged | rules.SaveError.Newer { .. } | rules.SaveError.Invalid { .. } => { return .None } }
+    q.set_flags(rules.SHIPPED)
+    .Some(move q)
+}
+
+/// A player whose every number is as long as it can get.
+fn tycoon() -> Player {
+    let p = sample_leader()
+    // The bits of 9.9999e299.
+    let vast = "7e37e42cdfaa4253"
+    let q = rewritten(p.profile, [
+        ("cash", vast.clone()), ("run_gold", vast.clone()), ("rate", vast), ("crowns", "999990000000000000"), ("gems", "999990000000000000")
+        ("medals", "999990000000000000"), ("tokens", "999990000000000000"), ("level", "1000"), ("peak", "1000"), ("zone", "2"), ("cleared", "1000 1000 0")
+        ("army", "Warrior:9999 Archer:9998 Minigunner:9876"), ("offer", "fresh Grenadier Valkyrie")
+    ])
+    Player { profile: q ?? p.profile.clone(), auto: true, last_pay: 1 }
+}
+
+/// Everything a press can show more of.
+fn all_mores() -> Vec<More> {
+    let out: Vec<More> = [.Offer, .Odds, .Unknown, .Kept, .Paths, .Zones]
+    for i in 0..3u64 { out.push(.Unit(i)) }
+    for s in rules.SKILLS { out.push(.Skill(s)) }
+    for h in rules.HEROES { out.push(.Hero(h)) }
+    for t in rules.TOWERS { out.push(.Tower(t)) }
+    out
+}
+
+/// Any screen at all, in a window of any of the sizes. Says which and what is wrong with it, or nothing.
+priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bool) -> str {
+    let a = App.new(players[t.pick(players.len)].clone(), 1)
+    a.allow(rules.SHIPPED)
+    let size = SIZES[t.pick(5)]
+    let tabs = a.tabs()
+    if t.bool() { a.go(tabs[t.pick(tabs.len())]) }
+    a.side = [Side.Skills, .Towers][t.pick(2)]
+    let mores = all_mores()
+    if t.bool() { a.more = .Some(mores[t.pick(mores.len())]) }
+    a.lot = [rules.Lot.One, .Ten, .Max][t.pick(3)]
+    if t.bool() { a.field.zoom_at(300.0, 400.0, 2.0) }
+    if t.bool() { a.field.battle.base_hp = a.field.base_full() * t.pick(100).to_f32() / 100.0 }
+    if t.bool() { a.notice = Notice { text: NOT_FIGHTING.clone(), refused: t.bool() } }
+    if t.bool() { for s in rules.SKILLS { a.cooldowns[s.ix()] = t.pick(200).to_f64() } }
+    if t.bool() {
+        let clear = rules.Clear { gems: 100, medals: 125, tokens: 300, opened: if t.bool() { .Some(1000) } else { .None } }
+        let won = [Banner.Cleared { level: 1000, clear }, .Breakthrough { level: 1000, orcs: 999999, gold: a.player.profile.cash(), clear: rules.Clear { gems: 0, opened: .None } }, .BaseLost { back_to: 999 }]
+        a.banner = .Some((won[t.pick(3)], 1.0))
+    }
+    let scene = ui.Scene.new<Msg>(size.0, size.1)
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText { advance: letters }
+    let _ = if crowded { scene.step_with(a, mut shell, text, heap) } else { scene.step_with(a, mut shell, text, draw) }
+    let at = "${a.tab}, ${a.side}, ${a.more}, ${size.0}"
+    let wrong = faults(scene, size.0, size.1)
+    if wrong.is_empty() { "" } else { "$at: $wrong" }
+}
+
+/// The planted mistake: one more button, where the gear or the cross is already.
+priv fn heap(a: App, mut v: ui.View<Msg>) {
+    v.stack("both", ui.Box.fill()) { mut v =>
+        draw(a, mut v)
+        v.row("extra", ui.Box { justify: .End, pad: ui.Insets.all(GAP) }) { mut v => round_button(mut v, "more", "More", "?", TEXT, .Dismissed) }
+    }
+}
+
+priv fn cut(a: ui.Rect, b: ui.Rect) -> ui.Rect {
+    let (x, y) = (std.f32.max(a.x, b.x), std.f32.max(a.y, b.y))
+    ui.Rect.new(x, y, std.f32.max(std.f32.min(a.right(), b.right()) - x, 0.0), std.f32.max(std.f32.min(a.bottom(), b.bottom()) - y, 0.0))
+}
+
+/// Buttons over buttons, words wider than their place, and anything that sticks out of what holds it.
+priv fn faults(s: ui.Scene<Msg>, w: f32, h: f32) -> str {
+    let d = s.slab.v.decl
+    let shown = s.slab.shown
+    let window = ui.Rect.new(0.0, 0.0, w, h)
+    let buttons: Vec<(ui.Rect, u64)> = []
+    for i in 0..d.len() {
+        let r = shown.presented[i]
+        if d.kind[i] is .Button {
+            let seen = cut(cut(r, window), if ui.engine.is_no_clip(shown.clip[i]) { window } else { shown.clip[i] })
+            // The field lies under everything on purpose.
+            if r.h > 100.0 || seen.w * seen.h < 1.0 { continue }
+            for b in buttons {
+                let both = cut(b.0, seen)
+                if both.w > 1.0 && both.h > 1.0 { return "two buttons at ${both.x} ${both.y}" }
+            }
+            buttons.push((seen, i))
+        }
+        let up = d.parent[i]
+        if up == ui.NO_NODE { continue }
+        let holder = shown.presented[up.to_u64()]
+        let rolls = d.kind[up.to_u64()] is .Scroll
+        if r.x < holder.x - 1.0 || r.right() > holder.right() + 1.0 { return "too wide: ${r.x} to ${r.right()} in ${holder.x} to ${holder.right()} at ${r.y}, ${text_of(d, i)}" }
+        if !rolls && (r.y < holder.y - 1.0 || r.bottom() > holder.bottom() + 1.0) { return "too high: ${r.y} to ${r.bottom()} in ${holder.y} to ${holder.bottom()}, ${text_of(d, i)}" }
+    }
+    for f in ui.lint_layout(s, ui.LayoutLintConfig {}) {
+        if f.rule is .ContentOverflow | .ClipSlice | .DuplicateSiblingKey | .ZeroSizeInteractive { return "${f.rule.slug()}: ${text_of(d, f.node.to_u64())}, ${f.measured} for ${f.limit}" }
+    }
+    ""
+}
+
+/// The words of a node, or of the first below it that has some.
+priv fn text_of(d: ui.engine.Decl, at: u64) -> str {
+    for i in at..d.end[at].to_u64() {
+        let from = d.text_at[i].to_u64()
+        if d.text_len[i] > 0 { return std.text.from_utf8_slice(d.bytes.view_of()[from..from + d.text_len[i].to_u64()]) ?? "" }
+    }
+    "no words"
+}
+
+/// About as wide as the phone's own letters.
+priv const LETTERS: f32 = 7.3
+
+test "the longest numbers there are" {
+    let p = tycoon()
+    assert cash(p.profile.cash()).len() >= 9 && p.profile.level() == 1000 && p.profile.army()[0].level == 9999 && p.profile.medals() > 900000000000000
+}
+
+test "nothing overlaps and nothing is cut off, on any screen, in any window, with any numbers" {
+    let fresh = Player.new(1, SAMPLE_NOW)
+    let players = [fresh.clone(), sample_leader(), tycoon()]
+    verify.property(seed: 3, trials: 1500) { mut t =>
+        // `dbg` around it says what is wrong.
+        wrong_with(mut t, players, LETTERS, false).is_empty()
+    }
+    verify.breaks("letters half as wide again", verify.check(.{ seed: 3, trials: 200 }) { mut t => wrong_with(mut t, players, LETTERS * 1.5, false).is_empty() }, .{}).assert_caught()
+    verify.breaks("one more button at the top", verify.check(.{ seed: 3, trials: 200 }) { mut t => wrong_with(mut t, players, LETTERS, true).is_empty() }, .{}).assert_caught()
+}

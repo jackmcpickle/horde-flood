@@ -4,7 +4,6 @@ namespace game
 pub const HEROES_WAIT: str = "Heroes join you at level 10. They lead every battle from then on, and stay through every prestige."
 pub const TOWERS_WAIT: str = "Towers open after level 20 of zone 1. They stand beside the road, where no orc can hurt them."
 pub const NEXT_BATTLE: str = "Changes join the next battle."
-pub const EVERY_SOLDIER: str = "Owned heroes and towers strengthen every soldier, in a slot or not."
 
 pub fn role(r: rules.Role) -> str { match r { .Front => "front line", .Ranged => "ranged", .Area => "area" } }
 

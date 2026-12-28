@@ -1,0 +1,143 @@
+/// Whatever the crowded screen of before could do, this one still can: by presses alone, beginning at the battle.
+namespace game
+
+/// One thing there was a button for.
+@derive(Copy, Eq, Show)
+priv enum Old {
+    Did(Deed)
+    Page(Tab)
+    Lot(rules.Lot)
+    Slot { kit: Kit, slot: u64 }
+    Sides(Side)
+    Cast(u64)
+    Auto
+    Sound
+    Closer
+    Further
+    Whole
+}
+
+priv fn any_old(mut t: std.Tape) -> Old {
+    match t.pick(20) {
+        0 => .Page(PAGES[t.pick(5)]), 1 => .Lot(any_lot(mut t)), 2 => .Slot { kit: any_kit(mut t), slot: t.pick(3) }, 3 => .Sides(any_side(mut t))
+        4 => .Cast(t.pick(3)), 5 => .Auto, 6 => .Sound, 7 => .Closer, 8 => .Further, 9 => .Whole
+        _ => .Did(any_deed(mut t))
+    }
+}
+
+/// Where a deed has its button, and what the button's name begins with and has in it. Nothing where there was none.
+priv fn button_of(p: rules.Profile, d: Deed) -> Option<(Tab, Side, str, str)> {
+    let army = p.army()
+    match d {
+        .BuyLevels { slot, .. } => if slot < army.len { .Some((.Battle, .Skills, "Buy", " of ${army[slot].kind.name()} ")) } else { .None }
+        .TakeUnit(kind) => match p.offer() {
+            .Two { a, b, .. } if a == kind || b == kind => .Some((.Battle, .Skills, "Take the ${kind.name()}", ""))
+            _ => .None
+        }
+        .Reroll => if p.offer() is .Two { .. } { .Some((.Battle, .Skills, "Swap both", "")) } else { .None }
+        .StartBoost => .Some((.Battle, .Skills, "Boost", ""))
+        .Summon(pull) => .Some((.Arsenal, .Skills, if pull is .One { "Summon a skill" } else { "Summon ten skills" }, ""))
+        .LevelSkill(s) => if p.mastery(s) is .Unknown { .None } else { .Some((.Arsenal, .Skills, "Level up ${s.name()}, ", "")) }
+        .Equip { slot, skill } => if p.mastery(skill) is .Unknown || slot >= p.skill_slots().len || p.skill_slots().to_vec().contains(.Some(skill)) { .None } else { .Some((.Arsenal, .Skills, "Put ${skill.name()} in slot ${slot + 1}", "")) }
+        .BuySkillSlot => if p.skill_slot_price() is .None { .None } else { .Some((.Arsenal, .Skills, "Open skill slot", "")) }
+        .Reveal => if p.next_reveal() is .None { .None } else { .Some((.Prestige, .Skills, "Reveal", "")) }
+        .BuyUpgrade(u) => if p.is_revealed(u) && u.price(p.rank(u)) is .Some(_) { .Some((.Prestige, .Skills, "Raise ${u.name()} ", "")) } else { .None }
+        .OpenPath(s) => if p.path(s) is .Closed { .Some((.Prestige, .Skills, "Open the path of the ${s.name()}", "")) } else { .None }
+        .BuyStep(s) => if p.path_next(s) is .Buying(_) { .Some((.Prestige, .Skills, "${s.name()}: ", "")) } else { .None }
+        .Prestige => .Some((.Prestige, .Skills, "Prestige for ", ""))
+        .Travel(z) => if z == 0 || z == p.zone() || z > 10 { .None } else { .Some((.Map, .Skills, "Travel to zone $z", "")) }
+        .ClaimQuest(i) => if i < rules.DAILY { .Some((.Quests, .Skills, "Claim ", " for: ${p.quests()[i].goal.text()}")) } else { .None }
+        .OpenChest => .Some((.Quests, .Skills, "Open the chest", ""))
+        .ClaimAway => .None
+        .SummonHeroes(pull) => .Some((.Heroes, .Skills, if pull is .One { "Summon a hero" } else { "Summon ten heroes" }, ""))
+        .LevelHero(h) => if p.hero(h) is .None { .None } else { .Some((.Heroes, .Skills, "Level up ${h.name()}", "")) }
+        .EquipHero { slot, hero } => if p.hero(hero) is .None || slot >= p.hero_slots().len || p.hero_slots().to_vec().contains(.Some(hero)) { .None } else { .Some((.Heroes, .Skills, "Put ${hero.name()} in slot ${slot + 1}", "")) }
+        .BuyHeroSlot => if p.hero_slot_price() is .None { .None } else { .Some((.Heroes, .Skills, "Open hero slot", "")) }
+        .SummonTowers(pull) => if p.towers_closed() is .Some(_) { .None } else { .Some((.Arsenal, .Towers, if pull is .One { "Summon a tower" } else { "Summon ten towers" }, "")) }
+        .EquipTower { slot, tower } => if p.tower(tower) is .None || slot >= p.tower_slots().len || p.tower_slots().to_vec().contains(.Some(tower)) { .None } else { .Some((.Arsenal, .Towers, "Put ${tower.name()} in slot ${slot + 1}", "")) }
+        .BuyTowerSlot => if p.towers_closed() is .Some(_) || p.tower_slot_price() is .None { .None } else { .Some((.Arsenal, .Towers, "Open tower slot", "")) }
+    }
+}
+
+/// Presses the first button whose name fits, if there is one. `gone` is a button that the screen has lost.
+priv fn Bench.finds(mut b: Bench, start: str, has: str, gone: str) -> bool {
+    for f in b.buttons() {
+        if f.name.starts_with(start) && f.name.contains(has) && (gone.is_empty() || !f.name.starts_with(gone)) {
+            b.click(f.rect.x + f.rect.w / 2.0, f.rect.y + f.rect.h / 2.0)
+            return true
+        }
+    }
+    false
+}
+
+/// Presses the way to a page and to one side of it.
+priv fn Bench.walks(mut b: Bench, tab: Tab, side: Side, gone: str) -> bool {
+    if tab is .Battle { return true }
+    if !b.finds(tab.name(), "", gone) { return false }
+    match tab { .Arsenal => b.finds(match side { .Skills => "Show skills", .Towers => "Show towers" }, "", gone), _ => true }
+}
+
+/// Presses until the lot is this one.
+priv fn Bench.lots(mut b: Bench, lot: rules.Lot, gone: str) -> bool {
+    for _ in 0..3u64 { if b.app.lot != lot && !b.finds("Buy ${lot_name(b.app.lot)} at a time", "", gone) { return false } }
+    b.app.lot == lot
+}
+
+/// Whether a random old button still has its way, and does the same at the end of it.
+priv fn reached_by_presses(mut t: std.Tape, players: [Player], mut b: Bench, gone: str) -> bool {
+    b.app = App.new(players[t.pick(players.len)].clone(), 1)
+    b.app.allow(rules.SHIPPED)
+    b.app.player.auto = false
+    let _ = Deed.ClaimAway.attempt(mut b.app.player.profile)
+    b.look()
+    let p = b.app.player.profile.clone()
+    match any_old(mut t) {
+        .Did(deed) => {
+            let .Some((tab, side, start, has)) = button_of(p, deed) else { return true }
+            // Before its level a page isn't there, which tabs_tests.blood is about.
+            if !(tab is .Battle) && !tab.open(p) { return true }
+            let refused = deed.attempt(mut p)
+            if !b.walks(tab, side, gone) { return false }
+            let there = match deed {
+                .BuyLevels { lot, .. } => b.lots(lot, gone)
+                .TakeUnit(_) | .Reroll => b.finds("New unit", "", gone)
+                .OpenPath(_) => b.finds("Closed paths", "", gone)
+                .Travel(z) => z <= p.zones_open() + 1 || b.finds("Later zones", "", gone)
+                .Equip { slot, .. } | .EquipHero { slot, .. } | .EquipTower { slot, .. } => b.finds("Fill slot ${slot + 1}", "", gone)
+                _ => true
+            }
+            if !there || !b.finds(start, has, gone) { return false }
+            if refused is .Some(r) { return b.app.notice.refused && b.app.notice.text == r.text() && b.app.player.profile == p }
+            if deed is .Prestige | .Travel(_) { if b.app.asked != .Some(deed) || !b.finds(start, "?", gone) { return false } }
+            b.app.player.profile == p
+        }
+        .Page(tab) => !tab.open(p) || (b.walks(tab, .Skills, gone) && b.app.tab == tab && b.finds(BACK, "", gone) && b.app.tab is .Battle)
+        .Lot(lot) => b.lots(lot, gone)
+        .Slot { kit, slot } => {
+            let (tab, side, open) = match kit { .Skills => (Tab.Arsenal, Side.Skills, p.skill_slots().len), .Heroes => (Tab.Heroes, Side.Skills, p.hero_slots().len), .Towers => (Tab.Arsenal, Side.Towers, p.tower_slots().len) }
+            if !tab.open(p) || slot >= open || (side is .Towers && p.towers_closed() is .Some(_)) { return true }
+            b.walks(tab, side, gone) && b.finds("Fill slot ${slot + 1}", "", gone) && b.app.slot_of(kit) == slot
+        }
+        .Sides(side) => !Tab.Arsenal.open(p) || (b.walks(.Arsenal, side, gone) && b.app.side == side)
+        .Cast(slot) => {
+            if !Tab.Arsenal.open(p) || slot >= p.skill_slots().len { return true }
+            if p.skill_slots()[slot] is .Some(s) { b.finds("Cast ${s.name()}", "", gone) && b.app.cooldowns[s.ix()] > 0.0 }
+            else { b.finds("Skill slot ${slot + 1} is empty", "", gone) && b.app.tab is .Arsenal && b.app.side is .Skills && b.app.slot == slot }
+        }
+        // Without a skill there is nothing that could cast itself.
+        .Auto => p.skill_slots().to_vec().all({ s => s is .None }) || (b.finds("Cast skills by themselves", "", gone) && b.app.player.auto)
+        .Sound => b.finds("Sound settings", "", gone) && b.app.tuning
+        .Closer => { b.press(.Char { ch: '+' }); b.app.field.camera.zoom > 1.0 }
+        .Further => { b.press(.Char { ch: '+' }); b.press(.Char { ch: '-' }); near(b.app.field.camera.zoom, 1.0) }
+        .Whole => { b.press(.Char { ch: '+' }); b.finds("Show the whole field", "", gone) && b.app.field.camera == art.View {} }
+    }
+}
+
+test "everything that the old screen could do is still a few presses away" {
+    let players = [Player.new(1, SAMPLE_NOW), sample_leader(), tycoon()]
+    let b = Bench.plain(400.0, 6000.0)
+    verify.property(seed: 41, trials: 600) { mut t => reached_by_presses(mut t, players, mut b, "") }
+    for gone in ["Swap both", "Closed paths", "Buy x1 at a time", "Later zones", "Show towers"] {
+        verify.breaks("a screen without $gone", verify.check(.{ seed: 41, trials: 900, shrink_replays: 20 }) { mut t => reached_by_presses(mut t, players, mut b, gone) }, .{}).assert_caught()
+    }
+}

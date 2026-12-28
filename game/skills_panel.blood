@@ -40,30 +40,35 @@ priv fn cast_button(a: App, mut v: ui.View<Msg>, slot: u64, skill: rules.Skill) 
 }
 
 pub fn skills_rows(a: App, mut v: ui.View<Msg>) {
+    let p = a.player.profile
     summoner(a, mut v, .Skills)
     slot_picker(a, mut v, .Skills)
     for i in 0..rules.SKILLS.len {
         let skill = rules.SKILLS[i]
-        if a.player.profile.mastery(skill) is .Known { level: n, copies } { v.row_ix(i, slab(mut v)) { mut v => known(a, mut v, skill, n, copies) } }
+        if p.mastery(skill) is .Known { level: n, copies } { v.col_ix(i, card_box(mut v)) { mut v => known(a, mut v, skill, n, copies) } }
     }
-    subheading(mut v, "unknown", "Not found yet")
-    for i in 0..rules.SKILLS.len {
-        let skill = rules.SKILLS[i]
-        if a.player.profile.mastery(skill) is .Unknown { v.row_ix(i, slab(mut v)) { mut v =>
-            icon(a, mut v, "icon", .Skill(skill), 30.0)
-            lines(mut v, "text", skill.name(), ["${rarity(skill.rarity())}. ${effect(skill)}"])
-        } }
+    let lost = [s for s in rules.SKILLS if p.mastery(s) is .Unknown]
+    let open = a.more == .Some(.Unknown)
+    if !lost.is_empty() { fold(mut v, "unknown", "Not found yet", "${lost.len()} skills", [], open, .Opened(.Unknown)) }
+    if !open { return }
+    for s in lost {
+        v.row_at("lost", s.ix(), loose_box(mut v)) { mut v =>
+            icon(a, mut v, "icon", .Skill(s), ICON)
+            lines(mut v, "text", s.name(), ["${rarity(s.rarity())}. ${effect(s)}"])
+        }
     }
 }
 
 priv fn known(a: App, mut v: ui.View<Msg>, skill: rules.Skill, n: u32, copies: u32) {
-    icon(a, mut v, "icon", .Skill(skill), ICON)
-    nameplate(mut v, skill.name(), skill.rarity(), level(n))
-    let need = rules.copies_needed(n)
-    let up = Press { name: "Level up ${skill.name()}, $copies of $need copies", main: "Level up", sub: "$copies/$need copies" }
-    deed_button(a, mut v, "level", .Fixed { pt: 80.0 }, up, .LevelSkill(skill))
-    let at: Option<u64> = .None
-    let slots = a.player.profile.skill_slots()
-    for i in 0..slots.len { if slots[i] == .Some(skill) { at = .Some(i) } }
-    equip_button(a, mut v, .Skills, skill.name(), at, .Equip { slot: a.slot, skill })
+    v.row("line", row_box()) { mut v =>
+        card_front(a, mut v, .Skill(skill), skill.name(), skill.rarity(), level(n), .Skill(skill))
+        let need = rules.copies_needed(n)
+        let up = Press { name: "Level up ${skill.name()}, $copies of $need copies", main: "Level up", sub: "$copies/$need copies" }
+        deed_button(a, mut v, "level", .Fixed { pt: LEVEL_W }, up, .LevelSkill(skill))
+        let at: Option<u64> = .None
+        let slots = a.player.profile.skill_slots()
+        for i in 0..slots.len { if slots[i] == .Some(skill) { at = .Some(i) } }
+        equip_button(a, mut v, .Skills, skill.name(), at, .Equip { slot: a.slot, skill })
+    }
+    if a.more == .Some(.Skill(skill)) { card_back(mut v, ["${rarity(skill.rarity())}. ${effect(skill)}"]) }
 }

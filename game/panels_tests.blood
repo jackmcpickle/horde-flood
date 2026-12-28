@@ -187,6 +187,7 @@ test "crowns buy upgrades, reveals and steps" {
     b.click_on("Raise Cash Multiplier")
     b.click_on("Reveal")
     b.click_on("Warrior: ")
+    b.click_on("Closed paths")
     b.click_on("Open the path of the Wizard")
     let q = b.app.player.profile
     assert q.rank(.CashMultiplier) == p.rank(.CashMultiplier) + 1 && q.next_reveal() != p.next_reveal()

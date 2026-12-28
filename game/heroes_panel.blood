@@ -9,45 +9,46 @@ pub fn heroes_rows(a: App, mut v: ui.View<Msg>) {
     }
     summoner(a, mut v, .Heroes)
     slot_picker(a, mut v, .Heroes)
-    note(mut v, "next", "$NEXT_BATTLE $EVERY_SOLDIER")
-    let (damage, health) = (p.army_damage(), p.army_health())
+    note(mut v, "next", NEXT_BATTLE)
     for i in 0..rules.HEROES.len {
         let h = rules.HEROES[i]
-        if p.hero(h) is .Some(card) { v.col_ix(i, slab(mut v)) { mut v => hero_card(a, mut v, h, card, h.champion(card, damage, health)) } }
+        if p.hero(h) is .Some(card) { v.col_ix(i, card_box(mut v)) { mut v => hero_card(a, mut v, h, card) } }
     }
-    subheading(mut v, "unknown", "Not found yet")
-    for i in 0..rules.HEROES.len {
-        let h = rules.HEROES[i]
-        if p.hero(h) is .None { v.row_ix(i, slab(mut v)) { mut v =>
-            icon(a, mut v, "icon", .Hero(h), 30.0)
+    let lost = [h for h in rules.HEROES if p.hero(h) is .None]
+    let open = a.more == .Some(.Unknown)
+    if !lost.is_empty() { fold(mut v, "unknown", "Not found yet", "${lost.len()} heroes", [], open, .Opened(.Unknown)) }
+    if !open { return }
+    for h in lost {
+        v.row_at("lost", h.ix(), loose_box(mut v)) { mut v =>
+            icon(a, mut v, "icon", .Hero(h), ICON)
             lines(mut v, "text", h.name(), ["${rarity(h.rarity())}, ${role(h.row().role)}. ${ability(h, .First)}"])
-        } }
+        }
     }
 }
 
-priv fn hero_card(a: App, mut v: ui.View<Msg>, h: rules.Hero, card: rules.HeroCard, now: rules.Champion) {
+priv fn hero_card(a: App, mut v: ui.View<Msg>, h: rules.Hero, card: rules.HeroCard) {
+    let p = a.player.profile
     let name = h.name()
-    let row = h.row()
     let cap = rules.level_cap(card.stars())
-    v.row("top", ui.Box { gap: GAP, align: .Center }) { mut v =>
-        icon(a, mut v, "icon", .Hero(h), ICON)
-        nameplate(mut v, name, h.rarity(), "Level ${card.level} / $cap")
+    v.row("line", row_box()) { mut v =>
+        card_front(a, mut v, .Hero(h), name, h.rarity(), "Level ${card.level} / $cap", .Hero(h))
         let up = if card.level >= rules.MAX_HERO_LEVEL { Press { name: name.clone(), main: "Top" } } else if card.level >= cap {
-            Press { name: "Level up $name", main: "Level up", sub: "needs a star" }
+            Press { name: "Level up $name", main: "Level up", sub: "needs star" }
         } else {
             let cost = medals(rules.medal_price(card.level))
             Press { name: "Level up $name for $cost", main: "Level up", sub: cost.clone() }
         }
-        deed_button(a, mut v, "level", .Fixed { pt: 80.0 }, up, .LevelHero(h))
+        deed_button(a, mut v, "level", .Fixed { pt: LEVEL_W }, up, .LevelHero(h))
         let at: Option<u64> = .None
-        let slots = a.player.profile.hero_slots()
+        let slots = p.hero_slots()
         for i in 0..slots.len { if slots[i] == .Some(h) { at = .Some(i) } }
         equip_button(a, mut v, .Heroes, name, at, .EquipHero { slot: a.hero_slot, hero: h })
     }
+    if a.more != .Some(.Hero(h)) { return }
+    let now = h.champion(card, p.army_damage(), p.army_health())
     let (hits, health) = (rules.fmt_number(now.stats.damage.to_f64()), rules.fmt_number(now.stats.hp.to_f64()))
-    note(mut v, "body", "${row.title}, ${role(row.role)}. $hits damage, $health health")
-    note(mut v, "now", "Now: ${ability(h, now.form)}")
-    note(mut v, "form", next_form(h, now.form))
-    note(mut v, "stars", star_line(card.copies))
-    note(mut v, "owned", "Owned: ${bonus(h.owned_power(card))}")
+    card_back(mut v, [
+        "${rarity(h.rarity())} ${h.row().title}, ${role(h.row().role)}", "$hits damage, $health health", ability(h, now.form), next_form(h, now.form)
+        star_line(card.copies), "Owned: ${bonus(h.owned_power(card))}, in a slot or not"
+    ])
 }

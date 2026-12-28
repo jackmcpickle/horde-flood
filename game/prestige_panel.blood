@@ -3,63 +3,76 @@ namespace game
 
 pub fn prestige_rows(a: App, mut v: ui.View<Msg>) {
     let p = a.player.profile
-    v.col("now", ui.Box { align: .Start, ..slab(mut v) }) { mut v =>
-        note(mut v, "lead", PRESTIGE_LEAD)
+    v.col("now", ui.Box { style: v.style(slab_style()), gap: GAP_SMALL, pad: ui.Insets.all(GAP) }) { mut v =>
         let due = crowns(p.crowns_due())
         let refused = Deed.Prestige.refusal(p)
         let sub = if refused is .Some(r) { r.text() } else { "+$due" }
         press(mut v, "prestige", .Fill, Press { name: "Prestige for $due", main: "Prestige", sub, refused }, .Asked(.Prestige))
-        note(mut v, "kept", if a.champions() { KEPT_ALL } else { KEPT })
-        note(mut v, "lost", LOST)
+        let open = a.more == .Some(.Kept)
+        fold(mut v, "lead", PRESTIGE_LEAD, "What you keep, and what you lose", [], open, .Opened(.Kept))
+        if open {
+            note(mut v, "kept", if a.champions() { KEPT_ALL } else { KEPT })
+            note(mut v, "lost", LOST)
+        }
     }
     subheading(mut v, "upgrades", "Upgrades")
     for i in 0..rules.UPGRADES.len {
         let u = rules.UPGRADES[i]
-        if p.is_revealed(u) { v.row_ix(i, slab(mut v)) { mut v => upgrade(a, mut v, u) } }
+        if p.is_revealed(u) { v.row_ix(i, line_box(mut v)) { mut v => upgrade(a, mut v, u) } }
     }
     if p.next_reveal() is .Some(u) {
         let cost = crowns(u.reveal_price())
         deed_button(a, mut v, "reveal", .Fill, Press { name: "Reveal ${u.name()} for $cost", main: "Reveal ${u.name()}", sub: cost.clone() }, .Reveal)
     }
     subheading(mut v, "paths", "Unit paths")
-    for i in 0..rules.SOLDIERS.len { v.row_at("path", i, slab(mut v)) { mut v => path(a, mut v, rules.SOLDIERS[i]) } }
+    // Those begun first; the rest wait behind a press.
+    let closed: u64 = 0
+    for s in rules.SOLDIERS { if p.path(s) is .Closed { closed += 1 } else { path_row(a, mut v, s) } }
+    if closed == 0 { return }
+    let open = a.more == .Some(.Paths)
+    fold(mut v, "closed", "Closed paths", counted(closed, "unit", "units"), [], open, .Opened(.Paths))
+    if !open { return }
+    for s in rules.SOLDIERS { if p.path(s) is .Closed { path_row(a, mut v, s) } }
 }
 
 priv fn upgrade(a: App, mut v: ui.View<Msg>, u: rules.Upgrade) {
     let rank = a.player.profile.rank(u)
     let now = u.effect(rank)
-    let rank_line = "Level $rank of ${u.max()}"
+    let name_line = "${u.name()} $rank/${u.max()}"
     match u.price(rank) {
         .None => {
-            lines(mut v, "text", u.name(), [now, rank_line])
-            deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, Press { name: "${u.name()} is at the top", main: "Top" }, .BuyUpgrade(u))
+            lines(mut v, "text", name_line, [now])
+            deed_button(a, mut v, "buy", .Fixed { pt: COST_W }, Press { name: "${u.name()} is at the top", main: "Top" }, .BuyUpgrade(u))
         }
         .Some(cost) => {
             let next = u.effect(rank + 1)
-            lines(mut v, "text", u.name(), ["$now to $next", rank_line])
+            lines(mut v, "text", name_line, ["$now to $next"])
             let name = "Raise ${u.name()} from $now to $next for ${crowns(cost)}"
-            deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, Press { name, main: "Raise", sub: crowns(cost) }, .BuyUpgrade(u))
+            deed_button(a, mut v, "buy", .Fixed { pt: COST_W }, Press { name, main: "Raise", sub: crowns(cost) }, .BuyUpgrade(u))
         }
     }
 }
 
+/// The soldier's path on a line: how far it is bought, and the button for what comes next.
+pub fn path_row(a: App, mut v: ui.View<Msg>, s: rules.Soldier) { v.row_at("path", s.ix(), line_box(mut v)) { mut v => path(a, mut v, s) } }
+
 priv fn path(a: App, mut v: ui.View<Msg>, s: rules.Soldier) {
     let p = a.player.profile
     let name = s.name()
-    let done = if p.path(s) is .Open(n) { "Step $n of ${rules.STEPS}" } else { "Closed" }
+    let done = if p.path(s) is .Open(n) { "$name $n/${rules.STEPS}" } else { name.clone() }
     icon(a, mut v, "icon", .Unit(s), ICON)
     match p.path_next(s) {
         .Opening { price: cost } => {
-            lines(mut v, "text", name, ["${rules.STEPS} steps to buy in order", "Closed"])
-            deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, Press { name: "Open the path of the $name for ${crowns(cost)}", main: "Open", sub: crowns(cost) }, .OpenPath(s))
+            lines(mut v, "text", done, ["${rules.STEPS} steps to buy"])
+            deed_button(a, mut v, "buy", .Fixed { pt: COST_W }, Press { name: "Open the path of the $name for ${crowns(cost)}", main: "Open", sub: crowns(cost) }, .OpenPath(s))
         }
         .Buying(next) => {
-            lines(mut v, "text", name, [step(next), done])
-            deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, Press { name: "$name: ${step(next)} for ${crowns(next.price)}", main: "Buy", sub: crowns(next.price) }, .BuyStep(s))
+            lines(mut v, "text", done, [step(next)])
+            deed_button(a, mut v, "buy", .Fixed { pt: COST_W }, Press { name: "$name: ${step(next)} for ${crowns(next.price)}", main: "Buy", sub: crowns(next.price) }, .BuyStep(s))
         }
         .Finished => {
-            lines(mut v, "text", name, ["Every step bought", done])
-            deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, Press { name: "The path of the $name is finished", main: "Top" }, .BuyStep(s))
+            lines(mut v, "text", done, ["Every step bought"])
+            deed_button(a, mut v, "buy", .Fixed { pt: COST_W }, Press { name: "The path of the $name is finished", main: "Top" }, .BuyStep(s))
         }
     }
 }

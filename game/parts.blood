@@ -119,9 +119,24 @@ pub fn icon(a: App, mut v: ui.View<Msg>, key: str, who: Portrait, size: f32) {
     v.decorative()
 }
 
-/// A row on raised slate.
-pub fn slab(mut v: ui.View<Msg>) -> ui.Box {
-    ui.Box { gap: GAP, align: .Center, pad: ui.Insets.all(GAP), style: v.style(slab_style()) }
+/// One compact line on raised slate, and a slab that opens below its first line.
+pub fn line_box(mut v: ui.View<Msg>) -> ui.Box { ui.Box { style: v.style(slab_style()), ..row_box() } }
+/// A line that grows with its words.
+pub fn loose_box(mut v: ui.View<Msg>) -> ui.Box { ui.Box { h: .Hug, min_h: ROW_H, ..line_box(mut v) } }
+pub fn card_box(mut v: ui.View<Msg>) -> ui.Box { ui.Box { style: v.style(slab_style()) } }
+
+/// A line that shows more below it when it is pressed. `purse` stands at its end, a line for each.
+pub fn fold(mut v: ui.View<Msg>, key: str, title: str, story: str, purse: [str], open: bool, msg: Msg) {
+    v.row(key, ui.Box { h: .Fixed { pt: TOUCH } }) { mut v =>
+        let more = if purse.len > 0 { ". ${std.text.join(purse.to_vec(), ", ")}" } else { "" }
+        opener(mut v, "what", "$title, $story$more", open, msg) { mut v =>
+            v.text_box("sign", if open { "–" } else { "+" }, .Fixed { pt: 12.0 }, .Hug, v.style(text_style(TEXT_BIG, ui.FACE_SEMIBOLD, INK_DIM)))
+            lines(mut v, "text", title, [story.clone()])
+            v.col("purse", ui.Box { w: .Hug, align: .End, gap: 1.0 }) { mut v =>
+                for i in 0..purse.len { v.col_ix(i, ui.Box { w: .Hug }) { mut v => v.text("line", purse[i], v.style(count_style(TEXT_SMALL, TORCH))) } }
+            }
+        }
+    }
 }
 
 /// Two or three lines that share what width is left.

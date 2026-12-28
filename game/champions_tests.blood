@@ -130,11 +130,12 @@ test "a refused hero or tower button says why, and nothing changes" {
 
 test "a card tells rarity, stars, level, what it does and what it gives the army" {
     let b = Bench.leader(.Heroes, .Skills)
-    let p = b.app.player.profile
+    let p = b.app.player.profile.clone()
     let cards: u64 = 0
     for h in rules.HEROES {
         let .Some(card) = p.hero(h) else { continue }
         cards += 1
+        b.click_on("${h.name()}, ${rarity(h.rarity())}")
         assert b.shows(h.name()) && b.shows(ability(h, rules.form_at(card.stars()))) && b.shows(next_form(h, rules.form_at(card.stars())))
         assert b.shows(star_line(card.copies)) && b.shows("Owned: ${bonus(h.owned_power(card))}")
     }
@@ -142,6 +143,7 @@ test "a card tells rarity, stars, level, what it does and what it gives the army
     for t in rules.TOWERS {
         let .Some(card) = c.app.player.profile.tower(t) else { continue }
         cards += 1
+        c.click_on("${t.name()}, ${rarity(t.rarity())}")
         assert c.shows(t.name()) && c.shows(tower_effect(t)) && c.shows("Owned: ${bonus(t.owned_power(card))}")
     }
     assert cards > 8

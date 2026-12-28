@@ -1,20 +1,24 @@
 /// The map: the zones and what they are like, and the Blessings they give.
 namespace game
 
-/// Zones on the list, though there are more once these are open.
+/// Zones on the whole list, though there are more once these are open.
 priv const LISTED: u32 = 10
 
 pub fn map_rows(a: App, mut v: ui.View<Msg>) {
     let p = a.player.profile
     note(mut v, "here", "Zone ${p.zone()}, level ${a.field.level()}: ${rules.map_name(rules.map_for(a.field.level()))}")
-    for z in 1..=std.num.max(p.zones_open() + 1, LISTED) {
-        if z > rules.MAX_ZONE { break }
-        v.row_ix(z.to_u64(), slab(mut v)) { mut v => zone(a, mut v, z) }
+    // The open zones and the next. Those after it are behind a press.
+    let near = std.num.min(p.zones_open() + 1, rules.MAX_ZONE)
+    for z in 1..=near { zone(a, mut v, z) }
+    if near < LISTED {
+        let open = a.more == .Some(.Zones)
+        fold(mut v, "later", "Later zones", "${near + 1} to $LISTED", [], open, .Opened(.Zones))
+        if open { for z in near + 1..=LISTED { zone(a, mut v, z) } }
     }
     subheading(mut v, "blessings", "Blessings, yours for good")
     let all = [rules.Blessing.DoubleCrowns, .TripleCrowns, .DoubleCash]
     for i in 0..all.len {
-        v.row_at("blessing", i, slab(mut v)) { mut v =>
+        v.row_at("blessing", i, line_box(mut v)) { mut v =>
             let has = p.has(all[i])
             lines(mut v, "text", blessing(all[i]), [if has { "Earned in zone ${blessing_zone(all[i])}" } else { "Clear level ${rules.ZONE_LEVELS} of zone ${blessing_zone(all[i])}" }])
             v.text("state", if has { "Yours" } else { "Not yet" }, v.style(text_style(TEXT, ui.FACE_SEMIBOLD, if has { TORCH } else { INK_DIM })))
@@ -22,13 +26,14 @@ pub fn map_rows(a: App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn zone(a: App, mut v: ui.View<Msg>, z: u32) {
+priv fn zone(a: App, mut v: ui.View<Msg>, z: u32) { v.row_ix(z.to_u64(), line_box(mut v)) { mut v => zone_line(a, mut v, z) } }
+
+priv fn zone_line(a: App, mut v: ui.View<Msg>, z: u32) {
     let p = a.player.profile
     let open = z <= p.zones_open()
     let best = p.cleared_in(z)
-    let story = if !open { "Clear level ${rules.ZONE_LEVELS} of zone ${z - 1}" } else if best == 0 { "Nothing cleared yet" } else { "Best level: $best" }
     let odds = "Horde x${rules.fmt_number(rules.orc_health(1, z))}, gold x${rules.fmt_number(rules.zone_gold(z))}"
-    lines(mut v, "text", "Zone $z", [story, odds])
+    lines(mut v, "text", if best > 0 { "Zone $z, best level $best" } else { "Zone $z" }, [if open { odds.clone() } else { "Clear level ${rules.ZONE_LEVELS} of zone ${z - 1}" }])
     let deed = Deed.Travel(z)
     let refused = deed.refusal(p)
     let here = z == p.zone()
@@ -37,5 +42,5 @@ priv fn zone(a: App, mut v: ui.View<Msg>, z: u32) {
         main: if here { "Here" } else if open { "Travel" } else { "Locked" }
         refused: if here { .None } else { refused }, chosen: here
     }
-    press(mut v, "travel", .Fixed { pt: BUY_W }, face, .Asked(deed))
+    press(mut v, "travel", .Fixed { pt: COST_W }, face, .Asked(deed))
 }
