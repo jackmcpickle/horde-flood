@@ -1,0 +1,187 @@
+/// Every way of fighting, one at a time. The fighters stand on the open range, far from any wall.
+namespace sim
+
+/// A still battle whose orcs have `hp` and neither walk nor strike.
+priv fn dummies(hp: f32) -> Battle {
+    let p = plan(RANGE, 1)
+    for f in mut p.bands { f.stats = rules.Stats { hp, speed: 0.0, aggro: 0.0, ..f.stats } }
+    Battle.new(rules.Plan { pour: 0.0, troops: all_troops(0.0), ..p })
+}
+
+/// What orc `id` has lost so far.
+priv fn lost(b: Battle, id: u32, hp: f32) -> f32 { match who(b, id) { .Some(i) => hp - b.bodies.hp[i], .None => hp } }
+
+test "a warrior walks up to an orc and cuts down that one only" {
+    let b = dummies(1000.0)
+    let near = put_foe(mut b, 0, 7.0, 10.0)
+    let next = put_foe(mut b, 0, 7.3, 9.75)
+    let _ = put_man(mut b, 0, 7.0, 10.8)
+    run(mut b, 75)
+    assert lost(b, near, 1000.0) >= 5.0
+    assert lost(b, next, 1000.0) == 0.0
+}
+
+test "with the cleave upgrade a warrior cuts the orcs beside his target too" {
+    let b = dummies(1000.0)
+    b.stats[0].splash = 0.4
+    let near = put_foe(mut b, 0, 7.0, 10.0)
+    let next = put_foe(mut b, 0, 7.3, 9.9)
+    let _ = put_man(mut b, 0, 7.0, 10.4)
+    run(mut b, 40)
+    assert lost(b, near, 1000.0) > 0.0 && lost(b, next, 1000.0) > 0.0
+}
+
+test "a valkyrie's spin strikes on every side of her" {
+    let b = dummies(1000.0)
+    let ids = [put_foe(mut b, 0, 6.7, 10.0), put_foe(mut b, 0, 7.3, 10.0), put_foe(mut b, 0, 7.0, 9.7), put_foe(mut b, 0, 7.0, 10.3)]
+    let _ = put_man(mut b, 6, 7.0, 10.0)
+    run(mut b, 25)
+    for id in ids { assert lost(b, id, 1000.0) > 7.0 }
+}
+
+test "an archer's arrow goes through two orcs and stops" {
+    let b = dummies(1000.0)
+    b.stats[1].spread = 0.0
+    let ids = [put_foe(mut b, 0, 7.0, 9.0), put_foe(mut b, 0, 7.0, 8.5), put_foe(mut b, 0, 7.0, 8.0)]
+    let _ = put_man(mut b, 1, 7.0, 10.8)
+    b.bodies.cool[3] = 0.0
+    run(mut b, 14)
+    assert lost(b, ids[0], 1000.0) == 4.0 && lost(b, ids[1], 1000.0) == 4.0
+    assert lost(b, ids[2], 1000.0) == 0.0
+}
+
+test "a wall stops an arrow, and nobody shoots at what he can't see" {
+    // A rock lies across the middle of the range, from y 11 to 13.
+    let b = still(RANGE)
+    b.shots.push(Shot { kind: .Archer, at: Spot { x: 7.0, y: 10.0 }, vel: Spot { x: 0.0, y: 11.0 }, life: 5.0, pierce: 1, hit: Hit { from: Spot { x: 0.0, y: 0.0 } } })
+    run(mut b, 5)
+    assert b.shots.is_empty()
+    let _ = put_man(mut b, 1, 7.0, 10.6)
+    let _ = put_foe(mut b, 0, 7.0, 13.4)
+    b.stats[10].speed = 0.0
+    b.stats[1].speed = 0.0
+    run(mut b, 40)
+    assert b.shots.is_empty() && b.bodies.swing[0] == 0.0
+}
+
+test "a wizard throws at the pack, not at the nearest orc" {
+    let b = dummies(1000.0)
+    let alone = put_foe(mut b, 0, 7.0, 9.0)
+    let pack = [put_foe(mut b, 0, 8.0, 8.2), put_foe(mut b, 0, 8.25, 8.2), put_foe(mut b, 0, 8.1, 8.45), put_foe(mut b, 0, 8.3, 8.4)]
+    let _ = put_man(mut b, 2, 7.0, 10.9)
+    b.bodies.cool[5] = 0.0
+    let blasts: u64 = 0
+    for _ in 0..30u64 {
+        b.step()
+        for e in b.events { if e is .Blast { .. } { blasts += 1 } }
+    }
+    assert blasts == 1 && lost(b, alone, 1000.0) == 0.0
+    for id in pack { assert lost(b, id, 1000.0) >= 7.0 }
+}
+
+test "a grenade throws orcs back and knocks them down; a brute hardly moves" {
+    let b = dummies(1000.0)
+    let orc = put_foe(mut b, 0, 7.0, 8.0)
+    let elite = put_foe(mut b, 3, 9.5, 8.0)
+    b.grid.sort(b.bodies)
+    for x in [7.0f32, 9.5] { b.burst(Spot { x, y: 8.3 }, 0.6, true, Hit { from: Spot { x, y: 8.3 }, damage: 7.0, force: 4.5 }) }
+    let .Some(i) = who(b, orc) else { return assert false }
+    assert b.bodies.stun[i] > 0.0
+    run(mut b, 25)
+    let .Some(k) = who(b, orc) else { return assert false }
+    let .Some(j) = who(b, elite) else { return assert false }
+    assert 8.0 - b.bodies.y[k] > 0.4
+    assert 8.0 - b.bodies.y[j] < 0.15
+}
+
+test "a flamer burns everybody in front of him, and they go on burning" {
+    let b = dummies(1000.0)
+    let ahead = [put_foe(mut b, 0, 7.0, 9.4), put_foe(mut b, 0, 7.1, 9.1)]
+    let behind = put_foe(mut b, 0, 7.0, 10.9)
+    let _ = put_man(mut b, 4, 7.0, 9.9)
+    run(mut b, 20)
+    for id in ahead {
+        let .Some(i) = who(b, id) else { return assert false }
+        assert b.bodies.fire[i] > 0.0
+    }
+    assert lost(b, behind, 1000.0) == 0.0
+    // Take the flamer away: the fire goes on for a while, then dies.
+    for i in 0..b.bodies.n { if !b.bodies.foe[i] { b.spend(i) } }
+    b.step()
+    let hurt = lost(b, ahead[0], 1000.0)
+    run(mut b, 20)
+    assert lost(b, ahead[0], 1000.0) > hurt
+    run(mut b, 60)
+    let end = lost(b, ahead[0], 1000.0)
+    run(mut b, 10)
+    assert lost(b, ahead[0], 1000.0) == end
+}
+
+test "a shocker stuns, and what is down takes double" {
+    let b = dummies(1000.0)
+    let id = put_foe(mut b, 0, 7.0, 8.0)
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 10.0, stun: 0.9 })
+    assert lost(b, id, 1000.0) == 10.0
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 10.0 })
+    assert lost(b, id, 1000.0) == 30.0
+}
+
+test "a sapper runs in, takes the pack with him and is gone" {
+    let b = dummies(20.0)
+    for k in 0..5u64 { let _ = put_foe(mut b, 0, 6.6 + k.to_f32() * 0.25, 9.0) }
+    let _ = put_man(mut b, 9, 7.0, 10.6)
+    let fell = false
+    for _ in 0..45u64 {
+        b.step()
+        for e in b.events { if e is .Fallen { kind: k, .. } { fell = fell || k is .Sapper } }
+    }
+    assert fell && b.soldiers == 0 && b.killed == 5
+}
+
+test "a javelin lands behind the front rank" {
+    let b = still(RANGE)
+    for s in mut b.stats { s.speed = 0.0 }
+    for t in 0..9u64 { b.stats[t].aggro = 0.0 }
+    let front = put_man(mut b, 0, 7.0, 10.0)
+    let back = [put_man(mut b, 0, 7.0, 10.9), put_man(mut b, 0, 7.25, 10.9), put_man(mut b, 0, 6.75, 10.9)]
+    let _ = put_foe(mut b, 1, 7.0, 8.6)
+    b.bodies.cool[4] = 0.0
+    let seen = false
+    let marks: Vec<Mark> = []
+    for _ in 0..25u64 {
+        b.step()
+        b.marks(mut marks)
+        for m in marks { if m.look is .Javelin { seen = true } }
+    }
+    let struck: u64 = 0
+    for id in back { if lost(b, id, 30.0) > 0.0 { struck += 1 } }
+    assert seen && struck > 0 && lost(b, front, 30.0) == 0.0
+}
+
+test "an elite's sweep strikes six soldiers at most, and sends them flying" {
+    let b = still(RANGE)
+    for s in mut b.stats { s.speed = 0.0 }
+    b.stats[b.plan.troops.len() + 3].splash = 2.0
+    for t in 0..9u64 { b.stats[t].aggro = 0.0 }
+    for k in 0..10u64 { let _ = put_man(mut b, 0, 6.2 + (k % 5).to_f32() * 0.3, 10.0 + (k / 5).to_f32() * 0.3) }
+    let _ = put_foe(mut b, 3, 6.8, 9.55)
+    b.bodies.cool[10] = 0.0
+    let struck: u64 = 0
+    let down: u64 = 0
+    run(mut b, 2)
+    for i in 0..b.bodies.n {
+        if b.bodies.foe[i] { continue }
+        if b.bodies.hp[i] < 30.0 { struck += 1 }
+        if b.bodies.stun[i] > 0.0 { down += 1 }
+    }
+    assert struck == 6 && down == 6
+}
+
+test "orcs strike back, and soldiers fall" {
+    let b = still(RANGE)
+    b.stats[0].damage = 0.0
+    let _ = put_man(mut b, 0, 7.0, 10.0)
+    for k in 0..4u64 { let _ = put_foe(mut b, 0, 6.6 + k.to_f32() * 0.3, 9.6) }
+    run(mut b, 150)
+    assert b.soldiers == 0
+}

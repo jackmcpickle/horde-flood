@@ -1,0 +1,89 @@
+/// The horde as a crowd: it squeezes, spreads, parts and piles up.
+namespace sim
+
+/// How far apart, from side to side, the orcs in rows `top..end` stand.
+priv fn breadth(b: Battle, top: f32, end: f32) -> f32 {
+    let lo: f32 = WIDE
+    let hi: f32 = 0.0
+    for i in 0..b.bodies.n {
+        if !b.bodies.foe[i] || b.bodies.y[i] < top || b.bodies.y[i] >= end { continue }
+        lo = fmin(lo, b.bodies.x[i])
+        hi = fmax(hi, b.bodies.x[i])
+    }
+    fmax(hi - lo, 0.0)
+}
+
+test "the horde squeezes through a pass and spreads out after it" {
+    // The hourglass: its neck is in rows 18 to 22, its lower hall below row 28.
+    let b = Battle.new(rules.Plan { pour: 45.0, troops: [], base_hp: 1.0e6, ..plan(5, 1) })
+    run(mut b, 480)
+    let neck = breadth(b, 9.5, 10.5)
+    let hall = breadth(b, 13.0, 16.0)
+    assert neck > 1.0 && neck < 5.1
+    assert hall > neck * 1.3
+}
+
+test "the horde parts round a rock and uses both sides" {
+    let b = Battle.new(rules.Plan { pour: 40.0, troops: [], base_hp: 1.0e6, ..plan(6, 1) })
+    run(mut b, 330)
+    let left: u32 = 0
+    let right: u32 = 0
+    for i in 0..b.bodies.n {
+        if b.bodies.y[i] < 8.0 || b.bodies.y[i] > 11.0 { continue }
+        if b.bodies.x[i] < 7.5 { left += 1 } else { right += 1 }
+    }
+    assert left > 10 && right > 10
+}
+
+test "a big orc shoulders a small one aside" {
+    let b = still(RANGE)
+    let big = put_foe(mut b, 3, 7.3, 9.0)
+    let small = put_foe(mut b, 0, 7.6, 9.0)
+    b.bodies.stun[0] = 1.0
+    b.bodies.stun[1] = 1.0
+    run(mut b, 6)
+    let .Some(i) = who(b, big) else { return assert false }
+    let .Some(j) = who(b, small) else { return assert false }
+    let gave = b.bodies.x[j] - 7.6
+    assert gave > 0.08 && 7.3 - b.bodies.x[i] < gave * 0.2
+    // And they no longer stand in one another.
+    assert b.bodies.x[j] - b.bodies.x[i] > 0.4
+}
+
+test "two bodies on the very same spot come apart" {
+    let b = still(RANGE)
+    let _ = put_foe(mut b, 0, 7.5, 9.0)
+    let _ = put_foe(mut b, 0, 7.5, 9.0)
+    b.bodies.stun[0] = 1.0
+    b.bodies.stun[1] = 1.0
+    run(mut b, 10)
+    assert std.f32.abs(b.bodies.x[0] - b.bodies.x[1]) > 0.2
+}
+
+test "soldiers walk up, stop short of the gates and hold there" {
+    let b = still(FUNNEL)
+    for k in 0..30u64 { let _ = put_man(mut b, k % 2, 6.0 + (k % 6).to_f32() * 0.5, 8.0 + (k / 6).to_f32() * 0.4) }
+    run(mut b, 260)
+    assert b.soldiers == 30
+    for i in 0..b.bodies.n { assert b.bodies.y[i] > 1.5 && b.bodies.y[i] < 6.0 }
+    let y = b.bodies.y[0]
+    run(mut b, 30)
+    assert std.f32.abs(b.bodies.y[0] - y) < 0.3
+}
+
+test "orcs pile up against a line that holds" {
+    let men = all_troops(0.0)
+    men.truncate(1)
+    men[0].stats.hp = 1.0e9
+    men[0].stats.damage = 0.0
+    men[0].stats.mass = 50.0
+    let b = Battle.new(rules.Plan { pour: 30.0, troops: move men, ..plan(FUNNEL, 1) })
+    // Across the neck, which is six cells wide from row 24 on.
+    for k in 0..24u64 { let _ = put_man(mut b, 0, 6.15 + (k % 12).to_f32() * 0.245, 13.0 + (k / 12).to_f32() * 0.27) }
+    run(mut b, 520)
+    let above: u32 = 0
+    let below: u32 = 0
+    for i in 0..b.bodies.n { if b.bodies.foe[i] { if b.bodies.y[i] < 13.5 { above += 1 } else { below += 1 } } }
+    assert above > 200
+    assert below + b.leaked < above / 5
+}

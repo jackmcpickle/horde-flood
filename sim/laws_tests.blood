@@ -174,7 +174,7 @@ test "the same plan, seed, casts and taps give the same battle" {
 test "the same plan and seed give identical marks after 600 steps, and another seed does not" {
     let ends: Vec<u64> = []
     for seed in [5u64, 5, 6] {
-        let b = Battle.new(rules.Plan { pour: 8.0, ..plan(7, seed) })
+        let b = Battle.new(rules.Plan { pour: 5.0, ..plan(7, seed) })
         run(mut b, 600)
         let marks: Vec<Mark> = []
         ends.push(digest(b, mut marks))
