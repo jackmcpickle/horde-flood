@@ -86,6 +86,21 @@ priv fn read_line(mut p: Profile, key: str, value: str) fails { Unreadable } {
         "boost" => { p.boost = amount(value)? }
         "seen" => { p.seen = number(value)? }
         "luck" => { p.luck = number(value)? }
+        "medals" => { p.medals = number(value)? }
+        "tokens" => { p.tokens = number(value)? }
+        "honoured" => { p.honoured = [small(w)? for w in value.split(" ")] }
+        "hero_summons" => { p.hero_summons = number(value)? }
+        "heroes" => {
+            let all = words(value, HEROES.len())?
+            for i in 0..all.len() { p.heroes[i] = read_hero(all[i])? }
+        }
+        "hero_slots" => { p.hero_slots = [if w == "-" { .None } else { .Some(HEROES[below(w, HEROES.len())?]) } for w in value.split(" ")] }
+        "tower_summons" => { p.tower_summons = number(value)? }
+        "towers" => {
+            let all = words(value, TOWERS.len())?
+            for i in 0..all.len() { p.towers[i] = if all[i] == "-" { .None } else { .Some(TowerCard { copies: small(all[i])? }) } }
+        }
+        "tower_slots" => { p.tower_slots = [if w == "-" { .None } else { .Some(TOWERS[below(w, TOWERS.len())?]) } for w in value.split(" ")] }
         _ => { fail Unreadable {} }
     }
 }
@@ -107,6 +122,12 @@ priv fn read_mastery(w: str) -> Mastery fails { Unreadable } {
     if w == "-" { return .Unknown }
     let (level, copies) = halves(w)?
     .Known { level: small(level)?, copies: small(copies)? }
+}
+
+priv fn read_hero(w: str) -> Option<HeroCard> fails { Unreadable } {
+    if w == "-" { return .None }
+    let (level, copies) = halves(w)?
+    .Some(HeroCard { level: small(level)?, copies: small(copies)? })
 }
 
 priv fn read_quest(w: str) -> Quest fails { Unreadable } {
@@ -137,7 +158,7 @@ priv fn impossible(p: Profile) -> Option<str> {
     if p.chests > CHESTS_A_DAY { return .Some("chests") }
     if p.chest_wait > CHEST_SECONDS { return .Some("chest_wait") }
     if p.boost > BOOST_FULL { return .Some("boost") }
-    .None
+    impossible_champions(p)
 }
 
 /// A zone is open when level 20 of the one before was cleared, and only then.
@@ -173,13 +194,44 @@ priv fn sound_offer(p: Profile) -> bool {
 }
 
 priv fn sound_slots(p: Profile) -> bool {
-    if p.slots.len() == 0 || p.slots.len() > 3 { return false }
-    for i in 0..p.slots.len() {
-        let .Some(s) = p.slots[i] else { continue }
-        if p.mastery(s) is .Unknown { return false }
-        for j in 0..i { if p.slots[j] == .Some(s) { return false } }
-    }
+    for x in p.slots { if x is .Some(s) && p.mastery(s) is .Unknown { return false } }
+    slots_fit(p.slots)
+}
+
+/// One to three slots, and nothing in two of them.
+priv fn slots_fit<T: Eq + Copy>(slots: [Option<T>]) -> bool {
+    if slots.len == 0 || slots.len > 3 { return false }
+    for i in 0..slots.len { for j in 0..i { if slots[i] is .Some(_) && slots[i] == slots[j] { return false } } }
     true
+}
+
+priv fn impossible_champions(p: Profile) -> Option<str> {
+    if p.medals > MAX_TREASURE { return .Some("medals") }
+    if p.tokens > MAX_TREASURE { return .Some("tokens") }
+    if p.honoured.len() > p.cleared.len() { return .Some("honoured") }
+    for i in 0..p.honoured.len() { if p.honoured[i] > p.cleared[i] { return .Some("honoured") } }
+    if p.hero_summons > MAX_TREASURE { return .Some("hero_summons") }
+    if p.tower_summons > MAX_TREASURE { return .Some("tower_summons") }
+    let made: u64 = 0
+    for x in p.heroes {
+        let .Some(c) = x else { continue }
+        if c.level == 0 || c.copies > MAX_COPIES || c.level > level_cap(c.stars()) { return .Some("heroes") }
+        made += 1 + c.copies.to_u64()
+    }
+    // Every hero and every copy came out of the summoner.
+    if made > p.hero_summons { return .Some("heroes") }
+    made = 0
+    for x in p.towers {
+        let .Some(c) = x else { continue }
+        if c.copies > MAX_COPIES { return .Some("towers") }
+        made += 1 + c.copies.to_u64()
+    }
+    if made > p.tower_summons { return .Some("towers") }
+    for x in p.hero_slots { if x is .Some(h) && p.hero(h) is .None { return .Some("hero_slots") } }
+    for x in p.tower_slots { if x is .Some(t) && p.tower(t) is .None { return .Some("tower_slots") } }
+    if !slots_fit(p.hero_slots) { return .Some("hero_slots") }
+    if !slots_fit(p.tower_slots) { return .Some("tower_slots") }
+    .None
 }
 
 priv fn sound_quests(quests: [Quest; 5]) -> bool {

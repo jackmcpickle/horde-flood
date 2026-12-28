@@ -12,6 +12,8 @@ pub enum Refusal {
     NoSuchQuest, QuestUnfinished, QuestClaimed
     ChestNotReady, NoChestsToday
     BoostFull, NothingToClaim
+    NotEnoughMedals, NotEnoughTokens
+    HeroUnknown, TowerUnknown, StarNeeded, TowersClosed
 }
 
 /// The reason in words, for the player.
@@ -29,5 +31,8 @@ pub fn Refusal.text(r: Refusal) -> str {
         .NoSuchQuest => "No such quest", .QuestUnfinished => "Not finished yet", .QuestClaimed => "Already claimed"
         .ChestNotReady => "The chest is not ready", .NoChestsToday => "No more chests today"
         .BoostFull => "The Boost is full", .NothingToClaim => "Nothing to claim"
+        .NotEnoughMedals => "Not enough medals", .NotEnoughTokens => "Not enough tower tokens"
+        .HeroUnknown => "Summon this hero first", .TowerUnknown => "Summon this tower first"
+        .StarNeeded => "Earn another star first", .TowersClosed => "Clear level 20 of zone 1 first"
     }
 }

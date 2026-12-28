@@ -1,0 +1,189 @@
+/// Summoning, raising and fielding heroes and towers. `player`, `funded`, `win`, `offered` and `quest_of` live in
+/// actions_tests.blood, `card` and `copies_for` in heroes_tests.blood.
+namespace rules
+
+/// A player with the flag on who has cleared zone 1, and with these riches only.
+priv fn recruiter(gems: u64, medals: u64, tokens: u64) -> Profile {
+    let p = player()
+    p.set_flags(Flags { champions: true })
+    win(mut p, 20)
+    p.gems = gems
+    p.medals = medals
+    p.tokens = tokens
+    p
+}
+
+/// Gives a hero as if so many had been summoned.
+priv fn give_hero(mut p: Profile, h: Hero, c: HeroCard) {
+    p.heroes[h.ix()] = .Some(c)
+    p.hero_summons += 1 + c.copies.to_u64()
+}
+
+priv fn give_tower(mut p: Profile, t: Tower, copies: u32) {
+    p.towers[t.ix()] = .Some(TowerCard { copies })
+    p.tower_summons += 1 + copies.to_u64()
+}
+
+/// Two heroes and two towers, in slots, with some riches left.
+priv fn commander() -> Profile {
+    let p = recruiter(5000, 4000, 3000)
+    give_hero(mut p, .Wick, card(5, 1))
+    give_hero(mut p, .Umbo, card(20, 3))
+    give_tower(mut p, .Cannon, 3)
+    give_tower(mut p, .StoneFist, 0)
+    p.hero_slots = [.Some(.Umbo), .Some(.Wick)]
+    p.tower_slots = [.Some(.StoneFist), .None, .Some(.Cannon)]
+    p
+}
+
+test "heroes come at level 10 for good, and towers after level 20 of zone 1" {
+    let p = funded(0.0, 0, 0)
+    p.set_flags(Flags { champions: true })
+    win(mut p, 8)
+    assert p.level() == 9 && (try p.summon_heroes(.One)) == .Err(.LevelTooLow)
+    win(mut p, 1)
+    assert p.summon_heroes(.One)?.len() == 1
+    p.prestige()?
+    assert p.level() == 1 && p.heroes_closed() is .None
+    win(mut p, 19)
+    assert (try p.summon_towers(.One)) == .Err(.TowersClosed) && (try p.buy_tower_slot()) == .Err(.TowersClosed)
+    win(mut p, 1)
+    assert p.summon_towers(.One)?.len() == 1 && impossible(p) == .None
+}
+
+test "the first hero and the first tower are free, then gems and tokens pay" {
+    let p = recruiter(0, 0, 0)
+    assert p.hero_price(.One) == 0 && (try p.summon_heroes(.Ten)) == .Err(.NotEnoughGems)
+    p.summon_heroes(.One)?
+    assert (try p.summon_heroes(.One)) == .Err(.NotEnoughGems)
+    p.gems = 1000
+    p.summon_heroes(.One)?
+    assert p.gems() == 900 && p.summon_heroes(.Ten)?.len() == 10 && p.gems() == 0
+    assert p.hero_summoner() == SummonerLevel { level: 2, done: 7 }
+    assert p.tower_price(.One) == 0 && (try p.summon_towers(.Ten)) == .Err(.NotEnoughTokens)
+    p.summon_towers(.One)?
+    p.tokens = 999
+    p.summon_towers(.Ten)?
+    assert p.tokens() == 99 && p.gems() == 0 && (try p.summon_towers(.One)) == .Err(.NotEnoughTokens)
+    // Three summoners, each with its own count.
+    assert p.tower_summoner() == SummonerLevel { level: 2, done: 6 } && p.summoner() == SummonerLevel { level: 1, done: 0 }
+}
+
+test "a second hero or tower of a kind is a copy, and a copy makes the first star" {
+    let p = recruiter(9000, 0, 9000)
+    let (heroes, towers): ([u32; 15], [u32; 15]) = ([0; 15], [0; 15])
+    for _ in 0..5u64 {
+        for h in p.summon_heroes(.Ten)? { heroes[h.ix()] += 1 }
+        for t in p.summon_towers(.Ten)? { towers[t.ix()] += 1 }
+    }
+    for h in HEROES { assert p.hero(h) == (if heroes[h.ix()] == 0 { .None } else { .Some(HeroCard { copies: heroes[h.ix()] - 1 }) }) }
+    for t in TOWERS { assert p.tower(t) == (if towers[t.ix()] == 0 { .None } else { .Some(TowerCard { copies: towers[t.ix()] - 1 }) }) }
+    assert (TowerCard { copies: 1 }).stars() == 1 && impossible(p) == .None
+}
+
+test "medals raise a hero as far as its stars allow" {
+    let p = recruiter(0, 20, 0)
+    assert (try p.level_hero(.Pell)) == .Err(.HeroUnknown)
+    give_hero(mut p, .Pell, card(1, 0))
+    p.level_hero(.Pell)?
+    assert p.medals() == 10 && p.hero(.Pell) == .Some(card(2, 0)) && (try p.level_hero(.Pell)) == .Err(.NotEnoughMedals)
+    p.medals = 100000
+    while p.hero(.Pell) != .Some(card(10, 0)) { p.level_hero(.Pell)? }
+    assert (try p.level_hero(.Pell)) == .Err(.StarNeeded)
+    p.heroes[Hero.Pell.ix()] = .Some(card(10, 1))
+    p.level_hero(.Pell)?
+    p.heroes[Hero.Pell.ix()] = .Some(card(50, 5))
+    assert (try p.level_hero(.Pell)) == .Err(.Maxed)
+}
+
+test "heroes and towers go in open slots at 300 and 900 gems, and swap" {
+    let p = recruiter(2400, 0, 0)
+    give_hero(mut p, .Wick, card(1, 0))
+    give_hero(mut p, .Pell, card(1, 0))
+    give_tower(mut p, .Mortar, 0)
+    assert (try p.equip_hero(0, .Asha)) == .Err(.HeroUnknown) && (try p.equip_tower(0, .Rift)) == .Err(.TowerUnknown)
+    assert (try p.equip_hero(1, .Wick)) == .Err(.SlotClosed) && (try p.equip_tower(1, .Mortar)) == .Err(.SlotClosed)
+    p.equip_hero(0, .Wick)?
+    p.buy_hero_slot()?
+    assert p.gems() == 2100
+    p.equip_hero(1, .Pell)?
+    p.equip_hero(0, .Pell)?
+    assert p.hero_slots()[0] == .Some(.Pell) && p.hero_slots()[1] == .Some(.Wick)
+    p.buy_hero_slot()?
+    p.buy_tower_slot()?
+    p.buy_tower_slot()?
+    assert p.gems() == 0 && (try p.buy_hero_slot()) == .Err(.AllSlotsOpen) && (try p.buy_tower_slot()) == .Err(.AllSlotsOpen)
+    p.equip_tower(2, .Mortar)?
+    assert p.plan(0).towers.len() == 1 && p.plan(0).towers[0].spot == 2
+}
+
+test "the plan has who is in the slots, with their share of the army" {
+    let p = commander()
+    p.army.push(Row { kind: .Archer })
+    let plan = p.plan(0)
+    assert plan.heroes.len() == 2 && plan.heroes[0].kind == .Umbo && plan.heroes[1].kind == .Wick
+    assert plan.towers.len() == 2 && plan.towers[0].kind == .StoneFist && plan.towers[0].spot == 0 && plan.towers[1].kind == .Cannon && plan.towers[1].spot == 2
+    let (damage, health): (f64, f64) = (0.0, 0.0)
+    for t in plan.troops {
+        damage += t.stats.damage.to_f64()
+        health += t.stats.hp.to_f64()
+    }
+    assert near(plan.heroes[1].stats.damage.to_f64(), damage * Hero.Wick.damage_share(card(5, 1)), 1.0e-6)
+    assert near(plan.heroes[1].stats.hp.to_f64(), health * Hero.Wick.health_share(card(5, 1)), 1.0e-6)
+    assert near(plan.towers[1].power.to_f64(), damage * 53.2 * 1.1084, 1.0e-6)
+}
+
+test "all owned strengthen every soldier, skills and taps once, in a slot or not" {
+    let p = commander()
+    p.army.push(Row { kind: .Archer })
+    p.skills[Skill.Log.ix()] = .Known { level: 1, copies: 0 }
+    p.set_flags(Flags { taps: true })
+    let (plain, log) = (p.plan(0), p.spell(.Log)?.damage)
+    p.set_flags(Flags { taps: true, champions: true })
+    let by = Hero.Wick.owned_power(card(5, 1)) * Hero.Umbo.owned_power(card(20, 3)) * (1.2856 + 0.076) * Tower.StoneFist.owned_power(TowerCard {})
+    let strong = p.plan(0)
+    for i in 0..2u64 {
+        assert near(strong.troops[i].stats.damage.to_f64(), plain.troops[i].stats.damage.to_f64() * by, 1.0e-6)
+        assert near(strong.troops[i].stats.hp.to_f64(), plain.troops[i].stats.hp.to_f64() * by, 1.0e-6)
+        assert strong.troops[i].rate == plain.troops[i].rate && strong.troops[i].stats.interval == plain.troops[i].stats.interval
+    }
+    assert near(strong.tap.damage.to_f64(), plain.tap.damage.to_f64() * by, 1.0e-6)
+    assert near(p.spell(.Log)?.damage.to_f64(), log.to_f64() * by, 1.0e-6)
+    p.hero_slots = [.None]
+    p.tower_slots = [.None]
+    assert p.plan(0).heroes.len() == 0 && p.plan(0).troops[0].stats.damage == strong.troops[0].stats.damage
+}
+
+test "with the flag off nothing of heroes and towers shows, earns or counts, and what was won waits" {
+    let p = commander()
+    let on = p.clone()
+    p.set_flags(Flags {})
+    let before = p.clone()
+    assert p.owned_power() == 1.0 && p.army_damage() == 5.0 && p.plan(0).heroes.len() == 0 && p.plan(0).towers.len() == 0
+    assert (try p.summon_heroes(.One)) == .Err(.StillHidden) && (try p.summon_towers(.One)) == .Err(.StillHidden)
+    assert (try p.level_hero(.Wick)) == .Err(.StillHidden) && (try p.buy_hero_slot()) == .Err(.StillHidden) && (try p.buy_tower_slot()) == .Err(.StillHidden)
+    assert (try p.equip_hero(0, .Wick)) == .Err(.StillHidden) && (try p.equip_tower(0, .Cannon)) == .Err(.StillHidden)
+    assert p == before && p.chest_extra() == Prize {} && p.day_extra() == Prize {}
+    p.set_flags(Flags { champions: true })
+    assert p == on
+}
+
+test "gems for heroes count as spent, but heroes are no skills" {
+    let p = recruiter(400, 0, 0)
+    p.hero_summons = 1
+    quest_of(mut p, .GemsSpent)
+    p.summon_heroes(.One)?
+    assert progress(p) == 100.0
+    quest_of(mut p, .SkillsSummoned)
+    p.buy_hero_slot()?
+    assert p.summons == 0 && progress(p) == 0.0
+}
+
+test "a prestige and a journey keep every hero, tower, medal and token" {
+    let p = commander()
+    let before = p.clone()
+    p.prestige()?
+    p.travel(2)?
+    assert p.heroes == before.heroes && p.towers == before.towers && p.hero_slots == before.hero_slots && p.tower_slots == before.tower_slots
+    assert p.medals() == 4000 && p.tokens() == 3000 && p.hero_summons == before.hero_summons && p.tower_summons == before.tower_summons
+}

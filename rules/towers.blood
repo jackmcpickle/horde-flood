@@ -1,0 +1,62 @@
+/// The fifteen towers: what each is, and what stars make of it. How they aim and move belongs to `sim`.
+namespace rules
+
+pub const TOWERS: [Tower; 15] = [
+    .Archers, .Ballista, .RockSling, .Cannon, .Mortar, .RocketRack, .Gatling, .SwingingBall
+    .Trebuchet, .StormCoil, .StormOrb, .BurningGlass, .DragonPerch, .Rift, .StoneFist
+]
+
+pub struct TowerRow {
+    name: str
+    /// Percent of Army Damage in one hit, without stars.
+    power: f64
+    /// What one hit is.
+    per: str
+    /// World units.
+    reach: f32 = 5.0
+}
+
+/// The tower's place in `TOWERS`.
+pub fn Tower.ix(t: Tower) -> u64 {
+    match t {
+        .Archers => 0, .Ballista => 1, .RockSling => 2, .Cannon => 3, .Mortar => 4, .RocketRack => 5, .Gatling => 6, .SwingingBall => 7
+        .Trebuchet => 8, .StormCoil => 9, .StormOrb => 10, .BurningGlass => 11, .DragonPerch => 12, .Rift => 13, .StoneFist => 14
+    }
+}
+
+pub fn Tower.rarity(t: Tower) -> Rarity { RARITIES[t.ix() / PER_RARITY] }
+
+pub fn Tower.row(t: Tower) -> TowerRow {
+    match t {
+        .Archers => TowerRow { name: "Archers", power: 96.0, per: "an arrow" }
+        .Ballista => TowerRow { name: "Ballista", power: 2160.0, per: "a bolt" }
+        .RockSling => TowerRow { name: "Rock Sling", power: 2880.0, per: "a boulder" }
+        .Cannon => TowerRow { name: "Cannon", power: 5320.0, per: "a ball" }
+        .Mortar => TowerRow { name: "Mortar", power: 8870.0, per: "a shell" }
+        .RocketRack => TowerRow { name: "Rocket Rack", power: 425.0, per: "a rocket (16 a salvo)" }
+        .Gatling => TowerRow { name: "Gatling", power: 320.0, per: "a bullet", reach: 3.4 }
+        .SwingingBall => TowerRow { name: "Swinging Ball", power: 11500.0, per: "a sweep", reach: 2.6 }
+        .Trebuchet => TowerRow { name: "Trebuchet", power: 1080.0, per: "a stone (14 a throw)" }
+        .StormCoil => TowerRow { name: "Storm Coil", power: 16200.0, per: "a bolt" }
+        .StormOrb => TowerRow { name: "Storm Orb", power: 27400.0, per: "a ball" }
+        .BurningGlass => TowerRow { name: "Burning Glass", power: 12200.0, per: "a second while the beam is on", reach: 3.6 }
+        .DragonPerch => TowerRow { name: "Dragon Perch", power: 96600.0, per: "a breath", reach: 4.3 }
+        .Rift => TowerRow { name: "The Rift", power: 128600.0, per: "a rift" }
+        .StoneFist => TowerRow { name: "Stone Fist", power: 95600.0, per: "a blow", reach: 2.75 }
+    }
+}
+
+pub fn Tower.name(t: Tower) -> str { t.row().name.clone() }
+
+/// The damage of one hit as a share of Army Damage: 0.96 is 96%.
+pub fn Tower.damage_share(t: Tower, card: TowerCard) -> f64 { t.row().power / 100.0 * (1.0 + 0.0542 * card.stars().to_f64()) }
+
+/// What owning the tower multiplies the damage and health of all soldiers by.
+pub fn Tower.owned_power(t: Tower, card: TowerCard) -> f64 {
+    1.0 + 0.17 * std.f64.pow(1.68, (t.ix() / PER_RARITY).to_f64()) + 0.038 * card.stars().to_f64()
+}
+
+/// The tower as a battle needs it, on one of the map's three spots.
+pub fn Tower.turret(t: Tower, card: TowerCard, spot: u32, army_damage: f64) -> Turret {
+    Turret { kind: t, spot, power: grown(1.0, army_damage * t.damage_share(card)) }
+}

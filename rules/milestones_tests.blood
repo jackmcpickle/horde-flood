@@ -1,0 +1,157 @@
+/// Zone milestones, and medals and tokens from chests and quests. `player`, `win` and `funded` live in
+/// actions_tests.blood, `recruiter` in recruits_tests.blood and `sealed` in save_tests.blood.
+namespace rules
+
+priv fn prize_cell(x: Prize) -> str {
+    if x.medals > 0 { "${x.medals} medals" } else if x.tokens > 0 { "${x.tokens} tokens" } else { "${x.gems} gems" }
+}
+
+test "every zone pays the milestones of the balance table" {
+    let table = [
+        "| 5 | 125 gems | 125 gems | 125 gems |"
+        "| 10 | 125 medals | 125 medals | 125 medals |"
+        "| 15 | 125 gems | 150 tokens | 150 tokens |"
+        "| 20 | 350 gems | 350 gems | 350 gems |"
+    ]
+    for i in 0..4u64 {
+        let level = MILESTONE_LEVELS[i]
+        let row: Vec<str> = ["$level", prize_cell(zone_milestone(1, level)), prize_cell(zone_milestone(2, level)), prize_cell(zone_milestone(3, level))]
+        assert table_row(row) == table[i] && zone_milestone(9, level) == zone_milestone(3, level)
+    }
+    for level in 1..=40u32 { if level > 20 || level % 5 != 0 { assert zone_milestone(2, level) == Prize {} } }
+}
+
+test "a milestone pays the first time in each zone, and says what it paid" {
+    let p = player()
+    p.set_flags(Flags { champions: true })
+    win(mut p, 4)
+    assert p.level_cleared() == Clear { gems: 125, opened: .None } && p.gems() == 125
+    win(mut p, 4)
+    assert p.level_cleared() == Clear { gems: 0, medals: 125, opened: .None } && p.medals() == 125
+    win(mut p, 9)
+    assert p.level_cleared() == Clear { gems: 350, opened: .Some(2) } && p.gems() == 600
+    p.travel(2)?
+    win(mut p, 14)
+    assert p.level_cleared() == Clear { gems: 0, tokens: 150, opened: .None } && p.tokens() == 150 && p.medals() == 250
+    p.travel(1)?
+    win(mut p, 20)
+    assert p.gems() == 725 && p.medals() == 250 && p.tokens() == 150
+}
+
+/// Clears levels in open zones with the flag on and off by turns, and says whether everything passed was
+/// paid once: by the new table at the end, whatever paid at the time. `again` plants a second payment.
+priv fn paid_once(mut t: std.Tape, again: bool) -> bool {
+    let p = Profile.new(t.pick(100), NOON)
+    let kept: u64 = 0
+    for _ in 0..t.pick(12) {
+        p.set_flags(Flags { champions: t.bool() })
+        if t.pick(3) == 0 { let _ = try p.travel(1 + t.pick(3).to_u32()) }
+        for _ in 0..t.pick(12) {
+            // Gems that were paid then for a milestone that has other prizes now.
+            if !p.flags.champions && p.level > p.cleared_in(p.zone) && zone_milestone(p.zone, p.level).gems == 0 { kept += milestone(p.level) }
+            let _ = p.level_cleared()
+        }
+        if again && p.flags.champions && p.honoured.len() > 0 { p.honoured[0] = 0 }
+    }
+    p.set_flags(Flags { champions: true })
+    let due = Prize { gems: kept }
+    for zone in 1..=p.zones_open() {
+        for level in 1..=p.cleared_in(zone) {
+            let x = zone_milestone(zone, level)
+            due = Prize { gems: due.gems + x.gems, medals: due.medals + x.medals, tokens: due.tokens + x.tokens }
+        }
+    }
+    due == Prize { gems: p.gems(), medals: p.medals(), tokens: p.tokens() }
+}
+
+test "every milestone pays exactly once, whenever the flag goes on" {
+    verify.property(seed: 31, trials: 200, name: "milestones") { mut t => paid_once(mut t, false) }
+    let twice = verify.check(.{ seed: 31, trials: 200, shrink_replays: 0, name: "milestones" }) { mut t => paid_once(mut t, true) }
+    verify.breaks("pays again", twice, .{}).assert_caught()
+}
+
+/// Written by the game before there were heroes, by a player some days in: 20 levels of zone 1, 11 of zone 2.
+priv fn old_save() -> str {
+    let lines: Vec<str> = [
+        "horde-flood 1"
+        "cash 40ea73d9ff17c00e"
+        "run_gold 41474c5880000000"
+        "rate 40e52241bfb08067"
+        "fresh_gold 0000000000000000"
+        "away 0000000000000000"
+        "crowns 3177"
+        "gems 768"
+        "level 12"
+        "peak 12"
+        "zone 2"
+        "cleared 20 11"
+        "army Warrior:61 Sapper:51 Wizard:41 Archer:41 Ninja:31"
+        "offer fresh Minigunner Flamer"
+        "revealed 6"
+        "ranks 3 2 1 0 0 0 0 0 0 0 0 0"
+        "paths 5 0 - - - - 0 - - -"
+        "skills 1:1 1:4 1:2 1:0 - - - - - - - - - - -"
+        "summons 11"
+        "slots 0 1"
+        "quests 0:claimed 8:4000000000000000 13:3ff0000000000000 2:407cf00000000000 1:4034000000000000"
+        "day 20254"
+        "chests 0"
+        "chest_wait 4044000000000000"
+        "boost 4072c00000000000"
+        "seen 1750000020"
+        "luck 13245731206802377137"
+        "sum 537d0ee40ab17c1b"
+    ]
+    "${std.text.join(lines, "\n")}\n"
+}
+
+test "a save from before heroes loads unchanged, and is written the same while they are off" {
+    let p = Profile.decode(old_save())?
+    assert p.encode() == old_save()
+    assert p.gems() == 768 && p.crowns() == 3177 && p.level() == 12 && p.army().len() == 5 && p.cleared_in(2) == 11 && p.medals() == 0
+    p.set_flags(Flags {})
+    assert p.encode() == old_save()
+}
+
+test "a player from before heroes gets the milestones already passed once, and nothing else changes" {
+    let p = Profile.decode(old_save())?
+    let before = p.clone()
+    p.set_flags(Flags { champions: true })
+    // Zone 1: 600 gems less the 175 paid at 5, 15 and 20. Zone 2: 125 less 25. And level 10 of both.
+    assert p.gems() == 768 + 425 + 100 && p.medals() == 250 && p.tokens() == 0
+    assert p.heroes_closed() is .None && p.towers_closed() is .None
+    let again = Profile.decode(p.encode())?
+    again.set_flags(Flags { champions: true })
+    assert again == p
+    let settled = p.clone()
+    settled.gems = before.gems
+    settled.medals = 0
+    settled.honoured = []
+    settled.flags = before.flags
+    assert settled == before
+}
+
+test "chests and the last quest of a day pay medals, and tokens once towers are open" {
+    let p = funded(0.0, 0, 0)
+    p.set_flags(Flags { champions: true })
+    let _ = p.open_chest()?
+    assert p.medals() == 0 && p.tokens() == 0
+    win(mut p, 9)
+    p.chest_wait = 0.0
+    let _ = p.open_chest()?
+    assert p.medals() == CHEST_EXTRA.medals && p.tokens() == 0
+    let p = recruiter(0, 0, 0)
+    let _ = p.open_chest()?
+    assert p.medals() == CHEST_EXTRA.medals && p.tokens() == CHEST_EXTRA.tokens
+    for i in 0..DAILY {
+        assert p.medals() == CHEST_EXTRA.medals
+        p.quests[i].progress = .Running(p.quests[i].goal.target())
+        let _ = p.claim_quest(i)?
+    }
+    assert p.medals() == CHEST_EXTRA.medals + DAY_EXTRA.medals && p.tokens() == CHEST_EXTRA.tokens + DAY_EXTRA.tokens
+}
+
+test "a full day of chests and quests is enough to summon a tower and raise a hero" {
+    assert CHESTS_A_DAY.to_u64() * CHEST_EXTRA.tokens + DAY_EXTRA.tokens >= 100
+    assert CHESTS_A_DAY.to_u64() * CHEST_EXTRA.medals + DAY_EXTRA.medals >= medal_price(15)
+}

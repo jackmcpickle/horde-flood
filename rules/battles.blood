@@ -12,7 +12,7 @@ pub fn Profile.soldier_stats(p: Profile, slot: u64) -> Stats {
     let row = p.army[slot]
     let s = row.kind.stats()
     p.path(row.kind).improve(row.kind, mut s)
-    let power = slot_power(slot) * star_power(row.level)
+    let power = slot_power(slot) * star_power(row.level) * p.owned_power()
     s.hp = grown(s.hp, power * p.value(.ArmyHealth))
     s.damage = grown(s.damage, power * p.value(.DamageMultiplier))
     s.interval = grown(s.interval, 1.0 / p.value(.AttackSpeed))
@@ -42,6 +42,13 @@ pub fn Profile.army_damage(p: Profile) -> f64 {
     sum
 }
 
+/// The health of one soldier of each unit in the army, together. A hero's health is a share of it.
+pub fn Profile.army_health(p: Profile) -> f64 {
+    let sum: f64 = 0.0
+    for slot in 0..p.army.len() { sum += p.soldier_stats(slot).hp.to_f64() }
+    sum
+}
+
 /// What a tap does now. Without `Flags.taps` it can hit nothing, and the battle ignores it.
 pub fn Profile.tap(p: Profile) -> Tap {
     if !p.flags.taps { return Tap { max_hits: 0 } }
@@ -55,6 +62,7 @@ pub fn Profile.plan(p: Profile, seed: u64) -> Plan {
     Plan {
         seed, level: p.level, zone: p.zone, map: map_for(p.level), base_hp: p.base_hp().to_f32()
         budget: budget(p.level), pour: pour(p.level).to_f32(), troops: p.troops(), bands: bands(p), tap: p.tap()
+        heroes: champions(p), towers: turrets(p)
     }
 }
 
@@ -111,23 +119,24 @@ priv fn spoils(mut p: Profile, gold: f64) {
 pub struct Clear {
     /// For milestones reached for the first time in this zone.
     gems: u64
+    medals: u64 = 0
+    tokens: u64 = 0
     opened: Option<u32>
 }
 
-/// Gems for clearing `level` of a zone for the first time.
-pub fn milestone(level: u32) -> u64 { match level { 5 | 10 => 25, 15 => 50, 20 => 100, _ => 0 } }
-
 /// The battle was won: on to the next level.
 pub fn Profile.level_cleared(mut p: Profile) -> Clear {
+    settle_milestones(mut p)
     let level = p.level
     let at = (p.zone - 1).to_u64()
     let out = Clear { gems: 0, opened: .None }
     if level > p.cleared[at] {
         p.cleared[at] = level
-        out.gems = milestone(level)
-        add_gems(mut p, out.gems)
+        let paid = pay_milestone(mut p, level)
+        out = Clear { gems: paid.gems, medals: paid.medals, tokens: paid.tokens, opened: .None }
         if level == ZONE_LEVELS && p.zones_open() < MAX_ZONE {
             p.cleared.push(0)
+            settle_milestones(mut p)
             out.opened = .Some(p.zones_open())
         }
     }
