@@ -1,0 +1,96 @@
+/// The battle under way: time passing, levels won and lost, and skills cast.
+namespace game
+
+/// Casts the skill in a slot, or says why not.
+fn App.cast(mut a: App, slot: u64) {
+    if slot >= a.player.profile.skill_slots().len() { a.refuse(rules.Refusal.SlotClosed.text()); return }
+    let .Some(skill) = a.player.profile.skill_slots()[slot] else {
+        if !Tab.Arsenal.open(a.player.profile) { a.refuse(skills_wait()); return }
+        a.slot = slot
+        a.go(.Arsenal)
+        a.side = .Skills
+        a.tell(EMPTY_SLOT.clone())
+        return
+    }
+    let wait = a.cooldowns[skill.ix()]
+    if wait > 0.0 { a.refuse(ready_in(wait)); return }
+    if !a.fighting() { a.refuse(NOT_FIGHTING.clone()); return }
+    let spell = a.player.profile.spell(skill) catch { r => { a.refuse(r.text()); return } }
+    a.field.cast(spell)
+    a.cooldowns[skill.ix()] = a.player.profile.cooldown(skill)
+    a.player.profile.skill_cast()
+}
+
+pub fn App.fighting(a: App) -> bool { a.field.outcome() is .Fighting }
+
+/// Lets `seconds` of real time pass, until `now` in seconds since 1970, local time.
+pub fn App.pass(mut a: App, seconds: f64, now: u64) {
+    let boosted = a.player.profile.boost_left() > 0.0
+    match a.pacer.pass(seconds) {
+        .Away { .. } => {
+            // Nobody played, so for the rules it is a gap and not play.
+            a.player.profile.pass(0.0, now)
+            a.save_now = true
+        }
+        .Play { steps } => {
+            for _ in 0..steps { a.step() }
+            a.player.profile.pass(seconds, now)
+            a.fade(seconds)
+        }
+    }
+    if boosted != (a.player.profile.boost_left() > 0.0) { a.reinforce() }
+}
+
+/// What goes away by itself does.
+priv fn App.fade(mut a: App, seconds: f64) {
+    if a.banner is .Some(b) { a.banner = if b.1 > seconds { .Some((b.0, b.1 - seconds)) } else { .None } }
+    a.notice.left -= seconds
+    if a.notice.left <= 0.0 { a.notice = Notice {} }
+    a.lesson_left -= seconds
+    if a.lesson_left <= 0.0 { a.lesson = .Done }
+}
+
+priv fn App.step(mut a: App) {
+    a.field.step()
+    a.director.listen(a.field.battle, a.field.ears())
+    a.player.note(a.field.events())
+    for c in mut a.cooldowns { c = std.f64.max(c - sim.DT.to_f64(), 0.0) }
+    if a.rest > 0.0 {
+        a.rest -= sim.DT
+        if a.rest <= 0.0 { a.fight() }
+        return
+    }
+    let banner: Banner = match a.field.outcome() {
+        .Fighting => {
+            if a.player.auto { a.cast_ready() }
+            return
+        }
+        .Cleared => {
+            let tabs = a.tabs()
+            let won = won_by(a.field.events(), a.field.level(), a.player.profile.level_cleared())
+            a.announce(tabs)
+            won
+        }
+        .Lost => {
+            a.player.profile.base_lost()
+            .BaseLost { back_to: a.player.profile.level() }
+        }
+    }
+    a.banner = .Some((banner, BANNER_SECONDS))
+    a.rest = rules.CLEAR_PAUSE
+    a.save_now = true
+}
+
+/// The banner of a won battle: the event of a breakthrough comes in the step that wins it.
+priv fn won_by(events: [sim.Event], level: u32, clear: rules.Clear) -> Banner {
+    for e in events { if e is .Breakthrough { orcs, gold } { return .Breakthrough { level, orcs, gold, clear } } }
+    .Cleared { level, clear }
+}
+
+/// AUTO casts whatever is ready, as soon as there is an orc to cast it at.
+priv fn App.cast_ready(mut a: App) {
+    if a.field.orcs_here() == 0 { return }
+    for slot in 0..a.player.profile.skill_slots().len() {
+        if a.player.profile.skill_slots()[slot] is .Some(s) && a.cooldowns[s.ix()] <= 0.0 { a.cast(slot) }
+    }
+}
