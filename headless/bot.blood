@@ -66,26 +66,9 @@ pub fn Bot.clock(b: Bot) -> f64 { b.ticks.to_f64() / HZ.to_f64() }
 /// Seconds into this run.
 pub fn Bot.run_clock(b: Bot) -> f64 { (b.ticks - b.began).to_f64() / HZ.to_f64() }
 
-/// The plan with room for every unit that may be bought before the battle ends. A battle can't take in a new
-/// row, so the empty ones are there from the start and nobody comes from them.
-priv fn roomy(p: rules.Profile, move plan: rules.Plan) -> rules.Plan {
-    while plan.troops.len() < p.unit_slots() { plan.troops.push(rules.Troop { rate: 0.0, ..plan.troops[0] }) }
-    move plan
-}
-
-/// Tells a battle about purchases.
-priv fn refresh(mut b: sim.Battle, p: rules.Profile) {
-    let now = p.troops()
-    for i in 0..now.len() {
-        b.plan.troops[i] = now[i]
-        b.stats[i] = now[i].stats
-    }
-    b.plan.tap = p.tap()
-}
-
-/// Fights the current level on `map` to its end. The profile earns, but its level stays.
+/// Fights a battle to its end. The profile earns, but its level stays.
 pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
-    let b = sim.Battle.new(roomy(me.p, move plan))
+    let b = sim.Battle.new(move plan)
     let steps: u64 = 0
     let longest = (me.habits.patience * HZ.to_f64()).to_u64()
     while b.outcome is .Fighting && steps < longest {
@@ -96,17 +79,17 @@ pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
         me.ticks += 1
         for e in b.events { if e is .Kill { kind, gold, .. } { me.p.killed(kind, gold) } }
         if steps % HZ == 0 { me.p.pass(1.0, START + me.ticks / HZ) }
-        if me.habits.shops && steps % me.habits.policy.shop_every() == 0 && spend_cash(mut me.p, me.habits) { refresh(mut b, me.p) }
+        if me.habits.shops && steps % me.habits.policy.shop_every() == 0 && spend_cash(mut me.p, me.habits) { b.reinforce(me.p.troops(), me.p.tap()) }
         if me.habits.boost && me.p.boost_left() < 1.0 && steps % HZ == 0 {
             me.p.start_boost() ?? ()
-            refresh(mut b, me.p)
+            b.reinforce(me.p.troops(), me.p.tap())
         }
         if me.habits.chests && steps % HZ == 0 { let _ = me.p.open_chest() ?? rules.Loot.Gems(0) }
     }
     let won = b.outcome is .Cleared
     Bout {
-        level: b.plan.level, map: b.plan.map, won, broke: won && b.left > 0, seconds: b.time.to_f64()
-        hurt: 1.0 - (b.base_hp / b.plan.base_hp).to_f64(), killed: b.killed, leaked: b.leaked, budget: b.plan.budget
+        level: b.plan().level, map: b.plan().map, won, broke: won && b.left > 0, seconds: b.time.to_f64()
+        hurt: 1.0 - (b.base_hp / b.plan().base_hp).to_f64(), killed: b.killed, leaked: b.leaked, budget: b.plan().budget
     }
 }
 
@@ -130,7 +113,8 @@ priv fn Bot.cast(mut me: Bot, mut b: sim.Battle) {
     for i in 0..me.p.skill_slots().len() {
         let .Some(s) = me.p.skill_slots()[i] else { continue }
         if me.ready[s.ix()] > me.ticks { continue }
-        try { b.cast(me.p.spell(s)?) } catch { _ => { continue } }
+        let .Ok(spell) = try me.p.spell(s) else { continue }
+        b.cast(spell)
         me.p.skill_cast()
         me.ready[s.ix()] = me.ticks + (me.p.cooldown(s) * HZ.to_f64()).to_u64()
     }

@@ -66,14 +66,14 @@ priv fn take(mut p: rules.Profile, only: Option<rules.Soldier>) -> bool {
     if only is .Some(s) {
         // With one unit in mind it takes that and no other.
         if p.army().len() > 1 { return false }
-        return try { p.take_unit(s)?; true } catch { _ => false }
+        return (try p.take_unit(s)).is_ok()
     }
     let kind = match p.offer() { .Full => { return false }, .One(a) => a, .Two { a, b, .. } => choice(p, a, b) }
-    try { p.take_unit(kind)?; true } catch { _ => false }
+    (try p.take_unit(kind)).is_ok()
 }
 
 priv fn buy_level(mut p: rules.Profile, slot: u64) -> bool {
-    try { p.buy_levels(slot, .One)?.levels > 0 } catch { _ => false }
+    (try p.buy_levels(slot, .One)).is_ok()
 }
 
 priv fn buy_best(mut p: rules.Profile, only: Option<rules.Soldier>) -> bool {
@@ -142,16 +142,16 @@ pub fn spend_crowns(mut p: rules.Profile, taps: bool) {
             }
         }
         if best == 0.0 { return }
-        let paid = try {
-            match ware {
-                .Reveal => { let _ = p.reveal()? }
-                .Rank(u) => { p.buy_upgrade(u)? }
-                .Step(s) => { let _ = p.buy_step(s)? }
-                .Opening(s) => { p.open_path(s)? }
-            }
-            true
-        } catch { _ => false }
-        if !paid { return }
+        if (try buy(mut p, ware)).is_err() { return }
+    }
+}
+
+priv fn buy(mut p: rules.Profile, ware: Ware) fails { rules.Refusal } {
+    match ware {
+        .Reveal => { let _ = p.reveal()? }
+        .Rank(u) => { p.buy_upgrade(u)? }
+        .Step(s) => { let _ = p.buy_step(s)? }
+        .Opening(s) => { p.open_path(s)? }
     }
 }
 
