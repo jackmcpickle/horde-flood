@@ -1,9 +1,9 @@
 /// The narrower half of the battlefields, in the order they are fought.
 namespace rules
 
-priv const THE_SERPENT: str = r#"##################SSSSSSSSSS##
-##################..........##
-##################..........##
+priv const THE_SERPENT: str = r#"####################SSSSSS####
+####################......####
+###################........###
 ##############.............###
 ##########.................###
 #######....................###

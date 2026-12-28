@@ -1,0 +1,86 @@
+/// What soldiers of one kind do with their time, and what becomes of their blows.
+namespace headless
+
+/// Summed over a battle of one kind of soldier alone.
+@derive(Copy)
+pub struct Watch {
+    won: bool
+    seconds: f64
+    /// Seconds lived by all soldiers: in all, with an enemy in reach, and down.
+    lived: f64 = 0.0
+    fought: f64 = 0.0
+    down: f64 = 0.0
+    blows: f64 = 0.0
+    /// Health points the orcs lost, and what the same blows would do with one orc hit in full by each.
+    dealt: f64 = 0.0
+    due: f64 = 0.0
+    soldiers: f64 = 0.0
+    kills: f64 = 0.0
+    /// Mean of how far up the road the orcs died, 0 at the base and 1 at the gates.
+    line: f64 = 0.0
+}
+
+/// A battle on `map` at `level` against soldiers of one kind at their first level, `rate` of them a second.
+pub fn watch(kind: rules.Soldier, map: u32, level: u32, seed: u64, rate: f64, limit: f64, scale: f64) -> Watch {
+    let me = veteran(seed, level, 1, 1.0, Habits { skills: false, boost: false, unit: .Some(.Warrior) })
+    let plan = me.p.plan_on(map, seed)
+    let s = kind.stats()
+    plan.troops = [rules.Troop { kind, rate: rate.to_f32(), stats: s }]
+    for f in mut plan.bands {
+        f.stats.hp *= scale.to_f32()
+        f.stats.damage *= scale.to_f32()
+    }
+    let b = sim.Battle.new(move plan)
+    let w = Watch { won: false, seconds: 0.0 }
+    let dt = 1.0 / HZ.to_f64()
+    // By id: what each body had before the step.
+    let health: Vec<f32> = []
+    let wait: Vec<f32> = []
+    let deaths: f64 = 0.0
+    while b.outcome is .Fighting && b.time.to_f64() < limit {
+        while health.len() < b.bodies.next_id.to_u64() + 512 {
+            health.push(-1.0)
+            wait.push(0.0)
+        }
+        for i in 0..b.bodies.n {
+            let id = b.bodies.id[i].to_u64()
+            health[id] = b.bodies.hp[i]
+            wait[id] = b.bodies.cool[i]
+        }
+        let before = b.killed
+        let total: f64 = 0.0
+        for i in 0..b.bodies.n { if b.bodies.foe[i] { total += b.bodies.hp[i].to_f64() } }
+        let leaked = b.leaked
+        b.step()
+        let after: f64 = 0.0
+        for i in 0..b.bodies.n {
+            let id = b.bodies.id[i].to_u64()
+            if b.bodies.foe[i] {
+                if id < health.len() && health[id] >= 0.0 { after += b.bodies.hp[i].to_f64() }
+                continue
+            }
+            w.lived += dt
+            if b.crowd.firm[i] { w.fought += dt }
+            if b.bodies.stun[i] > 0.0 { w.down += dt }
+            if id < wait.len() && b.bodies.cool[i] > wait[id] {
+                w.blows += 1.0
+                w.due += s.damage.to_f64()
+            }
+        }
+        // Those who got through took their health along; a rare few, so leave that step out.
+        if b.leaked == leaked { w.dealt += std.f64.max(total - after, 0.0) }
+        for e in b.events {
+            if e is .Kill { x, y, .. } {
+                let c = sim.cell_at(x, y)
+                w.line += (b.home[c] / (b.home[c] + b.up.cost[c] + 0.001)).to_f64()
+                deaths += 1.0
+            }
+        }
+        w.kills += (b.killed - before).to_f64()
+    }
+    w.won = b.outcome is .Cleared
+    w.seconds = b.time.to_f64()
+    w.soldiers = b.enlisted.to_f64()
+    w.line = if deaths > 0.0 { w.line / deaths } else { 0.0 }
+    w
+}

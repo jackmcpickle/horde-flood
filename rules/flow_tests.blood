@@ -9,9 +9,9 @@ test "a gate three units wide lets the plain pour through, and a wider one more"
 }
 
 test "the flow of a map is its gate cells by six" {
-    // Ten, fourteen and twenty cells.
-    assert near(map_flow(0), 10.0 / 6.0, 1.0e-12) && near(map_flow(3), 14.0 / 6.0, 1.0e-12) && near(map_flow(11), 20.0 / 6.0, 1.0e-12)
-    for ix in 0..MAPS { assert map_flow(ix) > 1.0 && map_flow(ix) < 4.0 && map_flow(ix) == map_flow(ix + MAPS) }
+    // Six, fourteen and twenty cells.
+    assert map_flow(0) == 1.0 && near(map_flow(3), 14.0 / 6.0, 1.0e-12) && near(map_flow(11), 20.0 / 6.0, 1.0e-12)
+    for ix in 0..MAPS { assert map_flow(ix) >= 1.0 && map_flow(ix) < 4.0 && map_flow(ix) == map_flow(ix + MAPS) }
 }
 
 test "the wider the flow, the weaker each orc, and health falls faster than damage" {

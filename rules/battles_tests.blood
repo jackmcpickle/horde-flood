@@ -1,11 +1,11 @@
 /// The plan that goes into a battle.
 namespace rules
 
-test "the first battle is 270 orcs, times the flow of the first map, against one Warrior" {
+test "the first battle is 270 orcs against one Warrior" {
     let p = player()
     p.set_flags(Flags { taps: true })
     let plan = p.plan(9)
-    assert plan.seed == 9 && plan.level == 1 && plan.zone == 1 && plan.budget == 450 && plan.pour == 10.0 && plan.base_hp == 75.0
+    assert plan.seed == 9 && plan.level == 1 && plan.zone == 1 && plan.budget == 270 && plan.pour == 6.0 && plan.base_hp == 75.0
     assert plan.troops.len() == 1 && plan.troops[0].kind == .Warrior && plan.troops[0].rate == 0.8
     assert plan.troops[0].stats.hp == 30.0 && plan.troops[0].stats.damage == 5.0
     assert plan.bands.len() == 1 && plan.bands[0].kind == .Orc && near(plan.bands[0].gold, 0.667, 1.0e-12)

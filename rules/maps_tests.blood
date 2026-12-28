@@ -35,8 +35,8 @@ test "every map is drawn with the legend, has gates at the top and a base at the
                 base += 1
             }
         }
-        // Room for 45 orcs a second.
-        assert gates >= 10
+        // Room for 45 orcs a second and the faucet on top: a gate cell passes about 15.
+        assert gates >= 6
         assert base >= 16
     }
 }
