@@ -1,0 +1,182 @@
+namespace game
+
+priv const FOLDER: str = "/home/shell"
+priv const HOUR: i64 = 3_600_000_000_000
+
+test "progress survives closing and opening the game" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let a = wake(.Some(FOLDER))
+        assert a.player.profile.cash() == 0.0 && a.player.profile.level() == 1 && a.save_trouble.is_empty()
+        a.player.profile.killed(.Orc, 1234.5)
+        a.player.profile.level_cleared()
+        a.player.auto = true
+        a.save_now = true
+        keep(mut a, FOLDER)
+        assert !a.save_now && a.save_trouble.is_empty()
+        let again = wake(.Some(FOLDER))
+        assert again.player.profile.cash() == 1234.5 && again.player.profile.level() == 2 && again.player.auto
+    }
+}
+
+test "the first minute's hints are for a new game only" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let a = wake(.Some(FOLDER))
+        assert a.lesson is .Tap
+        keep(mut a, FOLDER)
+        assert wake(.Some(FOLDER)).lesson is .Done
+    }
+}
+
+test "a save in the middle of a run brings back the same screen on every tab" {
+    let a = App.new(sample_player(), 1)
+    a.player.auto = false
+    for _ in 0..30u64 { a.pass(0.034, SAMPLE_NOW + 21) }
+    let .Some(kept) = Player.from_save(a.player.to_save()) else { std.test.fail_msg("the save can't be read"); return }
+    let before = Bench.over(move a, 400.0, 3000.0)
+    let after = Bench.over(App.new(move kept, 2), 400.0, 3000.0)
+    for tab in TABS {
+        before.app.tab = tab
+        after.app.tab = tab
+        before.look()
+        after.look()
+        assert before.below().len() > 200
+        std.test.assert_eq(tab.name(), after.below(), before.below())
+    }
+}
+
+test "bytes that are no player are refused" {
+    let good = Player.new(1, 0).to_save()
+    assert Player.from_save(good) is .Some(_) && Player.from_save([]) is .None
+    good[0] = 2
+    assert Player.from_save(good) is .None
+    good[0] = 0
+    good[30] = good[30] ^ 1
+    assert Player.from_save(good) is .None
+}
+
+test "days turn at the player's midnight, also across the date line" {
+    let t = std.time.at_offset(std.time.Timestamp { ns: 1_750_000_000_000_000_000 }, 0)
+    let east = std.time.at_offset(std.time.Timestamp { ns: 1_750_000_000_000_000_000 }, 45900)
+    let west = std.time.at_offset(std.time.Timestamp { ns: 1_750_000_000_000_000_000 }, -39600)
+    assert minutes_ahead(t, t) == 0 && minutes_ahead(east, t) == 765 && minutes_ahead(west, t) == -660
+}
+
+test "without a home the game still plays, and says why it can't save" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } { assert wake(.None).save_trouble.contains("no home folder") }
+}
+
+test "a failed save is shown, and a later one that works clears it" {
+    provide { std.sys.Clock.Test } {
+        let a = App.new(Player.new(1, 0), 1)
+        provide { std.sys.Fs.Empty } { keep(mut a, FOLDER) }
+        assert a.save_trouble.contains(FOLDER)
+        provide { std.sys.MemFs } { keep(mut a, FOLDER) }
+        assert a.save_trouble.is_empty()
+    }
+}
+
+test "a save that can't be reached is reported, not replaced by a new game" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        // A file stands where the folder should be.
+        std.sys.Fs.make_dir_all("/home")?
+        std.sys.Fs.write(FOLDER, [1])?
+        assert wake(.Some(FOLDER)).save_trouble.contains("nothing will be saved")
+    }
+}
+
+test "time passes in fixed steps, and a long absence is not simulated" {
+    let a = App.new(Player.new(1, 0), 1)
+    for _ in 0..60u64 { a.pass(0.016666667, 1) }
+    assert std.f32.abs(a.field.battle.time - 1.0) < 0.05
+    let then = a.field.battle.time
+    a.pass(HOUR.to_f64() / 1e9, 3601)
+    assert a.field.battle.time == then && a.save_now
+}
+
+/// Ends the battle under way and lets the pause go by.
+priv fn finish(mut a: App, outcome: sim.Outcome) needs { std.test.Asserts } {
+    a.save_now = false
+    a.field.battle.outcome = outcome
+    a.pass(0.05, 1)
+    // Settled at once, so closing the window in the pause loses nothing.
+    assert a.save_now && !a.fighting()
+    for _ in 0..70u64 { a.pass(0.034, 1) }
+    assert a.fighting()
+}
+
+test "winning moves on a level, losing goes back one, and both are saved" {
+    let a = App.new(Player.new(1, 0), 1)
+    finish(mut a, .Cleared)
+    assert a.player.profile.level() == 2 && a.field.level() == 2
+    finish(mut a, .Lost)
+    assert a.player.profile.level() == 1 && a.field.level() == 1
+    finish(mut a, .Lost)
+    assert a.player.profile.level() == 1
+}
+
+test "each kill pays once" {
+    let p = Player.new(1, 0)
+    p.note([.Kill { kind: .Orc, gold: 2.5, x: 0.0, y: 0.0 }, .BaseHit { damage: 1.0 }, .Kill { kind: .Brute, gold: 10.0, x: 0.0, y: 0.0 }])
+    assert p.profile.cash() == 12.5
+}
+
+test "only a change asks for a new picture" {
+    let f = Field.new(Player.new(1, 0).profile.plan(1))
+    assert f.stale
+    f.stale = false
+    assert !f.paint(0.1) && !f.paint(0.1) && f.painter.len() == 0
+    f.pan(1.0, 1.0)
+    assert f.stale
+    f.stale = false
+    f.step()
+    // The effects fade by all the time since the last picture.
+    assert f.stale && std.f32.abs(f.unpainted - 0.2) < 0.001
+}
+
+test "frame costs are summed up in milliseconds" {
+    let costs = [n * 1_000_000 for n in 1..=100u64]
+    assert summary(mut costs) == "100 frames: median 50.00 ms, 95% under 95.00 ms, worst 100.00 ms"
+}
+
+test "checks without a person are asked for by name" {
+    provide { std.sys.Env.Test } {
+        assert errand() is .None
+        std.sys.Env.TestControl.set("HORDE_SMOKE", "5")
+        std.sys.Env.TestControl.set("HORDE_SIZE", "320x600")
+        std.sys.Env.TestControl.set("HORDE_TAB", "map")
+        std.sys.Env.TestControl.set("HORDE_ZOOM", "4")
+        let e = errand() ?? Errand {}
+        assert e.shot is .None && e.seconds == 5 && e.w == 320.0 && e.h == 600.0 && e.tab is .Map && e.zoom == .Some(4.0) && !e.sample
+    }
+}
+
+test "a frame takes no more memory the longer the game runs" {
+    let b = Bench.over(App.new(Player.new(1, 0), 1), 400.0, 860.0)
+    let costs: [u64; 2] = [0, 0]
+    for n in 0..24u64 {
+        let before = std.perf.heap_allocs()
+        b.app.pass(0.034, 1)
+        b.look()
+        costs[n / 12] = std.perf.heap_allocs() - before
+    }
+    // Only the words of the panel, which are made anew.
+    assert costs[1] <= costs[0] && costs[1] < 200
+}
+
+@target(os: "macos")
+test "closing the window saves, and pays for the time since the last frame" {
+    provide { ui.WindowHost, std.sys.MemFs, std.sys.Clock.Test } {
+        let sh = ui.Window.open(WINDOW_W, WINDOW_H, "test", .Dark, .Headless {})
+        assert sh.is_open()
+        defer sh.close()
+        std.sys.Clock.TestControl.set_step(std.time.millis(50))
+        let a = App.new(Player.new(1, today()), 1)
+        a.player.profile.killed(.Orc, 42.0)
+        // Nothing new to paint, for the painter's sprites take seconds in a test build. HORDE_SMOKE paints.
+        a.field.stale = false
+        assert sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+        live(mut sh, mut a, .Some(FOLDER))
+        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len()
+        assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
+    }
+}

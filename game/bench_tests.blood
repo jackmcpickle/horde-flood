@@ -1,0 +1,111 @@
+/// A window without a window, for the other tests: real layout, input and accessibility.
+namespace game
+
+struct Bench {
+    app: App
+    scene: ui.Scene<Msg>
+    shell: ui.FakeShell = ui.FakeShell {}
+}
+
+/// One thing a screen reader finds.
+struct Found { name: str, role: u8, rect: ui.Rect }
+
+fn Bench.over(move app: App, w: f32, h: f32) -> Bench {
+    let b = Bench { app: move app, scene: ui.Scene.new<Msg>(w, h) }
+    b.look()
+    b
+}
+
+/// A new player.
+fn Bench.new(w: f32, h: f32) -> Bench { Bench.over(App.new(Player.new(1, SAMPLE_NOW), 1), w, h) }
+
+/// The sample player on a tab, in a window so tall that every row shows.
+fn Bench.tall(tab: Tab) -> Bench {
+    let a = App.new(sample_player(), 1)
+    a.player.auto = false
+    a.tab = tab
+    Bench.over(move a, 400.0, 3000.0)
+}
+
+fn Bench.look(mut b: Bench) {
+    b.scene.invalidate()
+    let _ = b.scene.step_with(b.app, mut b.shell, ui.OutlineText {}, draw)
+}
+
+fn Bench.feel(mut b: Bench, input: ui.Input) {
+    b.scene.input_with(mut b.app, input, draw, on)
+    b.look()
+}
+
+fn Bench.press(mut b: Bench, key: ui.KeyIn) { b.feel(.Key { key }) }
+
+fn Bench.click(mut b: Bench, x: f32, y: f32) {
+    b.feel(.Down { x, y })
+    b.feel(.Up { x, y })
+}
+
+/// Lets a second go by, a frame at a time.
+fn Bench.wait(mut b: Bench) {
+    for _ in 0..30u64 { b.app.pass(0.034, SAMPLE_NOW + 20) }
+    b.look()
+}
+
+fn Bench.found(b: Bench) -> Vec<Found> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = b.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    let out: Vec<Found> = []
+    for n in nodes {
+        let from = n.label_at.to_u64()
+        let name = std.text.from_utf8_slice(bytes.view_of()[from..from + n.label_len.to_u64()]) ?? ""
+        out.push(Found { name: move name, role: n.role, rect: b.scene.rect_of(ui.Id { bits: n.id }) ?? ui.Rect.zero() })
+    }
+    out
+}
+
+fn Bench.buttons(b: Bench) -> Vec<Found> {
+    let out: Vec<Found> = []
+    for f in move b.found() { if f.role == ui.engine.Role.Button.raw() { out.push(move f) } }
+    out
+}
+
+/// The full name of the first button whose name begins like this.
+fn Bench.button(b: Bench, start: str) -> str needs { std.test.Asserts } {
+    for f in b.buttons() { if f.name.starts_with(start) { return f.name.clone() } }
+    std.test.fail_msg("no button begins with $start")
+    ""
+}
+
+fn Bench.click_on(mut b: Bench, start: str) needs { std.test.Asserts } {
+    for f in b.buttons() {
+        if f.name.starts_with(start) {
+            b.click(f.rect.x + f.rect.w / 2.0, f.rect.y + f.rect.h / 2.0)
+            return
+        }
+    }
+    std.test.fail_msg("no button begins with $start")
+}
+
+/// Whether some text or button on the screen contains this.
+fn Bench.shows(b: Bench, what: str) -> bool {
+    for f in b.found() { if f.name.contains(what) { return true } }
+    false
+}
+
+/// Everything on the screen below the field, with its place.
+fn Bench.below(b: Bench) -> str {
+    let out = ""
+    let top = field_width(400.0, 3000.0, b.app.tab) * 4.0 / 3.0
+    for f in b.found() { if f.rect.y >= top { out.push("${f.name} at ${f.rect.x} ${f.rect.y} ${f.rect.w}\n") } }
+    out
+}
+
+/// Where the taps since the last step struck.
+fn Bench.taps(b: Bench) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    for e in b.app.field.battle.early { if e is .Tap { x, y, .. } { out.push((x, y)) } }
+    out
+}
+
+fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.01 }
