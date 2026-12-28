@@ -129,3 +129,17 @@ test "the account catches planted bugs" {
         verify.breaks(bug.1, verify.check(.{ seed: 31, trials: 60, shrink_replays: 5 }) { mut t => keeps_account(mut t, bug.0) }, .{}).assert_caught()
     }
 }
+
+test "the battle hears of the end of the Boost in the frame that ends it" {
+    let p = rules.Profile.new(1, 0)
+    p.start_boost()?
+    let r = calm(p)
+    let twice = r.battle.plan().troops[0].rate
+    r.pass(mut p, rules.BOOST_SECONDS - 0.05, 300)
+    for _ in 0..3u64 {
+        assert r.battle.plan().troops[0].rate == twice
+        r.pass(mut p, 0.016, 300)
+    }
+    r.pass(mut p, 0.016, 300)
+    assert p.boost_left() == 0.0 && std.f32.abs(r.battle.plan().troops[0].rate * 2.0 / twice - 1.0) < 0.001
+}

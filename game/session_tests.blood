@@ -32,9 +32,11 @@ test "a game that dies without a word has lost no more than twenty seconds" {
         assert banked() is .None
         watch_on(mut s, 1_100)
         assert (banked() ?? 0.0) >= 42.0
-        // And again, twenty seconds after that.
+        // Not at every tick from now on, but again in twenty seconds.
         s.app.player.profile.killed(.Orc, 1000.0)
-        watch_on(mut s, 20_000)
+        watch_on(mut s, 1000)
+        assert (banked() ?? 0.0) < 1042.0
+        watch_on(mut s, 19_000)
         assert (banked() ?? 0.0) >= 1042.0
         s.close()
     }
@@ -74,11 +76,16 @@ test "a save that can't be read is never written over, however long the game goe
         std.sys.Fs.write(HOUSE, [1])?
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
         assert s.app.save_trouble.contains("nothing will be saved")
+        // What stood in the way is gone, and there is the save, whole.
+        let gone = (try std.sys.Fs.remove(HOUSE)).is_ok()
+        let real = App.new(Player.new(7, 0), 1)
+        real.player.profile.killed(.Orc, 5000.0)
+        keep(mut real, HOUSE)
         s.app.save_now = true
         watch_on(mut s, 21_000)
         s.leave()
         s.close()
-        assert std.sys.Fs.read(HOUSE)? == [1]
+        assert gone && real.save_trouble.is_empty() && banked() == .Some(5000.0)
     }
 }
 
