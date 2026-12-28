@@ -5,6 +5,8 @@
 /// picture is of the end. HORDE_SIZE=320x600 is the window's size, HORDE_TAB=skills or towers the panel to begin with,
 /// HORDE_SAMPLE=1 a player some days in instead of a new one, and HORDE_CARD=away or prestige the card on top.
 /// HORDE_ZOOM=4 looks at the middle of the field that close all the time, and then only taps.
+/// HORDE_KEEP=folder writes a save there at the end. HORDE_SAVE=folder begins with the one there, and then the
+/// battle runs with nobody touching it, so that another host of the game can be held against this one.
 namespace game
 
 /// 60 frames to a second of play.
@@ -22,6 +24,16 @@ pub struct Errand {
     sample: bool = false
     card: str = ""
     zoom: Option<f32> = .None
+    save: Option<str> = .None
+    keep: Option<str> = .None
+}
+
+/// The clocks of an errand stand still while it begins.
+layer Still: std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: (SAMPLE_NOW + 20).to_i64() * 1_000_000_000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) { () }
 }
 
 /// The errand, or nothing for a normal start.
@@ -43,13 +55,15 @@ pub fn errand() -> Option<Errand> needs { std.sys.Env } {
     let zoom = std.num.parse_u64(std.sys.Env.var("HORDE_ZOOM") ?? "") ?? 0
     if zoom > 0 { e.zoom = .Some(zoom.to_f32()) }
     e.card = std.sys.Env.var("HORDE_CARD") ?? ""
+    e.save = std.sys.Env.var("HORDE_SAVE")
+    e.keep = std.sys.Env.var("HORDE_KEEP")
     .Some(e)
 }
 
 /// The state that an errand begins with.
-pub fn Errand.app(e: Errand) -> App {
-    let a = App.new(if e.sample { sample_player() } else { Player.new(1, SAMPLE_NOW) }, 1)
-    if !e.sample { a.teach() }
+pub fn Errand.app(e: Errand) -> App needs { std.sys.Fs } {
+    let a = if e.save is .Some(dir) { provide { Still } { wake(.Some(dir.clone())) } } else { App.new(if e.sample { sample_player() } else { Player.new(1, SAMPLE_NOW) }, 1) }
+    if !e.sample && e.save is .None { a.teach() }
     if e.card == "away" { a.pass(AWAY, SAMPLE_NOW + 7200) }
     if e.card == "prestige" { a.asked = .Some(.Prestige) }
     a.tab = e.tab
@@ -87,8 +101,8 @@ priv fn App.shop(mut a: App) {
 /// Where the time of a frame goes.
 priv const PARTS: [str; 6] = ["step", "paint", "upload", "present", "all", "new battle"]
 
-/// Exit status: 0, 2 if there is no offscreen surface, 3 if the picture couldn't be written.
-pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
+/// Exit status: 0, 2 if there is no offscreen surface, 3 if the picture or the save couldn't be written.
+pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
     let sh = ui.Window.open(e.w, e.h, "Horde Flood", .Dark, .Headless {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -96,24 +110,26 @@ pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.C
     if e.sample && flags.champions { enlist(mut a.player.profile) }
     a.allow(flags)
     if e.towers && flags.champions { a.side = .Towers }
-    a.icons = icons(mut sh)
+    a.icons = icons(sh.core.host_handle())
     let scene = ui.Scene.new<Msg>(e.w, e.h)
     let _ = a.field.paint(0.0)
-    upload(mut a, mut sh, mut scene)
+    upload(mut a, sh.core.host_handle(), mut scene)
     present(a, mut sh, mut scene, true)
     let costs: [Vec<u64>; 6] = [[], [], [], [], [], []]
     let battle = a.seed
     let field_w = field_width(e.w, e.h, a.tab)
     let margin = std.f32.max(e.w - field_w, 0.0) / 2.0
     for n in 0..e.seconds * 60 {
-        if scripted(n, margin, field_w, e.zoom is .None) is .Some(input) { scene.input_with(mut a, input, draw, on) }
-        if !e.sample && n % 30 == 0 { a.shop() }
+        if e.save is .None {
+            if scripted(n, margin, field_w, e.zoom is .None) is .Some(input) { scene.input_with(mut a, input, draw, on) }
+            if !e.sample && n % 30 == 0 { a.shop() }
+        }
         let at = [std.sys.Clock.now(); 5]
         a.pass(FRAME_SECONDS, SAMPLE_NOW + 20 + n / 60)
         at[1] = std.sys.Clock.now()
         let painted = a.field.paint(FRAME_SECONDS.to_f32())
         at[2] = std.sys.Clock.now()
-        if painted { upload(mut a, mut sh, mut scene) }
+        if painted { upload(mut a, sh.core.host_handle(), mut scene) }
         at[3] = std.sys.Clock.now()
         present(a, mut sh, mut scene, true)
         at[4] = std.sys.Clock.now()
@@ -130,6 +146,10 @@ pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.C
         std.sys.Stdio.eprintln("level ${a.field.level()}, ${a.field.orcs_here()} orcs and ${a.field.soldiers_here()} soldiers at the end")
     }
     if e.shot is .Some(path) { if !sh.screenshot(path) { return 3 } }
+    if e.keep is .Some(dir) {
+        keep(mut a, dir)
+        if !a.save_trouble.is_empty() { return 3 }
+    }
     0
 }
 

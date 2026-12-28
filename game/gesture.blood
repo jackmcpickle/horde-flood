@@ -67,6 +67,9 @@ priv fn Gesture.moved(g: Gesture, x: f32, y: f32) -> (Gesture, Intent) {
     }
 }
 
+/// The scroll that zooms by `factor`, for a pinch.
+pub fn wheel_for(factor: f32) -> f32 { -std.f32.ln(factor) / ZOOM_PER_POINT }
+
 /// Scrolling up zooms in.
 priv fn wheel_factor(dy: f32) -> f32 {
     std.f32.exp(-std.f32.clamp(dy, -BIGGEST_SCROLL, BIGGEST_SCROLL) * ZOOM_PER_POINT)

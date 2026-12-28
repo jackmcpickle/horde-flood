@@ -24,7 +24,30 @@ mise x -- prek install --allow-missing-config    # git hooks, once per clone; al
 | `mise run docker` | check, test and lint on Linux, in a container without a network |
 | `mise run ci` | `verify`, `test` and `docker`: everything a merge to `main` needs |
 | `mise run build` | release build of the game: `build/horde-flood` |
+| `mise run ios:build` | the iPhone app, unsigned, in `build/ios/xcode/Build/Products/Release-iphoneos` |
+| `mise run ios:check` | play the iPhone app's code on this Mac, and compare its pictures with the Mac game's |
+| `mise run ios:install` | sign the app and put it on your iPhone: see below |
 | `mise run mutate` | plant small bugs in `rules` and `sim` for a minute, and list those no test notices. `--all` tries every one; `sh tools/mutate.sh --help` lists the options |
 | `mise run bench` | run the `bench_*` functions and fail if one needs more instructions, allocations or copies than the saved baseline. `--save` renews the baseline |
 
 `mutate` and `bench` aren't part of `ci`: one samples, and the other wants a quiet machine.
+
+## On an iPhone
+
+Needs Xcode (the Command Line Tools aren't enough) and an iPhone with iOS 17.4 or later. The first time:
+
+1. In Xcode, open Settings > Accounts and add your Apple Account. A free one will do.
+2. Connect the phone with a cable, unlock it, and tap Trust.
+3. On the phone, turn on Settings > Privacy & Security > Developer Mode. It restarts. If the switch isn't there,
+   open Xcode's Window > Devices and Simulators with the phone connected, and look again.
+4. Run `mise run ios:install`. macOS may ask to use your signing key: choose Always Allow. With several teams or
+   phones, set `HORDE_TEAM=ABCDE12345` or `HORDE_PHONE="My iPhone"`.
+5. If the phone says "Untrusted Developer", open Settings > General > VPN & Device Management, tap your name under
+   Developer App, and tap Trust. The phone needs the internet for that, once. The game itself never uses it.
+
+Signed by a free account, the app stops opening after seven days. Run `mise run ios:install` again: it installs over
+the old one, and the save stays. Deleting the app from the phone deletes the save. With a paid membership it lasts up
+to a year.
+
+`ios/HordeFlood.xcodeproj` is the same build for working in Xcode. The rules, the battle, the pictures and the panels
+are the Blood of the Mac game. `ios/native` only has the screen, the fingers and the app's life cycle.
