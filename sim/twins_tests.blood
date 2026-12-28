@@ -228,7 +228,7 @@ test "a tap strikes the six nearest orcs under the finger" {
 
 priv fn shot_of(l: Layout) -> Shot {
     let turn = l.salt.to_f32() * 0.00628
-    Shot { kind: .Ninja, at: Spot { x: l.x, y: l.y }, vel: Spot { x: std.f32.cos(turn) * 11.0, y: std.f32.sin(turn) * 11.0 }, life: 1.0, pierce: 3, hit: Hit { from: Spot { x: l.x, y: l.y }, damage: 1.0 } }
+    Shot { look: .Shot(.Ninja), at: Spot { x: l.x, y: l.y }, vel: Spot { x: std.f32.cos(turn) * 11.0, y: std.f32.sin(turn) * 11.0 }, life: 1.0, pierce: 3, hit: Hit { from: Spot { x: l.x, y: l.y }, damage: 1.0 } }
 }
 
 /// A crowd with more orcs standing right in the shot's path.

@@ -1,0 +1,131 @@
+/// The towers: where they look, how they turn, and when they fire. The timings are those of docs/balance.md.
+namespace sim
+
+/// What a tower aims at.
+@derive(Copy, Eq, Show)
+pub enum Aim { Nearest, Biggest, Pack, Line }
+
+/// How a kind of tower works.
+@derive(Copy)
+priv struct Drill {
+    aim: Aim = .Pack
+    /// Seconds from the end of one shot to the next, of which the last `lead` are a visible run-up: a fuse, a charge.
+    every: f32
+    lead: f32 = 0.0
+    /// Seconds that the shot itself goes on, during which the tower is busy.
+    lasts: f32 = 0.0
+    /// How much of `every` is over when the battle starts.
+    start: f32
+    /// Radians a second.
+    turn: f32
+    reach: f32 = 5.0
+    /// Of the lines it compares: how long, and half as wide.
+    run: f32 = 0.0
+    half: f32 = 0.0
+}
+
+priv fn drill(kind: rules.Tower) -> Drill {
+    match kind {
+        .Archers => Drill { aim: .Nearest, every: 0.4, start: 0.4, turn: 1000.0 }
+        .Ballista => Drill { aim: .Biggest, every: 3.0, start: 1.6, turn: 2.6 }
+        .RockSling => Drill { every: 4.0, start: 2.4, turn: 1.3 }
+        .Cannon => Drill { aim: .Line, every: 3.6, lead: 0.5, start: 1.4, turn: 1.8, run: 8.5, half: 0.36 }
+        .Mortar => Drill { every: 6.0, start: 3.2, turn: 1.1 }
+        .RocketRack => Drill { every: 4.6, start: 2.6, turn: 1.6 }
+        .Gatling => Drill { every: 1.7, lasts: 3.6, start: 1.2, turn: 8.0, reach: 3.4 }
+        .SwingingBall => Drill { every: 2.4, lasts: 1.4, start: 1.2, turn: 1.3, reach: 2.6 }
+        .Trebuchet => Drill { every: 5.0, start: 3.4, turn: 0.9 }
+        .StormCoil => Drill { aim: .Nearest, every: 2.6, lead: 0.8, start: 1.0, turn: 1000.0 }
+        .StormOrb => Drill { aim: .Line, every: 4.4, lead: 1.0, start: 1.8, turn: 1.6, run: 8.0, half: 0.5 }
+        .BurningGlass => Drill { every: 2.2, lasts: 3.3, start: 0.9, turn: 5.0, reach: 3.6 }
+        .DragonPerch => Drill { aim: .Line, every: 5.4, lasts: 2.75, start: 2.7, turn: 1.7, reach: 4.3, run: 4.3, half: 0.55 }
+        .Rift => Drill { every: 6.4, lasts: 3.65, start: 3.2, turn: 1000.0 }
+        .StoneFist => Drill { every: 4.8, lasts: 2.67, start: 2.4, turn: 1000.0, reach: 2.75 }
+    }
+}
+
+/// One tower at work.
+@derive(Copy)
+pub struct Gun {
+    at: Spot
+    /// Where it faces, in radians.
+    turn: f32 = 1.5707964
+    /// Where it wants to strike, and whether anybody is there.
+    goal: Spot
+    keen: bool = false
+    /// Seconds since the last shot was over; less than 0 while it fires.
+    clock: f32
+    /// How far its beam or its ball reaches now.
+    out: f32 = 0.0
+}
+
+pub fn Gun.new(map: u32, t: rules.Turret) -> Gun {
+    let p = rules.tower_spot(map, t.spot)
+    Gun { at: Spot { x: p.0, y: p.1 }, goal: Spot { x: p.0, y: p.1 + 1.0 }, clock: drill(t.kind).start }
+}
+
+/// Radians from one angle to another, the short way round.
+priv fn swing_to(from: f32, to: f32) -> f32 {
+    let d = to - from
+    d - std.f32.floor(d / 6.2831855 + 0.5) * 6.2831855
+}
+
+/// How long the picture of a shot that is over at once goes on.
+const FLASH: f32 = 0.3
+/// A tower fires when it points this close to its goal.
+const TRUE_AIM: f32 = 0.1
+/// Seconds before a tower is ready that it begins to look for a goal.
+const LOOKOUT: f32 = 1.6
+
+fn Battle.man_towers(mut b: Battle) {
+    for k in 0..b.guns.len() {
+        let t = b.plan.towers[k]
+        let d = drill(t.kind)
+        let g = b.guns[k]
+        g.clock += DT
+        g.out = 0.0
+        let ready = g.clock >= d.every - d.lead
+        // A gun or a beam follows its goal while it is at work; the others have made up their minds.
+        let hunts = g.clock > d.every - d.lead - LOOKOUT || t.kind is .Gatling | .BurningGlass
+        if hunts && (b.tick + k * 3) % 8 == 0 {
+            let goal = b.sight(g.at, d)
+            g.keen = goal is .Some(_)
+            if goal is .Some(p) { g.goal = p }
+        }
+        if hunts {
+            let off = swing_to(g.turn, std.f32.atan2(g.goal.y - g.at.y, g.goal.x - g.at.x))
+            g.turn += clampf(off, -d.turn * DT, d.turn * DT)
+            if ready && g.keen && std.f32.abs(off) < TRUE_AIM {
+                g.clock = -d.lasts - d.lead
+                b.show(.TowerFires { kind: t.kind, x: g.at.x, y: g.at.y })
+                b.fire(k, t, g)
+            }
+        }
+        b.guns[k] = g
+    }
+}
+
+/// Where a tower at `at` would like to strike.
+priv fn Battle.sight(b: Battle, at: Spot, d: Drill) -> Option<Spot> {
+    match d.aim {
+        .Nearest => if b.closest(at, d.reach, 0) is .Some(i) { return .Some(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) }
+        .Biggest => if b.biggest(at, d.reach) is .Some(i) { return .Some(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) }
+        .Pack => return b.pack_near(at, d.reach)
+        .Line => {
+            // The line may run on past its reach, but somebody has to be within it.
+            if b.closest(at, d.reach, 0) is .None { return .None }
+            if fullest(b.lanes(at, d.run, d.half, false), 0) is .Some(r) { return .Some(along(at, b.rays[r], d.reach)) }
+        }
+    }
+    .None
+}
+
+fn Battle.tower_mark(b: Battle, k: u64) -> Mark {
+    let t = b.plan.towers[k]
+    let g = b.guns[k]
+    let d = drill(t.kind)
+    let busy = d.lasts + d.lead
+    let strike: f32 = if g.clock < 0.0 { 1.0 + g.clock / busy } else if busy == 0.0 && g.clock < FLASH { g.clock / FLASH } else { 0.0 }
+    let firing = g.clock < 0.0 || strike > 0.0
+    Mark { stride: clampf(g.clock / (d.every - d.lead), 0.0, 1.0), strike: if firing { clampf(strike, 0.01, 1.0) } else { 0.0 }, reach: g.out, ..flying(.Tower(t.kind), g.at, g.turn) }
+}

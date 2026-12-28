@@ -1,0 +1,385 @@
+/// The heroes: how they live and fall, and what each ability does to the horde in each of its forms.
+namespace sim
+
+test "heroes leave the base first, all three, and don't count as soldiers" {
+    let b = Battle.new(rules.Plan { pour: 0.0, heroes: [hero(0, .First, 40.0, 100.0), hero(1, .First, 40.0, 100.0), hero(2, .First, 40.0, 100.0)], ..plan(FUNNEL, 1) })
+    b.step()
+    assert b.bodies.n == 3 && b.soldiers == 0
+    let marks: Vec<Mark> = []
+    b.marks(mut marks)
+    assert [m.look for m in marks if m.look is .Hero(_)].len() == 3
+    run(mut b, 90)
+    assert b.soldiers > 0 && b.enlisted == b.soldiers
+    for h in 0..3u64 { assert b.leader(h) is .Some(_) }
+}
+
+test "a hero walks up to the gates, stays there, and never wins the battle by leaving" {
+    let c = hero(0, .First, 40.0, 100.0)
+    c.stats.speed = 5.0
+    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], heroes: [c], breakthrough: 1, ..plan(FUNNEL, 1) })
+    run(mut b, 300)
+    let .Some(i) = b.leader(0) else { return assert false }
+    assert b.bodies.y[i] < 3.0 && b.bodies.y[i] > 0.5
+    assert b.out == 0 && b.outcome is .Fighting
+}
+
+test "a hero is hurt like anybody but never thrown, and once fallen stays away, ghosts or not" {
+    let b = stage(.Tamsin, .First)
+    b.cast(spell(.GhostArmy, 0.0))
+    b.step()
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.5 }, damage: 1.0, force: 50.0 })
+    assert b.bodies.kx[0] == 0.0 && b.bodies.ky[0] == 0.0 && b.bodies.stun[0] == 0.0
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.5 }, damage: 1.0e6 })
+    b.step()
+    let told: u64 = 0
+    b.leaders[0].ready = 0.0
+    let _ = block(mut b, 7.0, 9.0, 3, 1)
+    for _ in 0..60u64 {
+        for e in b.events { if e is .HeroActs { .. } { told += 1 } }
+        b.step()
+    }
+    assert b.leader(0) is .None && b.fallen == 0 && b.soldiers == 0 && told == 0
+}
+
+test "a hero's fall is told once, and his kills pay like any other" {
+    let c = hero(0, .First, 40.0, 1.0)
+    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], heroes: [c], ..plan(RANGE, 1) })
+    b.step()
+    b.bodies.x[0] = 7.0
+    b.bodies.y[0] = 10.0
+    let _ = block(mut b, 7.0, 8.9, 4, 2)
+    let gold: f64 = 0.0
+    let falls: u64 = 0
+    for k in 0..200u64 {
+        if k == 150 { b.hurt(0, Hit { from: MIDDLE, damage: 1.0e6 }) }
+        b.step()
+        for e in b.events { if e is .Kill { gold: g, .. } { gold += g } }
+    }
+    assert b.killed == 8 && gold == 8.0
+    let d = stage(.Wick, .First)
+    let id = put_foe(mut d, 3, 7.0, 9.4)
+    let .Some(i) = who(d, id) else { return assert false }
+    d.stats[3] = rules.Stats { damage: 1.0e6, aggro: 3.0, speed: 0.0, ..d.stats[3] }
+    d.bodies.cool[i] = 0.0
+    for _ in 0..60u64 {
+        d.step()
+        for e in d.events { if e is .HeroFallen { kind: k, .. } { falls += if k is .Wick { 1 } else { 100 } } }
+    }
+    assert falls == 1
+}
+
+test "a hero waits for his cooldown, and for somebody to use his ability on" {
+    let b = stage(.Tamsin, .First)
+    b.plan.heroes[0].cooldown = 2.0
+    let acts: u64 = 0
+    for k in 0..210u64 {
+        if k == 30 { let _ = block(mut b, 7.0, 9.3, 1, 1) }
+        b.step()
+        for e in b.events { if e is .HeroActs { kind: h, .. } { if h is .Tamsin && k >= 30 { acts += 1 } else { acts += 100 } } }
+        // Put the orc back where the bash threw it from.
+        if k >= 30 { b.bodies.y[1] = 9.3 }
+    }
+    assert acts == 3
+}
+
+test "Tamsin bashes those in front; then stuns them; then charges through the horde" {
+    for form in FORMS {
+        let b = stage(.Tamsin, form)
+        let ahead = block(mut b, 7.0, 9.2, 3, 1)
+        let behind = put_foe(mut b, 0, 7.0, 10.9)
+        let far = block(mut b, 7.0, 7.9, 2, 1)
+        b.step()
+        if !(form is .Third) {
+            assert struck_of(b, ahead) == 3 && lost(b, ahead[1], STURDY) == 25.0 && lost(b, behind, STURDY) == 0.0
+            assert (down_of(b, ahead, 1.0) == 3) == (form is .Second)
+        }
+        run(mut b, 14)
+        assert (struck_of(b, far) == 2) == (form is .Third)
+        assert (b.bodies.y[0] < 8.5) == (form is .Third)
+        if form is .Third { assert down_of(b, far, 1.0) == 2 }
+    }
+}
+
+test "Wick's bolt goes through five orcs; then the whole line; then three bolts fly" {
+    let hits: Vec<u64> = []
+    for form in FORMS {
+        let b = stage(.Wick, form)
+        let line = block(mut b, 7.0, 7.6, 1, 9)
+        let left = block(mut b, 4.6, 9.9, 3, 1)
+        let right = block(mut b, 9.4, 9.9, 3, 1)
+        run(mut b, 14)
+        hits.push(struck_of(b, line))
+        hits.push(struck_of(b, left) + struck_of(b, right))
+    }
+    assert hits == [5, 0, 9, 0, 9, 6]
+}
+
+test "Dunmore's keg bursts in the pack; then sets it on fire; then three roll, each further" {
+    for form in FORMS {
+        let b = stage(.Dunmore, form)
+        let pack = block(mut b, 7.0, 8.0, 4, 3)
+        let blasts = blasts_in(mut b, 17)
+        assert struck_of(b, pack) > 6
+        let burning = [f for f in b.bodies.fire if f > 0.0].len()
+        assert (burning > 6) == !(form is .First)
+        blasts += blasts_in(mut b, 30)
+        assert blasts == if form is .Third { 3 } else { 1 }
+    }
+}
+
+test "Isolde strikes all round her; then walks as she spins; then ends with a stun" {
+    for form in FORMS {
+        let b = stage(.Isolde, form)
+        let round = [put_foe(mut b, 0, 6.3, 10.0), put_foe(mut b, 0, 7.7, 10.0), put_foe(mut b, 0, 7.0, 9.3), put_foe(mut b, 0, 7.0, 10.7)]
+        let ahead = block(mut b, 7.0, 7.4, 5, 2)
+        run(mut b, 3)
+        assert struck_of(b, round) == 4
+        let long: u64 = 0
+        let stunned: u64 = 0
+        while !b.crafts.is_empty() && long < 200 {
+            b.step()
+            long += 1
+            stunned = std.num.max(stunned, down_of(b, round, 1.0) + down_of(b, ahead, 1.0))
+        }
+        assert (b.bodies.y[0] < 9.5) == !(form is .First)
+        assert (long > 60) == (form is .Third) && (stunned > 0) == (form is .Third)
+    }
+}
+
+/// How much a warrior at (x, y) does with one blow, and how much a blow of 10 costs him.
+priv fn mettle(mut b: Battle, x: f32, y: f32) -> (f32, f32) {
+    let man = put_man(mut b, 0, x, y)
+    let orc = put_foe(mut b, 0, x, y - 0.3)
+    let .Some(i) = who(b, man) else { return (0.0, 0.0) }
+    b.bodies.cool[i] = 0.0
+    b.step()
+    let dealt = lost(b, orc, STURDY)
+    let .Some(j) = who(b, man) else { return (0.0, 0.0) }
+    let before = b.bodies.hp[j]
+    b.hurt(j, Hit { from: Spot { x, y: y - 0.3 }, damage: 10.0 })
+    let took = before - b.bodies.hp[j]
+    b.bodies.hp[j] = 0.0
+    b.soldiers -= 1
+    b.fallen += 1
+    b.step()
+    (dealt, took)
+}
+
+test "an aura makes the soldiers inside it stronger and tougher, and nobody else" {
+    for kind in [rules.Hero.Merrin, .Anselm, .Umbo] {
+        for f in 0..3u64 {
+            let b = stage(kind, FORMS[f])
+            let _ = put_foe(mut b, 0, 7.0, 8.9)
+            run(mut b, 2)
+            let by = [2.4f32, 4.2, 6.3][f]
+            let near = mettle(mut b, 7.4, 9.9)
+            std.test.assert_eq("$kind $f", std.f32.abs(near.0 - 5.0 * by) < 0.01 && std.f32.abs(near.1 - 10.0 / by) < 0.01, true)
+            assert mettle(mut b, 12.5, 16.0) == (5.0, 10.0)
+            let marks: Vec<Mark> = []
+            let _ = put_man(mut b, 0, 7.4, 9.9)
+            let _ = put_man(mut b, 0, 12.5, 16.0)
+            b.step()
+            b.marks(mut marks)
+            for m in marks { if m.look is .Soldier(_) { assert m.strong == (m.y < 12.0) } }
+        }
+    }
+}
+
+test "the first two auras pass; the third stays while the hero lives, and goes with him" {
+    for kind in [rules.Hero.Merrin, .Anselm, .Umbo] {
+        let wide: Vec<f32> = []
+        for form in FORMS {
+            let b = stage(kind, form)
+            b.plan.heroes[0].seconds = 1.0
+            let _ = put_foe(mut b, 0, 7.0, 8.9)
+            run(mut b, 4)
+            assert b.auras.len() == 1
+            wide.push(b.auras[0].radius)
+            // The hawk always follows; the ring only in its third form; the drum stands where it was planted.
+            b.bodies.x[0] = 7.6
+            run(mut b, 2)
+            let moved = b.auras[0].at.x > 7.4
+            assert moved == (kind is .Merrin || (kind is .Anselm && form is .Third))
+            run(mut b, 40)
+            assert (b.auras.len() == 1) == (form is .Third)
+            b.hurt(0, Hit { from: MIDDLE, damage: 1.0e6 })
+            run(mut b, 2)
+            assert b.auras.is_empty()
+        }
+        assert wide[1] > wide[0] * 1.2
+    }
+}
+
+test "Merrin's hawk drops darts from its second form on" {
+    for form in FORMS {
+        let b = stage(.Merrin, form)
+        let ids = block(mut b, 7.0, 8.9, 2, 1)
+        run(mut b, 70)
+        assert (struck_of(b, ids) > 0) == !(form is .First)
+    }
+}
+
+test "Umbo's third drum moves when he plants it again: there is never a second" {
+    let b = stage(.Umbo, .Third)
+    b.plan.heroes[0].cooldown = 1.0
+    let _ = put_foe(mut b, 0, 7.0, 8.0)
+    run(mut b, 20)
+    b.bodies.x[0] = 8.5
+    run(mut b, 60)
+    assert b.auras.len() == 1 && b.auras[0].at.x > 8.0
+}
+
+test "Pell's net holds a few orcs; then more; then three nets fall" {
+    let held: Vec<u64> = []
+    for form in FORMS {
+        let b = stage(.Pell, form)
+        let pack = block(mut b, 7.0, 7.8, 6, 6)
+        let nets = blasts_in(mut b, 20)
+        held.push(down_of(b, pack, 2.0))
+        assert nets == if form is .Third { 3 } else { 1 }
+        let shown = [c for c in b.crafts if c.act is .Net].len()
+        assert shown == nets
+        run(mut b, 100)
+        assert down_of(b, pack, 0.01) == 0 && b.crafts.is_empty()
+    }
+    assert held[0] == 12 && held[1] > 14 && held[2] > held[1]
+}
+
+test "Fuse's arrow bursts once; then three times; then all along the line" {
+    let seen: Vec<u64> = []
+    for form in FORMS {
+        let b = stage(.Fuse, form)
+        // On the spot, so that no burst throws the next orc out of the line.
+        for m in mut b.stats { m.mass = 1000.0 }
+        let _ = block(mut b, 7.0, 7.4, 1, 13)
+        for m in mut b.bodies.m { m = 1000.0 }
+        seen.push(blasts_in(mut b, 20))
+    }
+    assert seen[0] == 1 && seen[1] == 3 && seen[2] > 4
+}
+
+test "Cinder's lash burns the front; then comes back; then drags a group together and slams it" {
+    let harms: Vec<f32> = []
+    for form in FORMS {
+        let b = stage(.Cinder, form)
+        for m in mut b.stats { m.knockback = 0.0 }
+        b.plan.heroes[0].knock = 0.0
+        let front = block(mut b, 7.0, 8.9, 6, 2)
+        b.step()
+        assert struck_of(b, front) >= 8 && [f for f in b.bodies.fire if f > 0.0].len() >= 8
+        harms.push(lost(b, front[2], STURDY))
+        run(mut b, 12)
+        harms.push(lost(b, front[2], STURDY))
+        run(mut b, 21)
+        let apart = breadth(b, 7.0, 10.0)
+        run(mut b, 5)
+        assert (down_of(b, front, 0.8) > 4) == (form is .Third)
+        assert (apart < 1.4) == (form is .Third)
+    }
+    // Fire alone, against fire and a second lash.
+    assert harms[1] - harms[0] < 10.0 && harms[3] - harms[2] > 18.0
+}
+
+test "Ragna's axe spins on the spot; then cuts its way back; then two fly" {
+    for form in FORMS {
+        let b = stage(.Ragna, form)
+        let pack = block(mut b, 7.0, 7.2, 3, 3)
+        let way = put_foe(mut b, 0, 7.0, 9.2)
+        b.step()
+        assert b.crafts.len() == if form is .Third { 2 } else { 1 }
+        run(mut b, 30)
+        if !(form is .Third) { assert struck_of(b, pack) > 5 && lost(b, pack[4], STURDY) > 25.0 }
+        assert lost(b, way, STURDY) == 0.0
+        run(mut b, 60)
+        if !(form is .Third) { assert (lost(b, way, STURDY) == 10.0) == (form is .Second) }
+        assert b.crafts.is_empty() && b.tags == 0
+    }
+}
+
+test "Linnet looses three arrows; then five; then five twice" {
+    let shots: Vec<u64> = []
+    for form in FORMS {
+        let b = stage(.Linnet, form)
+        let _ = put_foe(mut b, 0, 7.0, 6.0)
+        let most: u64 = 0
+        let last: u64 = 0
+        for _ in 0..13u64 {
+            b.step()
+            if b.shots.len() > last { most += b.shots.len() - last }
+            last = b.shots.len()
+        }
+        shots.push(most)
+    }
+    assert shots == [3, 5, 10]
+}
+
+test "Cairn leaps into the horde; then stuns where he lands; then leaps on" {
+    for form in FORMS {
+        let b = stage(.Cairn, form)
+        let pack = block(mut b, 7.0, 7.0, 4, 3)
+        let other = block(mut b, 8.6, 9.5, 2, 2)
+        run(mut b, 5)
+        let marks: Vec<Mark> = []
+        b.marks(mut marks)
+        assert [m for m in marks if m.look is .Hero(_) && m.lift > 0.2 && m.stage is .Strike].len() == 1
+        let blasts = blasts_in(mut b, 16)
+        assert blasts == 1 && struck_of(b, pack) > 6 && b.bodies.y[0] < 8.5
+        assert (down_of(b, pack, 1.2) > 6) == !(form is .First)
+        blasts = blasts_in(mut b, 25)
+        assert blasts == if form is .Third { 1 } else { 0 }
+        assert (struck_of(b, other) > 0) == (form is .Third)
+    }
+}
+
+test "Asha's snake bites all on its path; then strikes round its end; then three go" {
+    for form in FORMS {
+        let b = stage(.Asha, form)
+        let line = block(mut b, 7.0, 7.6, 1, 8)
+        let _ = block(mut b, 4.6, 9.9, 3, 1)
+        let _ = block(mut b, 9.4, 9.9, 3, 1)
+        b.step()
+        assert b.crafts.len() == if form is .Third { 3 } else { 1 }
+        let blasts = blasts_in(mut b, 30)
+        assert struck_of(b, line) == 8 && b.crafts.is_empty()
+        assert blasts == if form is .Third { 3 } else if form is .Second { 1 } else { 0 }
+    }
+}
+
+test "Nerys's waves rise from a wall: one; then two, from different sides; then three, twice each" {
+    for form in FORMS {
+        let b = stage(.Nerys, form)
+        let pack = block(mut b, 7.0, 8.0, 3, 3)
+        b.step()
+        for c in b.crafts {
+            let behind = along(c.at, c.dir, -0.3)
+            assert b.ground.shut(cell_at(behind.x, behind.y))
+            for o in b.crafts { if o.age != c.age { assert o.dir.x * c.dir.x + o.dir.y * c.dir.y < 0.6 } }
+        }
+        let blasts = blasts_in(mut b, 70)
+        assert blasts == if form is .Third { 6 } else if form is .Second { 2 } else { 1 }
+        assert struck_of(b, pack) == 9 && b.crafts.is_empty()
+    }
+}
+
+test "what a hero sends is seen as his, and says how far it is" {
+    for k in 0..15u64 {
+        for form in FORMS {
+            let b = stage(ALL_HEROES[k], form)
+            let _ = block(mut b, 7.0, 9.1, 4, 3)
+            let marks: Vec<Mark> = []
+            let seen = false
+            for _ in 0..40u64 {
+                b.step()
+                b.marks(mut marks)
+                for m in marks {
+                    if m.look is .Craft(h) {
+                        assert h == ALL_HEROES[k] && !(m.stage is .Plain) && m.strike >= 0.0 && m.strike <= 1.0
+                        seen = true
+                    }
+                }
+            }
+            // Tamsin's charge shows on herself.
+            std.test.assert_eq("${ALL_HEROES[k]}", seen, !(k == 0 && form is .Third))
+        }
+    }
+}
