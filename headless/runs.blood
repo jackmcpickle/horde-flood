@@ -1,0 +1,58 @@
+/// Whole runs, and what is worth knowing about them.
+namespace headless
+
+/// One run, from an army of one Warrior to its wall.
+pub struct Run {
+    /// Which run of this player it is, from 1.
+    nth: u32
+    zone: u32
+    /// Seconds into the run at which each level was first reached. Index 0 is level 1.
+    reached: Vec<f64>
+    seconds: f64
+    crowns: u64 = 0
+    /// Battles won by breaking through, won in all, and lost.
+    broke: u32 = 0
+    won: u32 = 0
+    lost: u32 = 0
+    army: str
+}
+
+/// How long a bot plays.
+@derive(Copy)
+pub struct Span {
+    /// Runs one after another, each ended by a prestige but the last.
+    prestiges: u32 = 0
+    /// Ends the last run on reaching this level.
+    level: u32 = 100
+    /// Ends everything after so many minutes of play.
+    minutes: f64 = 60.0
+}
+
+/// Plays, and adds every battle to `bouts`.
+pub fn career(seed: u64, zone: u32, habits: Habits, span: Span, mut bouts: Vec<Bout>) -> Vec<Run> {
+    let me = veteran(seed, 1, zone, 0.0, habits)
+    let out: Vec<Run> = []
+    while out.len().to_u32() <= span.prestiges && me.clock() < span.minutes * 60.0 {
+        let run = Run { nth: out.len().to_u32() + 1, zone: me.p.zone(), reached: [0.0], seconds: 0.0, army: "" }
+        while me.clock() < span.minutes * 60.0 && !me.walled() {
+            if run.nth > span.prestiges && me.p.peak() >= span.level { break }
+            let bout = me.play()
+            bouts.push(bout)
+            run.won += if bout.won { 1 } else { 0 }
+            run.lost += if bout.won { 0 } else { 1 }
+            run.broke += if bout.broke { 1 } else { 0 }
+            while run.reached.len() < me.p.peak().to_u64() { run.reached.push(me.run_clock()) }
+        }
+        run.seconds = me.run_clock()
+        run.army = muster_roll(me.p)
+        if me.walled() { run.crowns = me.again() } else { me.losses = 0 }
+        out.push(move run)
+        if out.len().to_u32() > span.prestiges { break }
+    }
+    move out
+}
+
+/// The army in short: `Warrior 75, Archer 40`.
+priv fn muster_roll(p: rules.Profile) -> str {
+    std.text.join(["${r.kind.name()} ${r.level}" for r in p.army()], ", ")
+}

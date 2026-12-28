@@ -48,7 +48,7 @@ priv fn damaged(mut t: std.Tape, bytes: [u8]) -> Vec<u8> {
 
 test "a damaged save is always noticed" {
     verify.property(seed: 22, trials: 300, name: "damage") { mut t =>
-        let save = Profile.new(t.pick(50), NOON).encode()
+        let save = if t.bool() { Profile.new(t.pick(50), NOON).encode() } else { commander().encode() }
         let bad = damaged(mut t, save)
         (try Profile.decode(bad)).is_err()
     }
@@ -123,6 +123,16 @@ test "the save laws catch the mistakes planted for them" {
         q == p
     }
     verify.breaks("forgets the latest kills", forgets, .{}).assert_caught()
+    let penniless = verify.check(.{ seed: 21, trials: 120, shrink_replays: 0, name: "round trip" }) { mut t =>
+        let p = veteran(mut t)
+        // Flags belong to the session, not the save.
+        p.set_flags(Flags {})
+        let read = try Profile.decode(p.encode())
+        let .Ok(q) = read else { return false }
+        q.towers = [.None; 15]
+        q == p
+    }
+    verify.breaks("forgets the towers", penniless, .{}).assert_caught()
     let trusting = verify.check(.{ seed: 22, trials: 300, shrink_replays: 0, name: "damage" }) { mut t =>
         let bad = damaged(mut t, body_of(Profile.new(t.pick(50), NOON).encode()))
         let .Ok(text) = try std.text.from_utf8_slice(bad) else { return true }

@@ -19,8 +19,8 @@ test "everything that happens has its sound" {
     let (x, y): (f32, f32) = (7.0, 9.0)
     for f in rules.FOES { assert asks(.Kill { kind: f, gold: 1.0, x, y }, if f.big() { .BigFall } else { .OrcFall }) }
     for s in rules.SKILLS { assert asks(.Cast { kind: s }, .Skill(s)) }
-    for h in HEROES { assert asks(.HeroActs { kind: h, x, y }, .Ability(h)) && asks(.HeroFallen { kind: h, x, y }, .HeroFall) }
-    for t in TOWERS { assert asks(.TowerFires { kind: t, x, y }, .Shot(t)) }
+    for h in rules.HEROES { assert asks(.HeroActs { kind: h, x, y }, .Ability(h)) && asks(.HeroFallen { kind: h, x, y }, .HeroFall) }
+    for t in rules.TOWERS { assert asks(.TowerFires { kind: t, x, y }, .Shot(t)) }
     assert asks(.Fallen { kind: .Archer, x, y }, .ManFall)
     assert asks(.BaseHit { damage: 1.0 }, .BaseHit)
     assert asks(.Bolt { x, y, radius: 2.0 }, .Bolt)

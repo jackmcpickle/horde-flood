@@ -1,0 +1,90 @@
+/// The searches of heroes and towers against slow twins that look at every orc.
+namespace sim
+
+/// The fullest line, and how many stand in it.
+priv fn line_of(l: Layout, clear: bool) -> (u64, u32) {
+    let b = set(l)
+    let sum = b.lanes(Spot { x: l.x, y: l.y }, 5.0, 0.36, clear)
+    match fullest(sum, 0) { .Some(r) => (r, sum[r]), .None => (RAYS, 0) }
+}
+
+/// Every direction with every orc.
+priv fn line_twin(l: Layout, clear: bool) -> (u64, u32) {
+    let b = still(l.map)
+    let at = Spot { x: l.x, y: l.y }
+    let best: (u64, u32) = (RAYS, 0)
+    for r in 0..RAYS {
+        let way = Spot { x: std.f32.cos(r.to_f32() * 0.09817477), y: std.f32.sin(r.to_f32() * 0.09817477) }
+        let n: u32 = 0
+        for p in l.pins {
+            let dx = p.x - l.x
+            let dy = p.y - l.y
+            if !p.foe || dx * dx + dy * dy > 25.0 || dx * way.x + dy * way.y <= 0.0 { continue }
+            if std.f32.abs(dx * way.y - dy * way.x) > 0.36 || (clear && !b.ground.sees(at, Spot { x: p.x, y: p.y })) { continue }
+            n += 1
+        }
+        if n > best.1 { best = (r, n) }
+    }
+    best
+}
+
+test "the line with the most orcs is the one that a count of every line finds" {
+    verify.compare<Layout, (u64, u32)>(.{ name: "lanes", seed: 21, trials: 60 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => line_of(l, false) }, { l: Layout => line_twin(l, false) })
+    verify.compare<Layout, (u64, u32)>(.{ name: "clear lanes", seed: 22, trials: 40 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => line_of(l, true) }, { l: Layout => line_twin(l, true) })
+}
+
+priv const HEALTH: [f32; 4] = [10.3, 12.3, 51.3, 328.0]
+
+/// The id of the biggest orc, and of the nearest one without a mark. Every third orc has the mark.
+priv fn picks(l: Layout) -> (u32, u32) {
+    let b = set(l)
+    for i in 0..b.bodies.n { if i % 3 == 0 { b.bodies.struck[i] = 4 } }
+    let at = Spot { x: l.x, y: l.y }
+    let big = match b.biggest(at, 2.5) { .Some(i) => b.bodies.id[i], .None => 0 }
+    let near = match b.closest(at, 2.5, 4) { .Some(i) => b.bodies.id[i], .None => 0 }
+    (big, near)
+}
+
+priv fn picks_twin(l: Layout) -> (u32, u32) {
+    let big: (u32, f32, f32) = (0, 0.0, 0.0)
+    let near: (u32, f32) = (0, 99.0)
+    for i in 0..l.pins.len() {
+        let p = l.pins[i]
+        let d2 = near2(Spot { x: l.x, y: l.y }, Spot { x: p.x, y: p.y })
+        if !p.foe || d2 > 6.25 { continue }
+        let id = i.to_u32() + 1
+        let hp = HEALTH[p.kind]
+        if hp > big.1 || (hp == big.1 && d2 < big.2) { big = (id, hp, d2) }
+        if i % 3 != 0 && d2 < near.1 { near = (id, d2) }
+    }
+    (big.0, near.0)
+}
+
+test "the biggest and the nearest orc are those that a look at every orc finds" {
+    verify.compare<Layout, (u32, u32)>(.{ name: "picks", seed: 23, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => picks(l) }, { l: Layout => picks_twin(l) })
+}
+
+/// Counts only the direction that points at each orc.
+priv fn narrow_line(l: Layout) -> (u64, u32) {
+    let sum: [u32; 64] = [0; 64]
+    for p in l.pins {
+        if !p.foe || near2(Spot { x: p.x, y: p.y }, Spot { x: l.x, y: l.y }) > 25.0 { continue }
+        let turn = std.f32.atan2(p.y - l.y, p.x - l.x) / RAY
+        sum[(std.f32.floor(turn + 0.5) + 64.0).to_u64() % RAYS] += 1
+    }
+    match fullest(sum, 0) { .Some(r) => (r, sum[r]), .None => (RAYS, 0) }
+}
+
+/// Forgets the mark.
+priv fn careless_picks(l: Layout) -> (u32, u32) {
+    let b = set(l)
+    (picks(l).0, match b.closest(Spot { x: l.x, y: l.y }, 2.5, 4) { .Some(i) => b.bodies.id[i], .None => 0 })
+}
+
+test "a planted bug in a search of heroes or towers disagrees with its twin" {
+    verify.assert_all_break([
+        verify.breaks("a line as thin as a thread", verify.check_compare<Layout, (u64, u32)>(.{ name: "a1", trials: 20, shrink_replays: 4 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => narrow_line(l) }, { l: Layout => line_twin(l, false) }), .{})
+        verify.breaks("a line through rock", verify.check_compare<Layout, (u64, u32)>(.{ name: "a2", trials: 60, shrink_replays: 4 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => line_of(l, false) }, { l: Layout => line_twin(l, true) }), .{})
+        verify.breaks("the same orc struck twice", verify.check_compare<Layout, (u32, u32)>(.{ name: "a3", trials: 40, shrink_replays: 4 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => careless_picks(l) }, { l: Layout => picks_twin(l) }), .{})
+    ])
+}

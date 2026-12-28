@@ -28,9 +28,28 @@ pub fn map_name(ix: u32) -> str {
     }
 }
 
-/// Where the tower in slot `slot` (0 to 2) stands on map `ix`, in world units, y down.
-/// STAND-IN: on the way down the left edge of any map.
-pub fn tower_spot(_ix: u32, slot: u32) -> (f32, f32) { (1.0, 12.0 + 2.5 * slot.to_f32()) }
+/// Where the tower in slot `slot` (0 to 2) stands on map `ix`, in world units, y down: on rock beside the road,
+/// from the middle of the field down to the base's half.
+pub fn tower_spot(ix: u32, slot: u32) -> (f32, f32) { TOWER_SPOTS[(ix % MAPS).to_u64()][(slot % 3).to_u64()] }
+
+/// Each is a corner where four cells of rock meet, so that a tower's foot has rock all round it.
+priv const TOWER_SPOTS: [[(f32, f32); 3]; 15] = [
+    [(10.0, 6.5), (7.0, 10.5), (8.0, 15.0)]
+    [(5.5, 10.0), (11.5, 10.0), (9.5, 14.5)]
+    [(6.0, 8.0), (9.5, 11.0), (9.5, 13.5)]
+    [(11.0, 9.0), (9.5, 13.5), (5.5, 14.0)]
+    [(6.0, 8.0), (8.5, 13.5), (2.0, 13.5)]
+    [(11.0, 10.0), (4.0, 10.0), (14.0, 16.0)]
+    [(6.5, 6.5), (6.5, 12.5), (12.5, 14.5)]
+    [(12.0, 8.5), (4.0, 10.5), (11.0, 13.0)]
+    [(5.0, 8.0), (9.5, 11.0), (7.5, 13.0)]
+    [(11.5, 8.5), (11.0, 13.0), (6.0, 15.5)]
+    [(4.0, 7.5), (6.0, 12.0), (13.0, 16.0)]
+    [(10.0, 6.5), (11.5, 13.0), (5.0, 13.0)]
+    [(5.5, 9.0), (9.0, 13.5), (6.5, 14.0)]
+    [(10.5, 9.5), (4.5, 9.5), (12.0, 17.0)]
+    [(4.0, 7.0), (10.5, 7.0), (7.5, 12.0)]
+]
 
 /// The rows of map `ix`, MAP_H lines of MAP_W cells joined by newlines.
 pub fn map_rows(ix: u32) -> str {
@@ -52,3 +71,32 @@ pub fn map_rows(ix: u32) -> str {
         _ => OPEN_RANGE
     }
 }
+
+/// A gate this many cells wide lets the plain pour through.
+priv const FLOW_CELLS: f64 = 6.0
+
+/// How much more pours in here than through a gate of `FLOW_CELLS`: the pour and the budget are multiplied by it.
+pub fn map_flow(ix: u32) -> f64 {
+    let gates: f64 = 0.0
+    let rows = map_rows(ix)
+    let text: [u8] = rows
+    // 'S'
+    for ch in text { if ch == 83 { gates += 1.0 } }
+    gates / FLOW_CELLS
+}
+
+/// Makes up for what the flow doesn't say about a map, such as its length and its corners. Multiplies the health
+/// and the damage of its orcs. In the order of the maps; found by `bots tune` in `headless`. The first two maps
+/// could take 1.23 and 1.35, but a new player with one Warrior starts there.
+priv const TUNING: [f64; 15] = [0.8, 1.0, 0.81, 0.88, 0.92, 0.59, 0.69, 0.71, 0.77, 0.62, 0.65, 0.55, 0.65, 0.68, 0.48]
+
+priv fn tuning(ix: u32) -> f64 { TUNING[(ix % MAPS).to_u64()] }
+
+/// More orcs at once are weaker orcs, or a wide map would be a harder one.
+priv fn flow_health(flow: f64) -> f64 { std.f64.pow(flow, -0.834) }
+priv fn flow_damage(flow: f64) -> f64 { std.f64.pow(flow, -0.637) }
+
+/// Multiplies the health of the orcs on map `ix`.
+pub fn map_health(ix: u32) -> f64 { flow_health(map_flow(ix)) * tuning(ix) }
+/// Multiplies the damage of the orcs on map `ix`.
+pub fn map_damage(ix: u32) -> f64 { flow_damage(map_flow(ix)) * tuning(ix) }

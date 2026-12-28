@@ -1,0 +1,77 @@
+/// The game in someone's hand: one screen, fingers, and a life that the system cuts into pieces.
+namespace ios
+
+pub struct Phone {
+    priv app: game.App
+    priv surface: ui.ios.Surface<game.Msg>
+    priv watch: game.Watch
+    /// Where the save goes, or nothing if saving could destroy one that couldn't be read.
+    priv home: Option<str>
+    priv w: f32 = 0.0
+    priv h: f32 = 0.0
+}
+
+/// Reads the save in `dir` and pays for the time since.
+pub fn Phone.open(dir: str) -> Phone needs { std.sys.Fs, std.sys.Clock } {
+    let app = game.wake(.Some(dir.clone()))
+    app.allow(rules.Flags {})
+    app.fingers = true
+    let home: Option<str> = if app.save_trouble.is_empty() { .Some(dir.clone()) } else { .None }
+    let surface = ui.ios.Surface.new<game.Msg>(1024, .Dark)
+    Phone { app: move app, surface: move surface, watch: game.Watch.start(game.now()), home: move home }
+}
+
+/// A touch, a new size or a tick of the display. Only the last two draw, to the native surface `host`. Says
+/// whether a finger is dragging.
+pub fn Phone.event(mut p: Phone, host: u64, e: ui.engine.HostEvent) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+    if e.kind == ui.engine.EV_RESIZE {
+        p.w = e.a.to_f32() / 16.0
+        p.h = e.b.to_f32() / 16.0
+    }
+    ui.ios.route_with(mut p.surface.window, mut p.app, e, game.draw, game.on)
+    if e.kind == ui.engine.EV_RESIZE { p.show(host, 0.0) }
+    if e.kind == ui.engine.EV_TICK { p.tick(host) }
+    p.surface.window.is_dragging()
+}
+
+priv fn Phone.tick(mut p: Phone, host: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+    let at = game.now()
+    let turn = p.watch.turn(true, at)
+    if turn.seconds is .Some(seconds) {
+        p.app.pass(seconds, game.today())
+        p.show(host, std.f64.min(seconds, game.AWAY).to_f32())
+    }
+    if turn.save || p.app.save_now { p.keep(at) }
+}
+
+priv fn Phone.show(mut p: Phone, host: u64, seconds: f32) needs { ui.WindowHost } {
+    if p.app.icons.is_empty() { p.app.icons = game.icons(host) }
+    if p.app.field.paint(seconds) { game.upload(mut p.app, host, mut p.surface.window) }
+    p.surface.frame_with(p.app, host, game.draw)
+}
+
+priv fn Phone.keep(mut p: Phone, at: game.Instant) needs { std.sys.Fs, std.sys.Clock } {
+    if p.home is .Some(dir) {
+        game.keep(mut p.app, dir)
+        p.watch.kept(at)
+    }
+}
+
+/// Two fingers around a point of the screen moved apart by `factor` since the last call. On the field it
+/// zooms as the wheel does, unless a card lies over it. The finger that came first must have been taken away.
+pub fn Phone.pinch(mut p: Phone, x: f32, y: f32, factor: f32) {
+    let field = game.field_width(p.w, p.h, p.app.tab)
+    if !(factor > 0.0 && y < field * 4.0 / 3.0) { return }
+    p.surface.window.input_with(mut p.app, .Wheel { x, y, dy: game.wheel_for(factor) }, game.draw, game.on)
+}
+
+/// The player looks elsewhere. The phone may end the game without another word, so everything is kept now.
+/// The next tick pays for the time until then.
+pub fn Phone.leave(mut p: Phone) needs { std.sys.Fs, std.sys.Clock } {
+    let at = game.now()
+    p.app.pass(p.watch.leave(at), game.today())
+    p.keep(at)
+}
+
+/// The phone is short of memory.
+pub fn Phone.slim(mut p: Phone) { p.app.field.forget() }

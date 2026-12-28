@@ -9,7 +9,7 @@ pub fn prestige_rows(a: App, mut v: ui.View<Msg>) {
         let refused = Deed.Prestige.refusal(p)
         let sub = if refused is .Some(r) { r.text() } else { "+$due" }
         press(mut v, "prestige", .Fill, Press { name: "Prestige for $due", main: "Prestige", sub, refused }, .Asked(.Prestige))
-        note(mut v, "kept", KEPT)
+        note(mut v, "kept", if a.champions() { KEPT_ALL } else { KEPT })
         note(mut v, "lost", LOST)
     }
     subheading(mut v, "upgrades", "Upgrades")

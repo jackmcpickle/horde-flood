@@ -121,9 +121,9 @@ priv fn event(mut t: std.Tape) -> sim.Event {
         5 => .Tap { x, y, hits: t.pick(3).to_u32() }
         6 => .Cast { kind: rules.SKILLS[t.pick(15)] }
         7 => .Bolt { x, y, radius: 1.0 }
-        8 => .HeroFallen { kind: HEROES[t.pick(15)], x, y }
-        9 => .HeroActs { kind: HEROES[t.pick(15)], x, y }
-        10 => .TowerFires { kind: TOWERS[t.pick(15)], x, y }
+        8 => .HeroFallen { kind: rules.HEROES[t.pick(15)], x, y }
+        9 => .HeroActs { kind: rules.HEROES[t.pick(15)], x, y }
+        10 => .TowerFires { kind: rules.TOWERS[t.pick(15)], x, y }
         _ => .Fallen { kind: rules.SOLDIERS[t.pick(10)], x, y }
     }
 }

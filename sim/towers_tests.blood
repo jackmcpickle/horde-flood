@@ -1,0 +1,201 @@
+/// The towers: their rhythm, and what each does to the horde.
+namespace sim
+
+/// Tower `kind` on the rock in the middle of the open range, at (7.5, 12). A hit of it costs 10.
+priv fn fort(kind: rules.Tower) -> Battle { target_range([], [rules.Turret { kind, spot: 2, power: 10.0 }]) }
+
+/// Runs until the tower has fired, at most twenty seconds.
+priv fn until_fired(mut b: Battle) {
+    for _ in 0..600u64 {
+        b.step()
+        for e in b.events { if e is .TowerFires { .. } { return } }
+    }
+}
+
+test "every tower fires in its own rhythm, and is always seen, striking when it does" {
+    // Shots in 14 seconds, by the cycles in docs/balance.md.
+    let shots: [u64; 15] = [36, 5, 4, 4, 2, 3, 3, 4, 3, 6, 3, 3, 2, 2, 2]
+    for trio in 0..5u64 {
+        let b = target_range([], [rules.Turret { kind: ALL_TOWERS[trio * 3 + k], spot: 2, power: 1.0 } for k in 0..3u64])
+        for x in [6.8f32, 7.5, 8.2] { let _ = block(mut b, x, 10.2, 2, 2) }
+        // Too heavy to be thrown out of reach.
+        for m in mut b.bodies.m { m = 1.0e6 }
+        let fired: [u64; 3] = [0; 3]
+        let struck: [bool; 3] = [false; 3]
+        let marks: Vec<Mark> = []
+        for step in 0..420u64 {
+            b.step()
+            for e in b.events { if e is .TowerFires { kind: t, x, y } { for k in 0..3u64 { if t == ALL_TOWERS[trio * 3 + k] && x == 7.5 && y == 12.0 { fired[k] += 1 } } } }
+            if step % 5 != 0 { continue }
+            b.marks(mut marks)
+            let towers: u64 = 0
+            for m in marks {
+                for k in 0..3u64 {
+                    if m.look == Look.Tower(ALL_TOWERS[trio * 3 + k]) {
+                        towers += 1
+                        struck[k] = struck[k] || m.strike > 0.0
+                    }
+                }
+            }
+            assert towers == 3
+        }
+        for k in 0..3u64 {
+            let want = shots[trio * 3 + k]
+            std.test.assert_eq("${ALL_TOWERS[trio * 3 + k]} fires ${fired[k]} times, not $want", struck[k] && fired[k] + 1 >= want && fired[k] <= want + 1, true)
+        }
+    }
+}
+
+test "a tower with nobody in reach waits, and orcs walk by without hurting it" {
+    let b = fort(.StoneFist)
+    let _ = block(mut b, 7.5, 7.0, 3, 3)
+    for _ in 0..200u64 {
+        b.step()
+        for e in b.events { assert !(e is .TowerFires { .. }) }
+    }
+    assert harm(b, STURDY) == 0.0
+}
+
+test "a tower's kills pay and count" {
+    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], towers: [turret(4, 2, 100.0)], ..plan(RANGE, 1) })
+    for s in mut b.stats { s.speed = 0.0 }
+    let _ = block(mut b, 7.5, 9.0, 3, 3)
+    let gold: f64 = 0.0
+    for _ in 0..200u64 {
+        b.step()
+        for e in b.events { if e is .Kill { gold: g, .. } { gold += g } }
+    }
+    assert b.killed == 9 && gold == 9.0
+}
+
+test "the archers shoot at three orcs at once, over the rock they stand on" {
+    let b = fort(.Archers)
+    let ids = [put_foe(mut b, 0, 6.0, 10.0), put_foe(mut b, 0, 7.5, 9.5), put_foe(mut b, 0, 9.0, 10.0)]
+    let far = put_foe(mut b, 0, 7.5, 7.4)
+    until_fired(mut b)
+    assert b.shots.len() == 3
+    run(mut b, 10)
+    assert struck_of(b, ids) == 3 && lost(b, far, STURDY) == 0.0
+}
+
+test "the ballista picks the biggest orc, and its bolt strikes all in the line" {
+    let b = fort(.Ballista)
+    let crowd = block(mut b, 5.5, 10.0, 4, 3)
+    b.stats[0].hp = 1.0
+    b.stats[1].hp = 1.0
+    b.stats[3].hp = STURDY
+    let elite = put_foe(mut b, 3, 8.6, 9.5)
+    let way = towards(Spot { x: 7.5, y: 12.0 }, Spot { x: 8.6, y: 9.5 })
+    let behind = along(Spot { x: 8.6, y: 9.5 }, way, 0.8)
+    let next = put_foe(mut b, 1, behind.x, behind.y)
+    until_fired(mut b)
+    run(mut b, 15)
+    assert lost(b, elite, STURDY) > 0.0 && lost(b, next, STURDY) > 0.0 && struck_of(b, crowd) == 0
+}
+
+test "the cannon and the storm orb choose the line with the most orcs" {
+    for kind in [rules.Tower.Cannon, .StormOrb] {
+        let b = fort(kind)
+        let full = block(mut b, 7.5, 9.3, 1, 8)
+        let thin = block(mut b, 4.8, 10.0, 2, 2)
+        until_fired(mut b)
+        run(mut b, 130)
+        std.test.assert_eq("$kind", struck_of(b, full), 8)
+        assert struck_of(b, thin) == 0
+    }
+}
+
+test "boulders, shells, rockets and stones come down on the thickest pack" {
+    for kind in [rules.Tower.RockSling, .Mortar, .RocketRack, .Trebuchet] {
+        let b = fort(kind)
+        let pack = block(mut b, 9.0, 9.0, 5, 5)
+        let few = block(mut b, 5.0, 10.0, 2, 1)
+        until_fired(mut b)
+        let blasts = blasts_in(mut b, 85)
+        std.test.assert_eq("$kind", struck_of(b, pack) > 8 && struck_of(b, few) == 0, true)
+        assert blasts == if kind is .RocketRack { 16 } else if kind is .Trebuchet { 14 } else { 1 }
+    }
+}
+
+test "the gatling speeds up through its burst" {
+    let b = fort(.Gatling)
+    let _ = block(mut b, 7.5, 9.6, 5, 2)
+    until_fired(mut b)
+    let shot: [u64; 2] = [0, 0]
+    for half in 0..2u64 {
+        for _ in 0..50u64 {
+            b.step()
+            for s in b.shots { if s.life > 3.8 / 22.0 - DT * 1.5 { shot[half] += 1 } }
+        }
+    }
+    assert shot[0] > 5 && shot[1] > shot[0] + shot[0] / 3
+}
+
+test "the ball sweeps across the road, and strikes each orc once" {
+    let b = fort(.SwingingBall)
+    let ids = [put_foe(mut b, 0, 6.3, 10.3), put_foe(mut b, 0, 7.5, 10.0), put_foe(mut b, 0, 8.7, 10.3)]
+    until_fired(mut b)
+    run(mut b, 45)
+    for id in ids { assert lost(b, id, STURDY) == 10.0 }
+}
+
+test "the storm coil's lightning jumps from orc to orc, stuns each, and stops at a gap" {
+    let b = fort(.StormCoil)
+    let chain = [put_foe(mut b, 0, 7.5, 10.2), put_foe(mut b, 0, 7.5, 9.4), put_foe(mut b, 0, 8.2, 8.9), put_foe(mut b, 0, 9.0, 8.7)]
+    let apart = put_foe(mut b, 0, 10.8, 9.8)
+    until_fired(mut b)
+    run(mut b, 30)
+    for id in chain { assert lost(b, id, STURDY) == 10.0 }
+    assert down_of(b, chain, 0.5) == 4 && lost(b, apart, STURDY) == 0.0
+}
+
+test "the burning glass costs its power in a second, and its beam ends at the pack" {
+    let b = fort(.BurningGlass)
+    let id = put_foe(mut b, 3, 7.5, 9.75)
+    until_fired(mut b)
+    run(mut b, 16)
+    let before = lost(b, id, STURDY)
+    run(mut b, 30)
+    assert std.f32.abs(lost(b, id, STURDY) - before - 10.0) < 1.5
+    let marks: Vec<Mark> = []
+    b.marks(mut marks)
+    for m in marks {
+        if m.look is .Volley(_) { assert m.stage is .Set && std.f32.abs(m.y - 9.75) < 0.1 }
+        if m.look is .Tower(_) { assert std.f32.abs(m.reach - 2.25) < 0.1 }
+    }
+}
+
+test "the dragon's breath costs its power in all, along the fullest line" {
+    let b = fort(.DragonPerch)
+    let line = block(mut b, 7.5, 9.0, 1, 4)
+    let aside = put_foe(mut b, 0, 5.0, 10.0)
+    for m in mut b.bodies.m { m = 1.0e6 }
+    for m in mut b.stats { m.mass = 1.0e6 }
+    until_fired(mut b)
+    run(mut b, 80)
+    for id in line { assert std.f32.abs(lost(b, id, STURDY) - 10.0) < 1.0 }
+    assert lost(b, aside, STURDY) == 0.0
+}
+
+test "the rift drags orcs in and swallows them, and leaves those out of its pull" {
+    let b = fort(.Rift)
+    for hp in mut b.stats { hp.hp = 9.0 }
+    let _ = block(mut b, 7.5, 9.0, 6, 6)
+    let far = put_foe(mut b, 0, 13.0, 9.0)
+    until_fired(mut b)
+    run(mut b, 20)
+    assert b.killed == 0
+    run(mut b, 75)
+    assert b.killed > 25 && who(b, far) is .Some(_)
+}
+
+test "the stone fist slams the pack nearby and throws it apart" {
+    let b = fort(.StoneFist)
+    let pack = block(mut b, 7.5, 9.9, 4, 3)
+    until_fired(mut b)
+    run(mut b, 29)
+    assert struck_of(b, pack) == 0
+    let before = breadth(b, 7.0, 11.0)
+    run(mut b, 14)
+    assert struck_of(b, pack) == 12 && breadth(b, 7.0, 11.0) > before + 0.4
+}

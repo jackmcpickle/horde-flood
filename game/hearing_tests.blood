@@ -39,6 +39,7 @@ test "a purchase that brings a star sounds better than one that doesn't" {
 test "ten summons sound like the best of them, and every deed has a cue" {
     assert Deed.Summon(.Ten).cue(.Skills([.Log, .Meteor, .Dragon, .Gale]), 0) == .Summon(.Mythic)
     assert Deed.Summon(.One).cue(.Skills([.Gale]), 0) == .Summon(.Uncommon)
+    assert Deed.SummonHeroes(.Ten).cue(.Heroes([.Wick, .Ragna]), 0) == .Summon(.Legendary) && Deed.SummonTowers(.One).cue(.Towers([.Archers]), 0) == .Summon(.Common)
     assert Deed.OpenChest.cue(.Nothing, 0) == .Chest && Deed.ClaimQuest(1).cue(.Nothing, 0) == .Claim
     assert Deed.Prestige.cue(.NewRun(3), 0) == .Prestige && Deed.TakeUnit(.Archer).cue(.Nothing, 0) == .Unit
 }

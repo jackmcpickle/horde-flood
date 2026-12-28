@@ -40,8 +40,8 @@ pub fn play(mut desk: sound.Desk, seconds: u64, seed: u64, music: f32, effects: 
         // A thin line is pushed back to the base. Then the army comes.
         if n == 1080 { b.reinforce(relief.clone(), tap) }
         b.step()
-        if n > 200 && n % 60 == 20 { b.events.push(.HeroActs { kind: sound.HEROES[n / 60 % 15], x: 6.0, y: 11.0 }) }
-        if n > 100 && n % 17 == 0 { b.events.push(.TowerFires { kind: sound.TOWERS[n / 17 % 15], x: if n % 2 == 0 { 2.0 } else { 13.0 }, y: 9.0 }) }
+        if n > 200 && n % 60 == 20 { b.events.push(.HeroActs { kind: rules.HEROES[n / 60 % 15], x: 6.0, y: 11.0 }) }
+        if n > 100 && n % 17 == 0 { b.events.push(.TowerFires { kind: rules.TOWERS[n / 17 % 15], x: if n % 2 == 0 { 2.0 } else { 13.0 }, y: 9.0 }) }
         // The army breaks through three seconds before the end.
         if n == (seconds - 6) * 30 {
             b.outcome = .Cleared

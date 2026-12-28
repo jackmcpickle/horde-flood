@@ -34,6 +34,7 @@ fn Battle.pour(mut b: Battle) {
 }
 
 fn Battle.muster(mut b: Battle) {
+    if b.tick == 1 { b.field_heroes() }
     for k in 0..b.squads.len() {
         if b.plan.troops.is_empty() { break }
         let p = b.squads[k]
@@ -120,19 +121,19 @@ fn Battle.break_through(mut b: Battle) {
 
 /// A purchase during the battle: from now on it is fought with `troops` and `tap`. Troops keep their order, and
 /// new ones come at the end. Soldiers already on the field take their new numbers at once and keep their share
-/// of health; orcs are left alone. The only way to change the plan of a battle, and the only call besides
+/// of health; orcs, heroes and towers are left alone. The only way to change the plan of a battle, and the only call besides
 /// `new` that takes memory.
 pub fn Battle.reinforce(mut b: Battle, move troops: Vec<rules.Troop>, tap: rules.Tap)
     requires grows(b.plan.troops, troops)
 {
     for i in 0..b.bodies.n {
-        if b.bodies.foe[i] || b.bodies.hp[i] <= 0.0 { continue }
+        if b.bodies.foe[i] || b.bodies.hp[i] <= 0.0 || b.hero_of(i) is .Some(_) { continue }
         let row = b.bodies.row[i].to_u64()
-        let new = troops[row - b.plan.bands.len()].stats
+        let new = troops[row - b.troop_row(0)].stats
         b.bodies.hp[i] = new.hp * clampf(b.bodies.hp[i] / b.stats[row].hp, 0.0, 1.0)
         b.bodies.outfit(i, new)
     }
-    b.stats.truncate(b.plan.bands.len())
+    b.stats.truncate(b.troop_row(0))
     for t in troops { b.stats.push(t.stats) }
     while b.due.len() < troops.len() { b.due.push(0.0) }
     b.plan.troops = move troops

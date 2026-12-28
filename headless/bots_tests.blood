@@ -1,0 +1,72 @@
+/// The bots play fair, play the same way twice, and get somewhere.
+namespace headless
+
+const LAZY: Habits = Habits { policy: .Lazy, boost: false }
+
+/// The first seconds of a run, blow by blow: a battle is cut off after 8 seconds and counts as lost.
+priv fn short_run(seed: u64, habits: Habits) -> str {
+    let bouts: Vec<Bout> = []
+    let runs = career(seed, 1, Habits { patience: 8.0, ..habits }, Span { minutes: 0.3 }, mut bouts)
+    let out = runs[0].army.clone()
+    for b in bouts { out.push(" $b") }
+    out
+}
+
+@timeout(ms: 120000)
+test "the same seed plays the same run, and another seed another" {
+    let plain = short_run(3, Habits {})
+    assert plain == short_run(3, Habits {})
+    assert short_run(3, LAZY) == short_run(3, LAZY)
+    assert short_run(4, Habits {}) != plain
+}
+
+// The rest of the levels and maps take a release build: `bots check`.
+@timeout(ms: 120000)
+test "the first level can be won without a tap" { assert winnable(0, 1, 1) }
+
+test "nobody sits on cash: the lazy buy whatever they can pay for, the sensible save for something in reach" {
+    verify.property(seed: 8, trials: 60) { mut t =>
+        let h = if t.bool() { LAZY } else { Habits {} }
+        let p = rules.Profile.new(t.pick(1000), START)
+        for _ in 0..t.pick(20) {
+            p.killed(.Orc, std.f64.pow(10.0, t.pick(9).to_f64()))
+            p.pass(1.0, START)
+            while spend_cash(mut p, h) {}
+            let (cheapest, dearest) = (rules.level_price(0, p.army()[0].level), 0.0f64)
+            for i in 0..p.army().len() {
+                let price = rules.level_price(i, p.army()[i].level)
+                cheapest = std.f64.min(cheapest, price)
+                dearest = std.f64.max(dearest, price)
+            }
+            let saving = p.offer_price() is .Some(price) && p.cash() < price && p.cash() + p.gold_rate() * 40.0 >= price
+            let stuck = match h.policy { .Lazy => p.cash() >= cheapest, .Sensible => !saving && p.cash() >= dearest }
+            if stuck { return false }
+        }
+        true
+    }
+}
+
+test "a career never spends what it doesn't have" {
+    verify.property(seed: 5, trials: 20) { mut t =>
+        let p = rules.Profile.new(t.pick(1000), START)
+        for _ in 0..t.pick(30) {
+            p.killed(.Orc, std.f64.pow(10.0, t.pick(7).to_f64()))
+            let before = p.cash()
+            let bought = spend_cash(mut p, Habits { policy: if t.bool() { .Sensible } else { .Lazy } })
+            // Something is bought exactly when cash is spent.
+            if bought != (p.cash() < before) { return false }
+        }
+        true
+    }
+}
+
+test "the command line says what it doesn't understand" {
+    assert (try parse(["maps", "--level", "7", "--lanes", "9"])) is .Ok(o) && o.mode == .Maps && o.level == .Some(7) && o.lanes == LANES
+    let wrong: [Vec<str>; 4] = [["--level"], ["--seed", "x"], ["--policy", "greedy"], ["--what", "1"]]
+    for bad in wrong { assert (try parse(bad)).is_err() }
+}
+
+test "tables line up" {
+    assert row("a", [tenths(1.25), percent(0.5)]) == "a                     1.3      50%\n"
+    assert clock(65.0) == "1:05" && hundredths(2.049) == "2.05" && tenths(-3.0) == "0.0"
+}

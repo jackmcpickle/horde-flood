@@ -39,16 +39,24 @@ pub fn Deed.cue(d: Deed, fruit: Fruit, stars: u32) -> sound.Cue {
     match d {
         .BuyLevels { .. } => if stars > 0 { .Star } else { .Buy }
         .TakeUnit(_) | .Travel(_) => .Unit
-        .Reroll | .Equip { .. } => .Tick
-        .StartBoost | .LevelSkill(_) | .BuySkillSlot | .Reveal | .BuyUpgrade(_) | .OpenPath(_) | .BuyStep(_) => .Upgrade
+        .Reroll | .Equip { .. } | .EquipHero { .. } | .EquipTower { .. } => .Tick
+        .StartBoost | .LevelSkill(_) | .LevelHero(_) | .BuySkillSlot | .BuyHeroSlot | .BuyTowerSlot | .Reveal | .BuyUpgrade(_) | .OpenPath(_) | .BuyStep(_) => .Upgrade
         .Prestige => .Prestige
         .ClaimQuest(_) | .ClaimAway => .Claim
         .OpenChest => .Chest
-        .Summon(_) => {
-            // Ten at once sound like the best of them.
-            let best: u64 = 0
-            if fruit is .Skills(got) { for s in got { best = std.num.max(best, s.ix()) } }
-            .Summon(rules.SKILLS[best].rarity())
-        }
+        // Ten at once sound like the best of them.
+        .Summon(_) | .SummonHeroes(_) | .SummonTowers(_) => .Summon(rules.RARITIES[fruit.best()])
     }
+}
+
+/// The best rarity among what was drawn, 0 for common.
+fn Fruit.best(f: Fruit) -> u64 {
+    let best: u64 = 0
+    match f {
+        .Skills(got) => for s in got { best = std.num.max(best, s.ix()) }
+        .Heroes(got) => for h in got { best = std.num.max(best, h.ix()) }
+        .Towers(got) => for t in got { best = std.num.max(best, t.ix()) }
+        .Nothing | .Won { .. } | .NewRun(_) => ()
+    }
+    best / rules.PER_RARITY
 }

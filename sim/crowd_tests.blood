@@ -92,3 +92,29 @@ test "orcs pile up against a line that holds" {
     assert above > 200
     assert below + b.leaked < above / 5
 }
+
+test "bodies exactly side by side, or one behind the other, part as well" {
+    for (dx, dy) in [(0.1f32, 0.0f32), (0.0, 0.1)] {
+        let b = still(RANGE)
+        for k in 0..2u64 {
+            let _ = put_foe(mut b, 0, 7.0 + dx * k.to_f32(), 9.0 + dy * k.to_f32())
+            b.bodies.stun[k] = 1.0
+        }
+        run(mut b, 8)
+        assert near2(Spot { x: b.bodies.x[0], y: b.bodies.y[0] }, Spot { x: b.bodies.x[1], y: b.bodies.y[1] }) > 0.25 * 0.25
+    }
+}
+
+test "an orc that is knocked down or frozen, however briefly, stops dead" {
+    for icy in [false, true] {
+        let b = still(RANGE)
+        let _ = put_foe(mut b, 0, 7.0, 6.0)
+        run(mut b, 20)
+        if icy { b.bodies.cold[0] = 0.5 } else { b.bodies.stun[0] = 0.5 }
+        let y = b.bodies.y[0]
+        run(mut b, 10)
+        assert b.bodies.y[0] == y
+        run(mut b, 20)
+        assert b.bodies.y[0] > y + 0.2
+    }
+}

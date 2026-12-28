@@ -32,6 +32,13 @@ test "each troop marches out at its own rate, up to 1,200 in all" {
     assert b.soldiers == 1200
 }
 
+test "a soldier who is due marches out at once" {
+    let b = still(RANGE)
+    b.due[0] = 1.0
+    b.step()
+    assert b.soldiers == 1 && b.due[0] == 0.0
+}
+
 test "killing the whole budget clears the level, and every kill pays its gold" {
     let army = all_troops(6.0)
     army.truncate(2)
@@ -101,7 +108,23 @@ test "marks run from far to near and show everybody alive" {
 }
 
 test "a warm battle takes nothing from the heap, whatever is cast" {
-    let b = siege(RANGE, 150, 500)
+    warm(siege(RANGE, 150, 500))
+}
+
+test "nor does one with heroes and towers" {
+    for trio in 0..5u64 {
+        let p = siege(RANGE, 0, 0).plan.clone()
+        let heroes = [rules.Champion { cooldown: 0.5, ..hero(trio * 3 + k, .Third, 40.0, 1.0e6) } for k in 0..3u64]
+        let b = Battle.new(rules.Plan { heroes: move heroes, towers: [turret(trio * 3 + k, k.to_u32(), 1.0) for k in 0..3u64], ..p })
+        let r = Rng.new(3)
+        crowd(mut b, mut r, 150, 500)
+        for g in mut b.guns { g.clock = 5.0 }
+        warm(move b)
+    }
+}
+
+/// Runs `b` until it is warm, and then sees to it that it takes no more.
+priv fn warm(move b: Battle) needs { std.test.Asserts } {
     let marks: Vec<Mark> = Vec.with_capacity<Mark>(16000)
     run(mut b, 10)
     let before = std.perf.heap_allocs()

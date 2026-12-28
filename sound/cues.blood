@@ -135,14 +135,6 @@ priv fn shot_spec(t: rules.Tower) -> Spec {
     }
 }
 
-pub const HEROES: [rules.Hero; 15] = [
-    .Tamsin, .Wick, .Dunmore, .Isolde, .Merrin, .Pell, .Anselm, .Fuse, .Cinder, .Ragna, .Linnet, .Umbo, .Cairn, .Asha, .Nerys
-]
-pub const TOWERS: [rules.Tower; 15] = [
-    .Archers, .Ballista, .RockSling, .Cannon, .Mortar, .RocketRack, .Gatling, .SwingingBall, .Trebuchet
-    .StormCoil, .StormOrb, .BurningGlass, .DragonPerch, .Rift, .StoneFist
-]
-
 /// Every cue once. A cue's place in here is its number.
 pub fn all_cues() -> Vec<Cue> {
     let out: Vec<Cue> = [.Clash, .OrcFall, .BigFall, .ManFall, .HeroFall, .Blast, .BigBlast, .Bolt, .BaseHit, .Tap, .Horn, .Cleared, .Lost]
@@ -150,8 +142,8 @@ pub fn all_cues() -> Vec<Cue> {
     for r in rules.RARITIES { out.push(.Summon(r)) }
     for s in rules.SOLDIERS { out.push(.Attack(s)) }
     for s in rules.SKILLS { out.push(.Skill(s)) }
-    for h in HEROES { out.push(.Ability(h)) }
-    for t in TOWERS { out.push(.Shot(t)) }
+    for h in rules.HEROES { out.push(.Ability(h)) }
+    for t in rules.TOWERS { out.push(.Shot(t)) }
     out
 }
 
@@ -165,8 +157,8 @@ pub fn Cue.ix(c: Cue) -> u64 {
         .Summon(r) => 23 + grade(r)
         .Attack(s) => 28 + s.ix()
         .Skill(s) => 38 + s.ix()
-        .Ability(h) => 53 + place(HEROES, h)
-        .Shot(t) => 68 + place(TOWERS, t)
+        .Ability(h) => 53 + h.ix()
+        .Shot(t) => 68 + t.ix()
     }
 }
 

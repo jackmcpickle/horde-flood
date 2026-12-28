@@ -42,10 +42,10 @@ test "the summoner levels after 5, 15, 30, 45, 65, 90, 125, 180 and 270 summons"
 test "luck draws rarities by the odds" {
     let seen: [u64; 5] = [0; 5]
     for luck in 0..100u64 {
-        for r in 0..RARITIES.len() { if drawn(9, luck, 1).rarity() == RARITIES[r] { seen[r] += 1 } }
+        for r in 0..RARITIES.len() { if SKILLS[drawn(9, luck, 1)].rarity() == RARITIES[r] { seen[r] += 1 } }
     }
     assert seen == [20, 20, 20, 30, 10]
-    assert drawn(1, 99, 2) == .Meteor && drawn(10, 99, 0) == .Dragon
+    assert SKILLS[drawn(1, 99, 2)] == .Meteor && SKILLS[drawn(10, 99, 0)] == .Dragon
 }
 
 test "a skill's next level takes as many copies as the level it has" {

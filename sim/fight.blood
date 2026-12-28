@@ -25,6 +25,8 @@ const RAGE_RATE: f32 = 1.8
 const RAGE_DAMAGE: f32 = 1.5
 /// Events other than deaths and base hits in one step.
 const MAX_FX: u64 = 1024
+/// How far from the gates a hero stops, in metres.
+const DOORSTEP: f32 = 1.5
 
 pub fn swing_time(s: rules.Stats) -> f32 { clampf(s.interval, 0.1, 0.4) }
 
@@ -87,6 +89,7 @@ priv fn Battle.act(mut b: Battle, i: u64) {
     let s = b.stats[b.bodies.row[i].to_u64()]
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     let mad = !foe && b.rage > 0.0
+    let might = if foe { 1.0 } else { b.might(i) }
     let speed = if mad { s.speed * 1.3 } else { s.speed }
     b.bodies.cool[i] = fmax(b.bodies.cool[i] - (if mad { DT * RAGE_RATE } else { DT }), -DT)
     let walk = speed
@@ -107,7 +110,7 @@ priv fn Battle.act(mut b: Battle, i: u64) {
             while b.bodies.cool[i] <= 0.0 && blows < 4 && b.bodies.hp[i] > 0.0 {
                 b.bodies.cool[i] += fmax(s.interval, 0.01)
                 b.bodies.swing[i] = swing_time(s)
-                b.strike(i, t, s, Spot { x: dx / d, y: dy / d }, if mad { s.damage * RAGE_DAMAGE } else { s.damage })
+                b.strike(i, t, s, Spot { x: dx / d, y: dy / d }, (if mad { s.damage * RAGE_DAMAGE } else { s.damage }) * might)
                 blows += 1
             }
             // Orcs that throw keep drifting on, or they would dam the flood behind them.
@@ -133,6 +136,8 @@ priv fn Battle.stroll(mut b: Battle, i: u64, me: Spot, foe: bool, speed: f32) {
         b.face(i, back.x, back.y)
         return
     }
+    // A hero holds the gate rather than leave by it.
+    if b.up.cost[cell_at(me.x, me.y)] < DOORSTEP && b.hero_of(i) is .Some(_) { return }
     let d = if foe { b.down.dir(b.ground, me.x, me.y) } else { b.up.dir(b.ground, me.x, me.y) }
     if b.ground.roomy[cell_at(me.x, me.y)] {
         // Everybody has a lean of their own, or they would all walk in one file.
@@ -162,7 +167,7 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
             if s.splash > 0.0 { let _ = b.sweep(it, s.splash, !foe, hit, if foe { SWEEP - 1 } else { 1000 }, t) }
         }
         .Spin => { let _ = b.sweep(me, b.bodies.r[i] + s.reach + s.splash, !foe, hit, if foe { SWEEP } else { 1000 }, i) }
-        .Shot => if foe { b.lob(i, t, s, hit) } else { b.shoot(b.kind_of(i), me, to, s, hit) }
+        .Shot => if foe { b.lob(i, t, s, hit) } else { b.shoot(b.missile_of(i), me, to, s, hit) }
         .Lob => b.lob(i, t, s, hit)
         .Cone => b.flame(me, to, s, hit)
         .Suicide => {
@@ -174,8 +179,13 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
 
 /// Everybody in front of `me` within the spread, as far as the flame reaches.
 priv fn Battle.flame(mut b: Battle, me: Spot, to: Spot, s: rules.Stats, hit: Hit) {
-    let edge = std.f32.cos(fmin(s.spread, 3.0))
-    let far = s.aggro + 0.3
+    b.fan(me, to, s.aggro, fmin(s.spread, 3.0), hit)
+}
+
+/// `hit` on every orc in front of `me` that is within `reach`, and within `spread` radians of `to`.
+fn Battle.fan(mut b: Battle, me: Spot, to: Spot, reach: f32, spread: f32, hit: Hit) {
+    let edge = std.f32.cos(spread)
+    let far = reach + 0.3
     for j in axis_y(fmax(me.y - far, 0.0))..axis_y(me.y + far) + 1 {
         let run = b.grid.run(true, j * COLS + axis_x(fmax(me.x - far, 0.0)), j * COLS + axis_x(me.x + far) + 1)
         for k in run.0..run.1 {
@@ -183,7 +193,7 @@ priv fn Battle.flame(mut b: Battle, me: Spot, to: Spot, s: rules.Stats, hit: Hit
             let dx = b.bodies.x[t] - me.x
             let dy = b.bodies.y[t] - me.y
             let d = std.f32.sqrt(dx * dx + dy * dy)
-            if d > s.aggro + b.bodies.r[t] || dx * to.x + dy * to.y < d * edge { continue }
+            if d > reach + b.bodies.r[t] || dx * to.x + dy * to.y < d * edge { continue }
             b.hurt(t, hit)
         }
     }
@@ -214,12 +224,13 @@ fn Battle.burst(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit) {
     b.show(.Blast { x: at.x, y: at.y, radius })
 }
 
-/// The one way to lose health, while the battle lasts. Orcs that are down or frozen take double.
+/// The one way to lose health, while the battle lasts. Orcs that are down or frozen take double. An aura gives a
+/// soldier more health by making each blow smaller, so that it is gone the moment he leaves.
 fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
     if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 || !(b.outcome is .Fighting) { return }
     let helpless = b.bodies.foe[i] && (b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0)
-    b.bodies.hp[i] -= if helpless { h.damage * 2.0 } else { h.damage }
-    if h.force > 0.0 { b.shove(i, h.from, h.force) }
+    b.bodies.hp[i] -= if helpless { h.damage * 2.0 } else if b.bodies.foe[i] { h.damage } else { h.damage / b.might(i) }
+    if h.force > 0.0 && !(b.hero_of(i) is .Some(_)) { b.shove(i, h.from, h.force) }
     b.bodies.stun[i] = fmax(b.bodies.stun[i], h.stun)
     b.bodies.cold[i] = fmax(b.bodies.cold[i], h.cold)
     if h.fire > 0.0 {
@@ -256,6 +267,8 @@ priv fn Battle.fall(mut b: Battle, i: u64) {
         b.left -= 1
         b.note_death(cell_at(b.bodies.x[i], b.bodies.y[i]))
         b.events.push(.Kill { kind: band.kind, gold: band.gold, x: b.bodies.x[i], y: b.bodies.y[i] })
+    } else if b.hero_of(i) is .Some(h) {
+        b.lose_hero(h, i)
     } else if b.haunt > 0.0 {
         b.bodies.hp[i] = b.stats[row].hp
         b.bodies.ghost[i] = b.haunt

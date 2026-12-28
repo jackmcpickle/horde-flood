@@ -5,7 +5,7 @@ test "a loud and important cue takes the place of a lesser one, never the other 
     let d = plain_desk(1.0)
     d.hear(levels(0.0, 1.0))
     // Twelve of the field at once is all there may be.
-    for h in 0..8u64 { d.hear(play(.Ability(HEROES[h]))) }
+    for h in 0..8u64 { d.hear(play(.Ability(rules.HEROES[h]))) }
     for s in 0..4u64 { d.hear(play(.Skill(rules.SKILLS[s]))) }
     assert d.sounding(.Field) == 12
     d.hear(play(.Shot(.Archers)))
@@ -113,7 +113,7 @@ priv fn busy(mut d: Desk, mut r: Director, b: sim.Battle, mut out: Vec<f32>) {
 test "once warm, neither the director nor the desk takes memory" {
     let (d, r, b, out) = (plain_desk(0.4), Director.new(1), still_battle(), block())
     for k in 0..40u64 { b.events.push(.Kill { kind: rules.FOES[k % 7], gold: 1.0, x: 5.0, y: 5.0 }) }
-    for k in 0..15u64 { b.events.push(.TowerFires { kind: TOWERS[k], x: 5.0, y: 5.0 }) }
+    for k in 0..15u64 { b.events.push(.TowerFires { kind: rules.TOWERS[k], x: 5.0, y: 5.0 }) }
     d.score.heat = 1.0
     r.air.heat = 1.0
     busy(mut d, mut r, b, mut out)

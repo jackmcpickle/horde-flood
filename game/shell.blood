@@ -7,13 +7,13 @@ priv const UNSEEN_WAIT_MS: u64 = 500
 
 /// Paints if needed, then draws and presents one frame.
 pub fn show(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, seconds: f32) needs { ui.WindowHost } {
-    if a.field.paint(seconds) { upload(mut a, mut sh, mut scene) }
+    if a.field.paint(seconds) { upload(mut a, sh.core.host_handle(), mut scene) }
     present(a, mut sh, mut scene, false)
 }
 
-/// Hands the painted field to the window.
-pub fn upload(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost } {
-    a.picture = sh.replace_image(a.picture, a.field.pixels(), art.WIDTH, art.HEIGHT)
+/// Hands the painted field to the window `host`.
+pub fn upload(mut a: App, host: u64, mut scene: ui.Scene<Msg>) needs { ui.WindowHost } {
+    a.picture = hang(host, a.picture, a.field.pixels(), art.WIDTH, art.HEIGHT)
     scene.invalidate()
 }
 
@@ -22,10 +22,10 @@ pub fn present(a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, offscreen: b
     let _ = if offscreen { sh.present_offscreen(mut scene, kind, false) } else { sh.present(mut scene, kind, true) }
 }
 
-priv fn now() -> Instant needs { std.sys.Clock } { Instant { steady: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns } }
+pub fn now() -> Instant needs { std.sys.Clock } { Instant { steady: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns } }
 
 /// Seconds since 1970 by the clock on the wall, so that the rules turn the day at the player's midnight.
-priv fn today() -> u64 needs { std.sys.Clock } {
+pub fn today() -> u64 needs { std.sys.Clock } {
     let t = std.sys.Clock.wall()
     let shift = try { minutes_ahead(std.time.local(t)?, std.time.utc(t)) * 60 } catch { std.sys.IoError { .. } => 0 }
     std.num.max(t.ns / 1_000_000_000 + shift, 0).to_u64()
@@ -96,7 +96,7 @@ pub fn play(dir: Option<str>, flags: rules.Flags, hushed: bool) -> u8 needs { ui
 pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>, mut wire: Wire) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     let scene = ui.Scene.new<Msg>(WINDOW_W, WINDOW_H)
     let events: [ui.engine.HostEvent; 32] = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
-    a.icons = icons(mut sh)
+    a.icons = icons(sh.core.host_handle())
     let watch = Watch.start(now())
     show(mut a, mut sh, mut scene, 0.0)
     while true {
