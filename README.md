@@ -51,3 +51,6 @@ to a year.
 
 `ios/HordeFlood.xcodeproj` is the same build for working in Xcode. The rules, the battle, the pictures and the panels
 are the Blood of the Mac game. `ios/native` only has the screen, the fingers and the app's life cycle.
+
+The game keeps quiet when the phone is set to silent, during calls, and after headphones are pulled out. While
+another app plays music or a podcast, only the game's effects are heard.

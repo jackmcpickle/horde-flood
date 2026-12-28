@@ -10,3 +10,7 @@ int32_t horde_audio_wait(void);
 void horde_audio_push(const float *lr, size_t n);
 // Lets go of the device until the next wait, because there is nothing to hear.
 void horde_audio_rest(void);
+// The calling thread does long work that nobody waits for. On a phone it must leave the fast cores to the picture.
+void horde_audio_yield(void);
+// Starts over with a new device at the next wait. Any thread may call this, when the system says the old one is lost.
+void horde_audio_renew(void);

@@ -55,6 +55,7 @@ static OSStatus feed(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTi
 static AudioUnit unit;
 static double moved_at, retry_at, idle_at;
 static uint64_t moved_to;
+static _Atomic int lost;  // set by any thread
 
 static double now(void) { return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 1e-9; }
 
@@ -93,6 +94,10 @@ static int start(void) {
 
 // Opens the device, or starts over when it has gone quiet: unplugged, asleep, stuck, or taken by a phone call.
 static void tend(double t) {
+    if (atomic_exchange(&lost, 0)) {
+        stop();
+        retry_at = 0;
+    }
     if (unit) {
         uint64_t at = atomic_load_explicit(&taken, memory_order_acquire);
         if (at != moved_to) {
@@ -151,14 +156,27 @@ void horde_audio_push(const float *lr, size_t n) {
 
 void horde_audio_rest(void) {
     stop();
+#if TARGET_OS_IPHONE
+    [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+#endif
     // What is left in the ring is old by the time anyone listens again.
     atomic_store(&taken, atomic_load(&written));
     last[0] = last[1] = 0;
     retry_at = 0;
 }
 
+void horde_audio_yield(void) {
+#if TARGET_OS_IPHONE
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#endif
+}
+
+void horde_audio_renew(void) { atomic_store(&lost, 1); }
+
 #else
 int32_t horde_audio_wait(void) { return -1; }
 void horde_audio_push(const float *lr, size_t n) { (void)lr, (void)n; }
 void horde_audio_rest(void) {}
+void horde_audio_yield(void) {}
+void horde_audio_renew(void) {}
 #endif

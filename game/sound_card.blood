@@ -20,6 +20,7 @@ pub fn sound_card(a: App, mut v: ui.View<Msg>, w: f32) {
         v.col("volumes", ui.Box { gap: GAP }) { mut v =>
             volume(mut v, "music", "Music", now.music, quiet, .SetVolumes(Volumes { music: lower(now.music), muted: false, ..now }), .SetVolumes(Volumes { music: now.music + 1, muted: false, ..now }))
             volume(mut v, "effects", "Effects", now.effects, quiet, .SetVolumes(Volumes { effects: lower(now.effects), muted: false, ..now }), .SetVolumes(Volumes { effects: now.effects + 1, muted: false, ..now }))
+            if a.guest { note(mut v, "guest", GUEST) }
             v.row("foot", ui.Box { gap: GAP }) { mut v =>
                 let word = if quiet { "Unmute" } else { "Mute" }
                 press(mut v, "mute", .Fill, Press { name: "$word all sound", main: word, quiet: true, chosen: quiet }, .SetVolumes(Volumes { muted: !quiet, ..now }))

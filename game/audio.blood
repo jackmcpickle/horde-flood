@@ -2,10 +2,12 @@
 /// loop only drops notes into a channel and never waits. See native/audio_host.h.
 namespace game
 
-shareable extern service Speaker {
+pub shareable extern service Speaker {
     fn wait() -> i32 = "horde_audio_wait"
     fn push(lr: [f32]) = "horde_audio_push"
     fn rest() = "horde_audio_rest"
+    /// Whoever calls this does long work that nobody waits for.
+    fn yield_to_others() = "horde_audio_yield"
 }
 
 /// Where sound goes. Tests have one that nobody can hear.
@@ -36,7 +38,7 @@ priv struct Made { slot: u64, clip: sound.Clip }
 const LONGEST_NAP: u64 = 200_000_000
 
 /// Starts the sound. If no thread can be had, everything sent is dropped and the game goes on in silence.
-pub fn Wire.open() -> Wire needs { std.sys.Threads, Output } {
+pub fn Wire.open() -> Wire needs { std.sys.Threads, Output, Speaker } {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
     let sink = ch.sink()
     // Something no director says, so that the first word gets through.
@@ -68,13 +70,14 @@ pub fn Wire.close(move w: Wire) {
 }
 
 /// Makes every recording in turn, until nobody wants them any more.
-priv fn record(move work: (std.sync.Sink<Made>, Vec<sound.Job>)) {
+priv fn record(move work: (std.sync.Sink<Made>, Vec<sound.Job>)) needs { Speaker } {
+    Speaker.yield_to_others()
     let (to, jobs) = move work
     for j in jobs { if std.sync.Sink.send(to, Made { slot: j.slot, clip: j.make() }) is .Err(_) { break } }
     std.sync.Sink.release(move to)
 }
 
-priv fn mix(move ch: std.sync.Channel<sound.Say>) needs { std.sys.Threads, Output } {
+priv fn mix(move ch: std.sync.Channel<sound.Say>) needs { std.sys.Threads, Output, Speaker } {
     let (bank, jobs) = sound.Bank.plan()
     let desk = sound.Desk.new(move bank, 11)
     // A game that starts silent makes no recordings and opens no device until it is told to be heard.

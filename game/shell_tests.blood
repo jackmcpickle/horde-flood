@@ -44,6 +44,11 @@ test "a save in the middle of a run brings back the same screen on every tab" {
     }
 }
 
+test "a game can begin at any moment" {
+    // The clock's nanoseconds are the seed of a game that was opened.
+    for seed in [0u64, 1_785_000_000_000_000_000, std.u64.MAX] { assert App.new(Player.new(seed, SAMPLE_NOW), seed).fighting() }
+}
+
 test "bytes that are no player are refused" {
     let good = Player.new(1, 0).to_save()
     assert Player.from_save(good) is .Some(_) && Player.from_save([]) is .None

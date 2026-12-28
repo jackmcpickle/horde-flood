@@ -110,6 +110,8 @@ pub struct App {
     director: sound.Director
     /// Started silent, whatever the player has set.
     hushed: bool = false
+    /// The player listens to something else, so the band keeps quiet.
+    guest: bool = false
     /// The sound card is open.
     tuning: bool = false
 }
