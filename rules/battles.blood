@@ -8,8 +8,10 @@ pub const TAP_SHARE: f64 = 0.4
 priv fn grown(x: f32, by: f64) -> f32 { std.f64.min(x.to_f64() * by, MAX_POWER).to_f32() }
 
 /// The numbers of the soldier in `slot`, with every upgrade applied.
-pub fn Profile.soldier_stats(p: Profile, slot: u64) -> Stats {
-    let row = p.army[slot]
+pub fn Profile.soldier_stats(p: Profile, slot: u64) -> Stats { p.stats_as(p.army[slot], slot) }
+
+/// The numbers that `row` has in `slot`, whether it is there or not.
+priv fn Profile.stats_as(p: Profile, row: Row, slot: u64) -> Stats {
     let s = row.kind.stats()
     p.path(row.kind).improve(row.kind, mut s)
     let power = slot_power(slot) * star_power(row.level) * p.owned_power()
@@ -21,8 +23,9 @@ pub fn Profile.soldier_stats(p: Profile, slot: u64) -> Stats {
 }
 
 /// Bodies a second from `slot`, with Spawn Rate and a running Boost.
-pub fn Profile.bodies(p: Profile, slot: u64) -> f64 {
-    let row = p.army[slot]
+pub fn Profile.bodies(p: Profile, slot: u64) -> f64 { p.bodies_as(p.army[slot], slot) }
+
+priv fn Profile.bodies_as(p: Profile, row: Row, slot: u64) -> f64 {
     spawn_rate(row.kind, slot, row.level) * p.value(.SpawnRate) * (if p.boost > 0.0 { BOOST_POWER } else { 1.0 })
 }
 
@@ -33,6 +36,14 @@ pub fn Profile.troops(p: Profile) -> Vec<Troop> {
         out.push(Troop { kind: p.army[slot].kind, rate: p.bodies(slot).to_f32(), stats: p.soldier_stats(slot) })
     }
     out
+}
+
+/// This kind of soldier as the player has it now or, outside the army, as it would join it: at level 1, in the slot
+/// after the last. Only for reading; a battle gets `troops`.
+pub fn Profile.scouted(p: Profile, kind: Soldier) -> Troop {
+    let (row, slot) = (Row { kind }, p.army.len())
+    for i in 0..p.army.len() { if p.army[i].kind == kind { row = p.army[i]; slot = i } }
+    Troop { kind, rate: p.bodies_as(row, slot).to_f32(), stats: p.stats_as(row, slot) }
 }
 
 /// The damage of one soldier of each unit in the army, together. Skills and taps are shares of it.

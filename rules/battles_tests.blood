@@ -110,3 +110,36 @@ test "kills pay the gold they carry, and nonsense pays nothing" {
     p.killed(.Orc, std.f64.INFINITY)
     assert p.cash() == MAX_CASH && impossible(p) == .None
 }
+
+/// Whether looking a soldier up tells what then marches: the unit in the army as it is, and any other as it is once
+/// it has joined. `raw` plants the mistake of telling the numbers from the table.
+priv fn scouts_well(mut t: std.Tape, raw: bool) -> bool {
+    let p = Profile.new(t.pick(1000), NOON)
+    p.ranks = [t.pick(8).to_u32(), 0, t.pick(21).to_u32(), 0, 0, t.pick(9).to_u32(), t.pick(21).to_u32(), 0, t.pick(21).to_u32(), 0, t.pick(21).to_u32(), 0]
+    for i in 0..10u64 { if t.bool() { p.paths[i] = .Open(t.pick(19).to_u32()) } }
+    if t.bool() { p.boost = 60.0 }
+    refresh_offer(mut p)
+    for _ in 0..t.pick(4) {
+        p.army[p.army.len() - 1].level = 1 + t.pick(300).to_u32()
+        p.killed(.Elite, 1.0e30)
+        let kind = match p.offer() { .Two { a, b, .. } => if t.bool() { a } else { b }, .One(a) => a, .Full => { break } }
+        let told = p.scouted(kind)
+        if raw { told.stats = kind.stats() }
+        p.take_unit(kind) catch { r => { let _: Refusal = r; return false } }
+        if !alike(told, p.troops()[p.army.len() - 1]) { return false }
+    }
+    let marching = p.troops()
+    for m in marching { if !alike(p.scouted(m.kind), m) { return false } }
+    true
+}
+
+priv fn alike(a: Troop, b: Troop) -> bool {
+    let (s, m) = (a.stats, b.stats)
+    a.kind == b.kind && a.rate == b.rate && s.hp == m.hp && s.damage == m.damage && s.interval == m.interval && s.aggro == m.aggro && s.splash == m.splash
+        && s.pierce == m.pierce && s.shots == m.shots && s.knockback == m.knockback && s.stun == m.stun && s.speed == m.speed
+}
+
+test "a soldier who is looked up has the numbers that he marches with" {
+    verify.property(seed: 31, trials: 200) { mut t => scouts_well(mut t, false) }
+    verify.breaks("numbers from the table", verify.check(.{ seed: 31, trials: 200 }) { mut t => scouts_well(mut t, true) }, .{}).assert_caught()
+}
