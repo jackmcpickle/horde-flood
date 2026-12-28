@@ -65,6 +65,22 @@ pub fn Foe.row(f: Foe) -> FoeRow {
     }
 }
 
+/// What the player calls it.
+pub fn Foe.name(f: Foe) -> str {
+    match f { .Orc => "Grunt", .Thrower => "Hurler", .Spear => "Piker", .Horned => "Bullhorn", .Club => "Clubber", .Brute => "Bruiser", .Elite => "Warlord" }
+}
+
+/// The three soldiers that do best against a horde of this kind alone, the best first. Measured, not thought up:
+/// `bots advice` fights it out again and says whether this still holds.
+pub fn Foe.beaten_by(f: Foe) -> [Soldier; 3] {
+    match f {
+        .Orc => [.Shocker, .Grenadier, .Sapper]
+        .Thrower => [.Grenadier, .Wizard, .Shocker]
+        .Spear => [.Shocker, .Sapper, .Grenadier]
+        .Horned | .Club | .Brute | .Elite => [.Shocker, .Grenadier, .Wizard]
+    }
+}
+
 /// Whether the quest for big orcs counts it: everything but the plain orc and the thrower.
 pub fn Foe.big(f: Foe) -> bool { !(f is .Orc | .Thrower) }
 

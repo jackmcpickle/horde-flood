@@ -55,6 +55,27 @@ pub fn Drill.breaking_point(d: Drill, seed: u64, seeds: u64, limit: f64) -> f64 
     sum / seeds.to_f64()
 }
 
+/// How strong a horde of this kind alone may get before Warriors with one other unit fail, for each of the ten.
+pub fn duels(foe: rules.Foe, maps: [u32], seed: u64, seeds: u64) -> [f64; 10] {
+    let out: [f64; 10] = [0.0; 10]
+    for s in rules.SOLDIERS {
+        let habits = Habits { skills: false, boost: false, shops: false, unit: .Some(s), foe: .Some(foe) }
+        // Rich enough that a weak unit isn't at the end of the search, where all are alike.
+        let sum: f64 = 0.0
+        for map in maps { sum += Drill { map, level: 10, zone: 1, wealth: 3.0, habits }.breaking_point(seed, seeds, 240.0) }
+        out[s.ix()] = std.f64.exp(sum / maps.len.to_f64())
+    }
+    out
+}
+
+/// Whether the advice names three of the best, but for differences that the search can't tell from none.
+pub fn holds_up(foe: rules.Foe, scores: [f64; 10]) -> bool {
+    let ranked = scores.to_vec()
+    ranked.sort_by({ (a: f64, b: f64) -> Ordering => if a > b { .Less } else if a < b { .Greater } else { .Equal } })
+    for s in foe.beaten_by() { if scores[s.ix()] < ranked[2] * 0.9 { return false } }
+    true
+}
+
 /// Whether a level can be won on `map` as in a run: without a tap or a skill, buying as it goes, and trying
 /// again after a loss.
 pub fn winnable(map: u32, level: u32, seed: u64) -> bool {

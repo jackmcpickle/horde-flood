@@ -90,3 +90,24 @@ test "a veteran starts in the zone asked for, at the level asked for, however fa
         assert me.p.zone() == zone && me.p.zones_open() == zone && me.p.level() == 4
     }
 }
+
+test "a horde of one kind brings as much health as the mixed one, at the same pace" {
+    let me = veteran(1, 10, 1, 1.0, Habits {})
+    for kind in rules.FOES {
+        let (mixed, alone) = (me.p.plan_on(4, 1), me.p.plan_on(4, 1))
+        only(mut alone, kind)
+        let (health, weight): (f64, f64) = (0.0, 0.0)
+        for b in mixed.bands { health += (b.stats.hp * b.weight).to_f64(); weight += b.weight.to_f64() }
+        assert alone.bands.len() == 1 && alone.bands[0].kind == kind
+        let share = alone.budget.to_f64() * alone.bands[0].stats.hp.to_f64() / (mixed.budget.to_f64() * health / weight)
+        assert share > 0.99 && share < 1.01 && std.f64.abs((alone.budget.to_f64() / alone.pour.to_f64()) / (mixed.budget.to_f64() / mixed.pour.to_f64()) - 1.0) < 0.01
+    }
+}
+
+// The rest takes a release build: `bots advice`.
+test "advice that names a weak soldier is caught" {
+    let scores: [f64; 10] = [0.26, 0.44, 0.62, 0.62, 0.40, 0.41, 0.30, 0.57, 3.77, 0.44]
+    assert holds_up(.Elite, scores)
+    // Against Pikers the guide names the Sapper, whom these scores do not bear out.
+    assert !holds_up(.Spear, scores)
+}

@@ -219,3 +219,16 @@ test "the daily quests want what the balance list says" {
     assert wants.len() == GOALS.len()
     for i in 0..GOALS.len() { assert wants[i].ends_with(" ${plain(GOALS[i].target())}") && GOALS[i].text().len() > 0 }
 }
+
+test "the advice against each orc names three soldiers who can do what it takes" {
+    for f in FOES {
+        let three = f.beaten_by()
+        assert three[0] != three[1] && three[1] != three[2] && three[0] != three[2]
+        for s in three {
+            // One blow of theirs hurts a whole pack, and all but the Sapper do it from behind the front line.
+            assert s.stats().splash > 0.5 && (s.stats().depth > 1.0 || s == .Sapper)
+        }
+    }
+    // Alike in the table, so alike in the advice.
+    assert Foe.Horned.beaten_by() == Foe.Club.beaten_by() && Foe.Club.beaten_by() == Foe.Brute.beaten_by()
+}

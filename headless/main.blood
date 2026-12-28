@@ -1,10 +1,12 @@
 /// Plays without a window, as bots, and prints how it went.
 namespace headless
 
-priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune|watch|days|check] [options]
+priv const HELP: str = r#"usage: bots [runs|maps|units|advice|skills|tune|watch|days|check] [options]
   runs     whole runs: when each level was reached, and where the wall was
   maps     the same army at one level on every map
   units    how strong the orcs may get before Warriors with one other unit fail
+  advice   the same against each kind of orc alone, and whether the advice in the game's guide holds up;
+           exits 1 if not
   skills   the same for an army with one skill
   tune     how strong the orcs of each map may get before the same army fails
   watch    what 3 soldiers a second of one kind do with their time, in one battle of the first seed
@@ -22,6 +24,7 @@ options
   --minutes N     runs: stop after so much play (60)
   --map N         maps, tune: only this map, from 0
   --limit N       tune: a win counts within so many seconds (400)
+  --foe NAME      not runs: only orcs of this kind, as grunt, hurler or warlord, with the health of the whole horde
   --wealth X      not runs: the army's worth, in what the levels before pay (1)
   --scale X       multiplies the health and damage of all orcs (1)
   --shop          not runs: buys during the battle too, instead of fighting with the same army to the end
@@ -40,7 +43,7 @@ options
 priv const LANES: u64 = 3
 
 @derive(Copy, Eq)
-enum Mode { Runs, Maps, Units, Skills, Tune, Watch, Days, Check }
+enum Mode { Runs, Maps, Units, Advice, Skills, Tune, Watch, Days, Check }
 
 @derive(Copy)
 struct Options {
@@ -86,6 +89,7 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
             "runs" => { o.mode = .Runs }
             "maps" => { o.mode = .Maps }
             "units" => { o.mode = .Units }
+            "advice" => { o.mode = .Advice }
             "skills" => { o.mode = .Skills }
             "tune" => { o.mode = .Tune }
             "watch" => { o.mode = .Watch }
@@ -125,6 +129,10 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
                     "--seed" => { o.seed = whole(name, value)? }
                     "--runs" => { o.seeds = std.num.max(whole(name, value)?, 1) }
                     "--level" => { o.level = .Some(std.num.clamp(whole(name, value)?, 1, rules.MAX_LEVEL.to_u64()).to_u32()) }
+                    "--foe" => {
+                        for f in rules.FOES { if f.name().lower() == value { o.habits.foe = .Some(f) } }
+                        if o.habits.foe is .None { fail BadUsage { what: "no orc `$value`" } }
+                    }
                     "--zone" => { o.zone = std.num.clamp(whole(name, value)?, 1, 50).to_u32() }
                     "--prestiges" => { o.prestiges = whole(name, value)?.to_u32() }
                     "--minutes" => { o.minutes = whole(name, value)?.to_f64() }
@@ -192,6 +200,14 @@ priv fn line(o: Options, job: u64) -> str {
             // With only the Warrior in mind the army is the Warrior alone.
             let unit: Option<rules.Soldier> = .Some(s)
             row(s.name(), everywhere(Options { habits: Habits { unit, ..o.habits }, ..o }))
+        }
+        .Advice => {
+            let foe = rules.FOES[job]
+            let maps: Vec<u32> = if o.map is .Some(m) { [m] } else { SAMPLE.to_vec() }
+            let scores = duels(foe, maps, o.seed, o.seeds)
+            let cells = [hundredths(x) for x in scores]
+            cells.push(passed(holds_up(foe, scores)))
+            row(foe.name(), cells)
         }
         .Skills => {
             if job == 0 { return row("none", everywhere(Options { habits: Habits { skills: false, ..o.habits }, ..o })) }
@@ -272,6 +288,11 @@ priv fn heading(o: Options) -> str {
         .Maps => row("map", ["flow", "won", "broke", "seconds", "hurt", "killed"])
         .Days => row("days", ["heroes", "towers", "raised", "summoned", "either", "quests", "level", "zones"])
         .Watch => row("unit", ["won", "seconds", "line", "life", "fights", "idle", "blows", "hits", "kills"])
+        .Advice => {
+            let cells = [s.name() for s in rules.SOLDIERS]
+            cells.push("advice")
+            row("orc", cells)
+        }
         .Units | .Skills => {
             let cells: Vec<str> = if o.map is .Some(m) { ["map $m"] } else { ["map $m" for m in SAMPLE] }
             cells.push("mean")
@@ -292,6 +313,7 @@ priv fn jobs(o: Options) -> u64 {
         .Maps | .Tune => if o.map is .Some(_) { 1 } else { rules.MAPS.to_u64() }
         .Check => rules.MAPS.to_u64() + 2
         .Units | .Watch => rules.SOLDIERS.len()
+        .Advice => rules.FOES.len()
         .Skills => rules.SKILLS.len() + 1
     }
 }

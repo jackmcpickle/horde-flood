@@ -31,6 +31,8 @@ pub struct Habits {
     patience: f64 = 1800.0
     /// The only unit beside the Warrior, to see what it is worth.
     unit: Option<rules.Soldier> = .None
+    /// The battles have orcs of this kind only.
+    foe: Option<rules.Foe> = .None
     /// Casts this skill at its first level instead of those it owns, to see what it is worth.
     skill: Option<rules.Skill> = .None
 }
@@ -103,8 +105,26 @@ pub fn Bot.clock(b: Bot) -> f64 { b.ticks.to_f64() / HZ.to_f64() }
 /// Seconds into this run.
 pub fn Bot.run_clock(b: Bot) -> f64 { (b.ticks - b.began).to_f64() / HZ.to_f64() }
 
+/// Leaves only orcs of one kind, of the strength they have there. So many come that they bring as much health a
+/// second and in all as the mixed horde, or a horde of the big ones would be a far harder battle.
+fn only(mut plan: rules.Plan, kind: rules.Foe) {
+    let (health, weight): (f64, f64) = (0.0, 0.0)
+    for f in plan.bands {
+        health += f.stats.hp.to_f64() * f.weight.to_f64()
+        weight += f.weight.to_f64()
+    }
+    let kept = [f for f in plan.bands if f.kind == kind]
+    // It hasn't come yet at this level.
+    if kept.is_empty() { return }
+    let share = health / weight / kept[0].stats.hp.to_f64()
+    plan.budget = std.num.max((plan.budget.to_f64() * share).to_u32(), 1)
+    plan.pour *= share.to_f32()
+    plan.bands = move kept
+}
+
 /// Fights a battle to its end. The profile earns, but its level stays.
 pub fn Bot.fight(mut me: Bot, move plan: rules.Plan) -> Bout {
+    if me.habits.foe is .Some(kind) { only(mut plan, kind) }
     for f in mut plan.bands {
         f.stats.hp *= me.habits.scale.to_f32()
         f.stats.damage *= me.habits.scale.to_f32()

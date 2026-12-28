@@ -83,21 +83,19 @@ pub fn Profile.plan_on(p: Profile, map: u32, seed: u64) -> Plan {
 
 /// The orcs of the current level, on this map. What a kill pays is the same on every map.
 priv fn bands(p: Profile, map: u32) -> Vec<Band> {
-    let health = orc_health(p.level, p.zone) * map_health(map)
-    let damage = orc_damage(p.level, p.zone) * map_damage(map)
-    let speed = orc_speed(p.level)
-    let gold = std.f64.min(kill_gold(p.level) * zone_gold(p.zone) * p.cash_power(), MAX_CASH / 100.0)
     let out = Vec.with_capacity<Band>(FOES.len())
-    for f in FOES {
-        let row = f.row()
-        if row.from > p.level { continue }
-        let s = f.stats()
-        s.hp = grown(s.hp, health)
-        s.damage = grown(s.damage, damage)
-        s.speed = grown(s.speed, speed)
-        out.push(Band { kind: f, weight: row.weight.to_f32(), gold: row.gold * gold, base_damage: row.base_damage, stats: s })
-    }
+    for f in FOES { if f.row().from <= p.level { out.push(p.band(f, p.level, map)) } }
     out
+}
+
+/// One kind of orc as it is at this level of the zone, on this map, whether it comes there yet or not.
+pub fn Profile.band(p: Profile, kind: Foe, level: u32, map: u32) -> Band {
+    let (row, s) = (kind.row(), kind.stats())
+    s.hp = grown(s.hp, orc_health(level, p.zone) * map_health(map))
+    s.damage = grown(s.damage, orc_damage(level, p.zone) * map_damage(map))
+    s.speed = grown(s.speed, orc_speed(level))
+    let gold = std.f64.min(kill_gold(level) * zone_gold(p.zone) * p.cash_power(), MAX_CASH / 100.0)
+    Band { kind, weight: row.weight.to_f32(), gold: row.gold * gold, base_damage: row.base_damage, stats: s }
 }
 
 /// One cast of a known skill, for `Battle.cast`. The caller waits `cooldown` before the next.
