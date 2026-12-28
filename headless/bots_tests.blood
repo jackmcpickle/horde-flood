@@ -83,3 +83,10 @@ test "a bot that plays as the game ships fields its first hero and tower, and ra
     // What is left buys nothing more.
     assert spend_medals(mut p) == (0, 0)
 }
+
+test "a veteran starts in the zone asked for, at the level asked for, however far that is" {
+    for zone in [1u32, 2, 3, 5] {
+        let me = veteran(1, 4, zone, 1.0, Habits { skills: false })
+        assert me.p.zone() == zone && me.p.zones_open() == zone && me.p.level() == 4
+    }
+}

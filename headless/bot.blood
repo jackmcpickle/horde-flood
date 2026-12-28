@@ -218,8 +218,13 @@ pub fn veteran(seed: u64, level: u32, zone: u32, wealth: f64, habits: Habits) ->
             me = Bot.new(next * 1000 + 7, habits)
         }
     }
-    while me.p.zones_open() < zone { let _ = me.p.level_cleared() }
-    if zone > 1 { let _ = me.p.travel(zone) ?? 0 }
+    // Level 20 of a zone opens only the one after it, so go through them one by one.
+    while me.p.zones_open() < zone {
+        let newest = me.p.zones_open()
+        if me.p.zone() != newest { let _ = me.p.travel(newest) ?? 0 }
+        let _ = me.p.level_cleared()
+    }
+    if zone > 1 && me.p.zone() != zone { let _ = me.p.travel(zone) ?? 0 }
     if habits.hero || habits.tower { me.recruit() }
     let gold: f64 = 0.0
     while me.p.level() < level {
