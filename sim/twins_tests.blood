@@ -231,6 +231,26 @@ priv fn shot_of(l: Layout) -> Shot {
     Shot { kind: .Ninja, at: Spot { x: l.x, y: l.y }, vel: Spot { x: std.f32.cos(turn) * 11.0, y: std.f32.sin(turn) * 11.0 }, life: 1.0, pierce: 3, hit: Hit { from: Spot { x: l.x, y: l.y }, damage: 1.0 } }
 }
 
+/// A crowd with more orcs standing right in the shot's path.
+priv fn draw_lane(mut t: std.Tape) -> Layout {
+    let l = draw_layout(mut t)
+    let v = shot_of(l).vel
+    let more = t.vec<Pin>(8) { mut t =>
+        let along = t.pick(36).to_f32() * 0.01 / 11.0
+        let off = (t.pick(40).to_f32() * 0.01 - 0.2) / 11.0
+        Pin { foe: true, kind: t.pick(4), x: l.x + v.x * along - v.y * off, y: l.y + v.y * along + v.x * off }
+    }
+    for p in more { l.pins.push(p) }
+    // An orc that is only just touched may round either way.
+    for p in l.pins {
+        let along = ((p.x - l.x) * v.x + (p.y - l.y) * v.y) / 11.0
+        let off = std.f32.abs((p.x - l.x) * v.y - (p.y - l.y) * v.x) / 11.0
+        for r in [0.14f32, 0.19, 0.29] { if std.f32.abs(off - r - 0.04) < 0.0001 { t.reject() } }
+        if std.f32.abs(along) < 0.0001 || std.f32.abs(along - 11.0 * DT) < 0.0001 { t.reject() }
+    }
+    move l
+}
+
 priv fn shot_down(l: Layout) -> Vec<u32> {
     let b = set(l)
     b.shots.push(shot_of(l))
@@ -257,7 +277,7 @@ priv fn shot_down_twin(l: Layout) -> Vec<u32> {
 }
 
 test "a shot goes through the first three orcs in its path" {
-    verify.compare<Layout, Vec<u32>>(.{ name: "shot", seed: 5, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => shot_down(l) }, { l: Layout => shot_down_twin(l) })
+    verify.compare<Layout, Vec<u32>>(.{ name: "shot", seed: 5, trials: 100 }, { mut t: std.Tape => draw_lane(mut t) }, { l: Layout => shot_down(l) }, { l: Layout => shot_down_twin(l) })
 }
 
 // Walls.
