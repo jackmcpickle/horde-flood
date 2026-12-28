@@ -85,3 +85,25 @@ pub struct Plan {
 pub const MAP_W: u64 = 30
 pub const MAP_H: u64 = 40
 pub const CELL: f32 = 0.5
+
+/// The fifteen skills, common to mythic.
+@derive(Copy, Eq, Show)
+pub enum Skill {
+    ArrowRain, Airstrike, Meteor
+    Gale, Lightning, Log
+    Missiles, Snowball, Static
+    Domino, GhostArmy, Rage
+    Dragon, Freeze, Reinforcements
+}
+
+/// One cast of a skill, with its level applied. `damage` is in health points, not a percentage.
+@derive(Copy)
+pub struct Spell {
+    kind: Skill
+    damage: f32 = 0.0
+    count: u32 = 1
+    seconds: f32 = 0.0
+    radius: f32 = 0.0
+    /// How hard it throws or pulls.
+    force: f32 = 0.0
+}

@@ -1,0 +1,10 @@
+/// The battlefields, drawn as text. See `MAP_W` for the legend. All of them are our own.
+namespace rules
+
+pub const MAPS: u32 = 1
+
+/// The map a level is fought on. Every level of a run is a different place.
+pub fn map_for(level: u32) -> u32 { (level - 1) % MAPS }
+
+/// The rows of map `ix`, MAP_H lines of MAP_W cells joined by newlines.
+pub fn map_rows(_ix: u32) -> str { "" }

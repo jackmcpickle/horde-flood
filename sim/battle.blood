@@ -59,3 +59,6 @@ pub fn Battle.step(mut b: Battle) {
 
 /// Replaces `out` with everything to draw, far to near.
 pub fn Battle.marks(_b: Battle, mut out: Vec<Mark>) { out.clear() }
+
+/// Casts a skill now. The caller keeps the cooldown.
+pub fn Battle.cast(mut _b: Battle, _s: rules.Spell) {}
