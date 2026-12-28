@@ -73,11 +73,12 @@ pub struct Desk {
 @derive(Copy)
 pub struct Stats { effects: u64 = 0, music: u64 = 0, refused: u64 = 0, stolen: u64 = 0, played: u64 = 0, limited: u64 = 0 }
 
+/// A desk that keeps still until it is told that somebody listens.
 pub fn Desk.new(move bank: Bank, seed: u64) -> Desk {
     Desk {
         bank: move bank, voices: Vec.filled<Voice>(SLOTS, Voice {}), loops: [Loop {}; 3], score: Score.new(seed), due: 0
-        notes: Vec.with_capacity<Note>(64), canyon: Canyon.new(1.9), limiter: Limiter.new(), clock: 0, air: Air {}, bus: [0.0; 4]
-        duck: 1.0, duck_left: 0, master: 0.0, mix: Vec.filled<f32>(BLOCK * 2, 0.0), send: Vec.filled<f32>(BLOCK, 0.0), still: false, stats: Stats {}
+        notes: Vec.with_capacity<Note>(64), canyon: Canyon.new(1.9), limiter: Limiter.new(), clock: 0, air: Air { hush: true }, bus: [0.0; 4]
+        duck: 1.0, duck_left: 0, master: 0.0, mix: Vec.filled<f32>(BLOCK * 2, 0.0), send: Vec.filled<f32>(BLOCK, 0.0), still: true, stats: Stats {}
     }
 }
 
