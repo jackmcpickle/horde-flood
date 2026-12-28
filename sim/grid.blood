@@ -3,6 +3,8 @@
 namespace sim
 
 const NONE: u16 = 0xffff
+/// Nobody looks further than this many cells along the ground.
+const SIGHT: u8 = 20
 
 pub struct Grid {
     /// Body indices by side (soldiers first) and cell, and where each cell's run starts.
@@ -96,8 +98,7 @@ pub fn Grid.look(mut g: Grid, ways: [u16], foe_eyes: bool) {
         let c = g.queue[head].to_u64()
         head += 1
         let far = g.steps[at + c] + 1
-        // Nobody looks further than this.
-        if far > 12 { break }
+        if far > SIGHT { break }
         let from = g.near[at + c]
         for d in 0..8u64 {
             let w = ways[c * 8 + d]
@@ -113,6 +114,22 @@ pub fn Grid.look(mut g: Grid, ways: [u16], foe_eyes: bool) {
             }
         }
     }
+}
+
+/// The way from a cell to the nearest enemy that a soldier there knows of, if that enemy is nearer to the
+/// base: the horde has slipped past him. `home` is how far each cell is from the base.
+pub fn Grid.behind(g: Grid, ways: [u16], home: [f32], c: u64) -> Option<Spot> {
+    if g.near[c] == NONE || g.steps[c] == 0 || home[g.near[c].to_u64()] >= home[c] { return .None }
+    for d in 0..8u64 {
+        let w = ways[c * 8 + d]
+        if w != NONE && g.steps[w.to_u64()] < g.steps[c] {
+            let a = centre(c)
+            let b = centre(w.to_u64())
+            let far = std.f32.sqrt(near2(a, b))
+            return .Some(Spot { x: (b.x - a.x) / far, y: (b.y - a.y) / far })
+        }
+    }
+    .None
 }
 
 /// The enemy that a body at (x, y) goes for: the closest in the 3 by 3 cells round the nearest cell with one.

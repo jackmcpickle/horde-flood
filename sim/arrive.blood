@@ -1,23 +1,22 @@
-/// Who comes in: orcs at the gates, soldiers at the base, and squads from the sky.
+/// Who comes in, orcs at the gates, soldiers at the base and squads from the sky; and the army's way out.
 namespace sim
 
 /// A gate cell with this many orcs in it has no room for another.
-const GATE_ROOM: u64 = 4
+const GATE_ROOM: u64 = 6
 /// Soldiers in a squad.
 const SQUAD: u64 = 6
 
 fn Battle.pour(mut b: Battle) {
     if b.plan.bands.is_empty() { return }
     // What finds no room waits, but only a second's worth: a jam at the gates doesn't end in a burst.
-    b.owed = fmin(b.owed + b.plan.pour * DT, fmax(b.plan.pour, 1.0))
-    let gates = b.ground.gates.len()
-    if gates == 0 || b.owed < 1.0 { return }
-    let from = b.rng.pick(gates)
+    b.turn_faucet()
+    b.owed = fmin(b.owed + b.plan.pour * b.faucet * DT, fmax(b.plan.pour, 1.0))
+    if b.owed < 1.0 { return }
     let total: f32 = 0.0
     for f in b.plan.bands { total += f.weight }
-    for k in 0..gates {
+    for k in 0..b.ground.gates.len() {
         if b.owed < 1.0 || b.poured >= b.plan.budget || b.foes.to_u64() >= MAX_FOES || b.bodies.n >= MAX_BODIES { return }
-        let c = b.ground.gates[(from + k) % gates].to_u64()
+        let c = b.ground.gates[k].to_u64()
         if b.grid.count(true, c) >= GATE_ROOM { continue }
         let draw = b.rng.unit() * total
         let band: u64 = 0
@@ -38,8 +37,8 @@ fn Battle.muster(mut b: Battle) {
     for k in 0..b.squads.len() {
         if b.plan.troops.is_empty() { break }
         let p = b.squads[k]
-        // Under a gate, where soldiers may not stand, they land just inside it.
-        if b.ground.shut(cell_at(p.x, p.y), false) { p = centre(cell_at(p.x, p.y) + COLS) }
+        // They would be out at once if they landed in a gate, so they land just inside it.
+        if b.ground.cells[cell_at(p.x, p.y)] == GATE { p = centre(cell_at(p.x, p.y) + COLS) }
         for k in 0..SQUAD { b.enlist(b.plan.troops.len() - 1 - k % b.plan.troops.len(), p) }
     }
     b.squads.clear()
@@ -60,9 +59,63 @@ priv fn Battle.enlist(mut b: Battle, t: u64, p: Spot) {
     if b.soldiers.to_u64() >= MAX_SOLDIERS || b.bodies.n >= MAX_BODIES { return }
     let to = Spot { x: p.x + b.rng.span(-0.2, 0.2), y: p.y + b.rng.span(-0.2, 0.2) }
     let row = b.troop_row(t)
-    let at = b.ground.settle(false, p, to, b.stats[row].radius)
+    let at = b.ground.settle(p, to, b.stats[row].radius)
     b.bodies.add(false, row, b.stats[row], at, b.rng.unit())
     b.soldiers += 1
+    b.enlisted += 1
+}
+
+/// The deaths that decide how far the faucet is open.
+const LAST: u64 = 30
+/// An orc's death this far up its road is what an even fight looks like, and this far opens the faucet fully.
+const EVEN: f32 = 0.75
+const WON: f32 = 0.98
+const FULL: f32 = 1.5
+/// Seconds over which the faucet follows.
+const LAG: f32 = 2.5
+
+/// Remembers where an orc died: 0 at the base, 1 at the gates, by the way that leads through the cell.
+fn Battle.note_death(mut b: Battle, c: u64) {
+    b.deaths[b.died % LAST] = b.home[c] / fmax(b.home[c] + b.up.cost[c], 0.001)
+    b.died += 1
+}
+
+/// The better the army does, the faster the horde comes, up to half as fast again.
+fn Battle.turn_faucet(mut b: Battle) {
+    let want: f32 = 1.0
+    if b.died >= LAST { want += (FULL - 1.0) * clampf((median(b.deaths) - EVEN) / (WON - EVEN), 0.0, 1.0) }
+    b.faucet += (want - b.faucet) * DT / LAG
+}
+
+fn median(all: [f32; 30]) -> f32 {
+    let v = all
+    for i in 1..LAST {
+        let x = v[i]
+        let k = i
+        while k > 0 && v[k - 1] > x {
+            v[k] = v[k - 1]
+            k -= 1
+        }
+        v[k] = x
+    }
+    (v[LAST / 2 - 1] + v[LAST / 2]) * 0.5
+}
+
+/// Enough of the army is out: the battle is won, and every orc that is left pays.
+fn Battle.break_through(mut b: Battle) {
+    let gold: f64 = 0.0
+    for i in 0..b.bodies.n {
+        if b.bodies.foe[i] && b.bodies.hp[i] > 0.0 { gold += b.plan.bands[b.bodies.row[i].to_u64()].gold }
+    }
+    let weight: f64 = 0.0
+    let worth: f64 = 0.0
+    for f in b.plan.bands {
+        weight += f.weight.to_f64()
+        worth += f.weight.to_f64() * f.gold
+    }
+    if weight > 0.0 { gold += (b.plan.budget - b.poured).to_f64() * worth / weight }
+    b.outcome = .Cleared
+    b.events.push(.Breakthrough { orcs: b.left, gold })
 }
 
 /// A purchase during the battle: from now on it is fought with `troops` and `tap`. Troops keep their order, and

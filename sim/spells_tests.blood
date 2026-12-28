@@ -166,7 +166,7 @@ test "reinforcements never land in a wall or a gate" {
         b.squads.push(Spot { x: p.x - 0.24, y: p.y - 0.24 })
         b.muster()
         assert b.soldiers == 6
-        for i in 0..b.bodies.n { assert !b.ground.shut(cell_of(b, i), false) }
+        for i in 0..b.bodies.n { assert !b.ground.shut(cell_of(b, i)) }
     }
 }
 

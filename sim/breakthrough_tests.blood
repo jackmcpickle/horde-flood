@@ -1,0 +1,147 @@
+/// The army's way out, and the faucet that answers it.
+namespace sim
+
+/// A level on `map` against `bands`, with `rate` of each of three plain troops a second.
+priv fn push(map: u32, rate: f32, budget: u32, pour: f32, strength: f32) -> Battle {
+    let army = all_troops(rate)
+    army.truncate(3)
+    for t in mut army {
+        t.stats.damage *= strength
+        t.stats.hp *= strength
+    }
+    Battle.new(rules.Plan { budget, pour, troops: move army, breakthrough: 25, ..plan(map, 4) })
+}
+
+/// Plays to the end, or for `steps`. What the kills paid, and what a breakthrough told: orcs and gold.
+priv fn play(mut b: Battle, steps: u64) -> (f64, u32, f64) {
+    let kills: f64 = 0.0
+    let orcs: u32 = 0
+    let gold: f64 = 0.0
+    for _ in 0..steps {
+        if !(b.outcome is .Fighting) { break }
+        b.step()
+        for e in b.events {
+            if e is .Kill { gold: g, .. } { kills += g }
+            if e is .Breakthrough { orcs: n, gold: g } {
+                orcs += n
+                gold += g
+            }
+        }
+    }
+    (kills, orcs, gold)
+}
+
+test "a strong army breaks through with orcs left, and is paid for every one of them" {
+    let b = push(FUNNEL, 3.0, 4000, 12.0, 20.0)
+    for f in mut b.plan.bands { f.gold = 1.0 }
+    let paid = play(mut b, 1200)
+    assert b.outcome is .Cleared && b.out >= 25 && b.base_hp > 0.0
+    assert paid.1 > 1000 && paid.1 == b.left
+    // At one gold an orc, the whole budget is paid but for those that got through.
+    assert std.f64.abs(paid.0 + paid.2 - (4000 - b.leaked).to_f64()) < 0.001
+    // Once, and nothing more happens after it.
+    let killed = b.killed
+    for _ in 0..60u64 {
+        b.step()
+        for e in b.events { assert !(e is .Breakthrough { .. } | .Kill { .. }) }
+    }
+    assert b.killed == killed && b.outcome is .Cleared
+}
+
+test "a weak army never breaks through" {
+    let b = push(FUNNEL, 1.0, 4000, 40.0, 0.2)
+    b.base_hp = 15.0
+    let paid = play(mut b, 1000)
+    assert b.outcome is .Lost && b.out == 0 && paid.1 == 0 && paid.2 == 0.0
+}
+
+test "with breakthrough at 0 soldiers walk out but only the last kill wins" {
+    let b = push(FUNNEL, 0.0, 10, 0.0, 1.0)
+    b.plan.breakthrough = 0
+    for k in 0..30u64 { let _ = put_man(mut b, 0, 5.0 + (k % 15).to_f32() * 0.3, 2.0 + (k / 15).to_f32() * 0.3) }
+    run(mut b, 120)
+    assert b.out == 30 && b.soldiers == 0 && b.outcome is .Fighting
+}
+
+test "a lone soldier walks the whole road and out, winding or split" {
+    for map in [0u32, 8] {
+        let b = push(map, 0.0, 10, 0.0, 1.0)
+        b.plan.breakthrough = 1
+        b.stats[b.troop_row(0)].speed = 2.4
+        let p = centre(b.ground.base[0].to_u64())
+        let _ = put_man(mut b, 0, p.x, p.y)
+        run(mut b, 1300)
+        std.test.assert_eq("out on ${rules.map_name(map)}", b.out, 1)
+        assert b.outcome is .Cleared
+    }
+}
+
+test "a soldier turns back for orcs that have slipped past him, and marches on for those ahead" {
+    for behind in [true, false] {
+        let b = still(FUNNEL)
+        for t in 0..b.plan.bands.len() { b.stats[t].speed = 0.0 }
+        let _ = put_man(mut b, 0, 7.5, 8.0)
+        let _ = put_foe(mut b, 0, 7.5, if behind { 12.0 } else { 4.0 })
+        run(mut b, 40)
+        assert if behind { b.bodies.y[0] > 9.0 } else { b.bodies.y[0] < 7.0 }
+    }
+}
+
+test "orcs fill a gate from the middle out, and a wide one takes as many more as it is wider" {
+    let b = push(5, 0.0, 9000, 20.0, 1.0)
+    run(mut b, 12)
+    // Few orcs keep to the middle of the hourglass's eighteen gate cells, which is at x 7.5.
+    assert b.poured > 0
+    for x in b.bodies.x { assert std.f32.abs(x - 7.5) < 1.6 }
+    let came: Vec<u32> = []
+    for map in [5u32, 3] {
+        let full = push(map, 0.0, 9000, 1000.0, 1.0)
+        run(mut full, 90)
+        came.push(full.poured)
+        // A reference gate is six cells wide and takes 45 a second, half as many again at full faucet.
+        let cells = full.ground.gates.len().to_f32()
+        assert full.poured.to_f32() > cells / 6.0 * 45.0 * 1.5 * 3.0
+    }
+    // 18 cells against 14.
+    let more = came[0].to_f32() / came[1].to_f32()
+    assert more > 1.1 && more < 1.5
+}
+
+/// Thirty deaths at `place` of the way up.
+priv fn dying(mut b: Battle, place: f32) {
+    for k in 0..30u64 { b.deaths[k] = place }
+    b.died = 30
+}
+
+test "the faucet opens as orcs die nearer the gates, by up to a half, over seconds" {
+    let b = push(FUNNEL, 0.0, 9000, 10.0, 1.0)
+    b.base_hp = 1.0e6
+    for _ in 0..30u64 { b.turn_faucet() }
+    assert b.faucet == 1.0
+    dying(mut b, 0.7)
+    for _ in 0..60u64 { b.turn_faucet() }
+    assert b.faucet == 1.0
+    dying(mut b, 0.99)
+    for _ in 0..75u64 { b.turn_faucet() }
+    // After 2.5 seconds, 63% of the way there.
+    assert std.f32.abs(b.faucet - 1.316) < 0.01
+    for _ in 0..600u64 { b.turn_faucet() }
+    assert b.faucet > 1.499 && b.faucet <= 1.5
+    let before = b.poured
+    run(mut b, 60)
+    assert b.poured - before >= 29 && b.poured - before <= 31
+    dying(mut b, 0.865)
+    for _ in 0..900u64 { b.turn_faucet() }
+    assert std.f32.abs(b.faucet - 1.25) < 0.002
+}
+
+test "only the median death counts, and only the last thirty" {
+    let b = push(FUNNEL, 0.0, 9000, 0.0, 1.0)
+    // Fourteen deaths at the gates don't outweigh sixteen at the base.
+    let top = b.ground.gates[0].to_u64()
+    let low = b.ground.base[0].to_u64()
+    for k in 0..30u64 { b.note_death(if k < 16 { low } else { top }) }
+    assert median(b.deaths) < 0.01
+    for _ in 0..16u64 { b.note_death(top) }
+    assert median(b.deaths) == 1.0
+}

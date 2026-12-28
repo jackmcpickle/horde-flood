@@ -19,6 +19,9 @@ pub enum Event {
     Cast { kind: rules.Skill }
     /// Lightning strikes down from the sky.
     Bolt { x: f32, y: f32, radius: f32 }
+    /// The army has broken through and the battle is won. `gold` is for the `orcs` not killed: exact for those
+    /// alive, and what their kinds pay on average for those still to come.
+    Breakthrough { orcs: u32, gold: f64 }
     /// A soldier dies.
     Fallen { kind: rules.Soldier, x: f32, y: f32 }
 }
@@ -67,6 +70,11 @@ pub struct Battle {
     /// Alive now, ghosts included.
     pub soldiers: u32 = 0
     pub foes: u32 = 0
+    /// Soldiers who have walked out through the gates. `plan.breakthrough` of them win the battle.
+    pub out: u32 = 0
+    /// Every soldier so far is alive, fallen or out.
+    enlisted: u32 = 0
+    fallen: u32 = 0
     /// Seconds since the start.
     pub time: f32 = 0.0
     /// Cleared at the start of every step, which then begins with what taps and casts caused since the last one.
@@ -83,6 +91,12 @@ pub struct Battle {
     /// How slow each cell is to cross, for `down`.
     load: Vec<f32>
     even: Vec<f32>
+    /// How far each cell is from the base when nobody is in the way.
+    home: Vec<f32>
+    /// How far up their road the last orcs died, in a ring, how many have, and how much that opens the pour.
+    deaths: [f32; 30] = [0.0; 30]
+    died: u64 = 0
+    faucet: f32 = 1.0
     bodies: Bodies
     grid: Grid
     crowd: Crowd
@@ -120,6 +134,7 @@ pub fn Battle.new(move plan: rules.Plan) -> Battle {
     let down = Field.new(ground)
     down.begin(ground.base)
     let _ = down.advance(even, CELLS + 1)
+    let home = down.cost.clone()
     down.begin(ground.base)
     let stats: Vec<rules.Stats> = []
     for f in plan.bands { stats.push(f.stats) }
@@ -127,7 +142,7 @@ pub fn Battle.new(move plan: rules.Plan) -> Battle {
     Battle {
         rng: Rng.new(plan.seed), due: Vec.filled<f32>(plan.troops.len(), 0.0),
         plan: move plan, base_hp, left, ground: move ground, down: move down, up: move up,
-        load: Vec.filled<f32>(CELLS, 1.0), even: move even,
+        load: Vec.filled<f32>(CELLS, 1.0), even: move even, home: move home,
         events: Vec.with_capacity<Event>(MAX_BODIES * 2), early: Vec.with_capacity<Event>(MAX_FX * 2),
         bodies: Bodies.new(), grid: Grid.new(), crowd: Crowd.new(), stats: move stats,
         shots: Vec.with_capacity<Shot>(MAX_SHOTS), drops: Vec.with_capacity<Drop>(MAX_DROPS),
@@ -184,14 +199,21 @@ priv fn Battle.reroute(mut b: Battle) {
     if b.down.advance(b.load, VISITS) { b.down.begin(b.ground.base) }
 }
 
-/// The dead leave, orcs at the base count as through, and the battle may be over.
+/// The dead leave, orcs at the base count as through and soldiers at a gate as out, and the battle may be over.
 priv fn Battle.bury(mut b: Battle) {
     let i = b.bodies.n
     let fighting = b.outcome is .Fighting
     while i > 0 {
         i -= 1
         if b.bodies.hp[i] > 0.0 {
-            if !fighting || !b.bodies.foe[i] || b.ground.cells[cell_at(b.bodies.x[i], b.bodies.y[i])] != BASE { continue }
+            let here = b.ground.cells[cell_at(b.bodies.x[i], b.bodies.y[i])]
+            if !fighting || here != (if b.bodies.foe[i] { BASE } else { GATE }) { continue }
+            if !b.bodies.foe[i] {
+                b.soldiers -= 1
+                b.out += 1
+                b.bodies.remove(i)
+                continue
+            }
             let band = b.plan.bands[b.bodies.row[i].to_u64()]
             b.foes -= 1
             b.leaked += 1
@@ -202,5 +224,5 @@ priv fn Battle.bury(mut b: Battle) {
         b.bodies.remove(i)
     }
     if !fighting { return }
-    if b.base_hp <= 0.0 { b.outcome = .Lost } else if b.left == 0 { b.outcome = .Cleared }
+    if b.base_hp <= 0.0 { b.outcome = .Lost } else if b.left == 0 { b.outcome = .Cleared } else if b.plan.breakthrough > 0 && b.out >= b.plan.breakthrough { b.break_through() }
 }

@@ -34,7 +34,7 @@ priv fn all_bands() -> Vec<rules.Band> {
 
 /// A whole battle with everybody in it.
 priv fn plan(map: u32, seed: u64) -> rules.Plan {
-    rules.Plan { seed, level: 10, zone: 1, map, base_hp: 75.0, budget: 2000, pour: 30.0, troops: all_troops(0.5), bands: all_bands(), tap: rules.Tap { damage: 15.0 } }
+    rules.Plan { seed, level: 10, zone: 1, map, base_hp: 75.0, budget: 2000, pour: 30.0, troops: all_troops(0.5), bands: all_bands(), tap: rules.Tap { damage: 15.0 }, breakthrough: 0 }
 }
 
 /// A battle where nobody comes unless a test puts them there. Orcs are still due, so it doesn't end.
@@ -55,6 +55,7 @@ priv fn put_man(mut b: Battle, troop: u64, x: f32, y: f32) -> u32 {
     let row = b.troop_row(troop)
     b.bodies.add(false, row, b.stats[row], Spot { x, y }, 0.5)
     b.soldiers += 1
+    b.enlisted += 1
     b.bodies.id[b.bodies.n - 1]
 }
 

@@ -293,7 +293,7 @@ priv fn steps_to(l: Layout) -> Close {
     for i in 0..b.bodies.n {
         let goal = Spot { x: b.bodies.x[i] + r.span(-0.2, 0.2), y: b.bodies.y[i] + r.span(-0.2, 0.2) }
         if !free(b, i) { continue }
-        let to = b.ground.settle(b.bodies.foe[i], Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, goal, b.bodies.r[i])
+        let to = b.ground.settle(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, goal, b.bodies.r[i])
         v.push(to.x)
         v.push(to.y)
     }
@@ -306,7 +306,7 @@ priv fn free(b: Battle, i: u64) -> bool {
         let p = centre(c)
         let dx = b.bodies.x[i] - clampf(b.bodies.x[i], p.x - 0.25, p.x + 0.25)
         let dy = b.bodies.y[i] - clampf(b.bodies.y[i], p.y - 0.25, p.y + 0.25)
-        if b.ground.shut(c, b.bodies.foe[i]) && dx * dx + dy * dy < b.bodies.r[i] * b.bodies.r[i] { return false }
+        if b.ground.shut(c) && dx * dx + dy * dy < b.bodies.r[i] * b.bodies.r[i] { return false }
     }
     true
 }
@@ -318,15 +318,14 @@ priv fn steps_to_twin(l: Layout) -> Close {
     let rnd = Rng.new(l.salt)
     for i in 0..b.bodies.n {
         let r = b.bodies.r[i]
-        let foe = b.bodies.foe[i]
         let x = b.bodies.x[i] + rnd.span(-0.2, 0.2)
         let y = b.bodies.y[i] + rnd.span(-0.2, 0.2)
         if !free(b, i) { continue }
-        if b.ground.shut(cell_at(x, b.bodies.y[i]), foe) { x = b.bodies.x[i] }
-        if b.ground.shut(cell_at(x, y), foe) { y = b.bodies.y[i] }
+        if b.ground.shut(cell_at(x, b.bodies.y[i])) { x = b.bodies.x[i] }
+        if b.ground.shut(cell_at(x, y)) { y = b.bodies.y[i] }
         for _ in 0..2u64 {
             for c in 0..CELLS {
-                if !b.ground.shut(c, foe) { continue }
+                if !b.ground.shut(c) { continue }
                 let p = centre(c)
                 let dx = x - clampf(x, p.x - 0.25, p.x + 0.25)
                 let dy = y - clampf(y, p.y - 0.25, p.y + 0.25)
@@ -336,7 +335,7 @@ priv fn steps_to_twin(l: Layout) -> Close {
                 y += dy / d * (r - d)
             }
         }
-        let stuck = b.ground.shut(cell_at(x, y), foe)
+        let stuck = b.ground.shut(cell_at(x, y))
         v.push(if stuck { b.bodies.x[i] } else { x })
         v.push(if stuck { b.bodies.y[i] } else { y })
     }

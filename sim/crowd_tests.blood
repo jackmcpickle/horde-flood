@@ -76,17 +76,6 @@ test "of two bodies on one spot the light one goes further, and together they pa
     assert orc * elite < 0.0
 }
 
-test "soldiers walk up, stop short of the gates and hold there" {
-    let b = still(FUNNEL)
-    for k in 0..30u64 { let _ = put_man(mut b, k % 2, 6.0 + (k % 6).to_f32() * 0.5, 8.0 + (k / 6).to_f32() * 0.4) }
-    run(mut b, 260)
-    assert b.soldiers == 30
-    for i in 0..b.bodies.n { assert b.bodies.y[i] > 1.5 && b.bodies.y[i] < 6.0 }
-    let y = b.bodies.y[0]
-    run(mut b, 30)
-    assert std.f32.abs(b.bodies.y[0] - y) < 0.3
-}
-
 test "orcs pile up against a line that holds" {
     let men = all_troops(0.0)
     men.truncate(1)
