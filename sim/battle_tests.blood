@@ -24,7 +24,7 @@ test "each troop marches out at its own rate, up to 1,200 in all" {
     let b = Battle.new(rules.Plan { pour: 0.0, troops: move two, ..plan(RANGE, 1) })
     run(mut b, 150)
     let archers: u64 = 0
-    for r in b.bodies.row { if r == 1 { archers += 1 } }
+    for r in b.bodies.row { if r.to_u64() == b.troop_row(1) { archers += 1 } }
     assert b.soldiers >= 38 && b.soldiers <= 41 && archers >= 9 && archers <= 11
     let rng = Rng.new(1)
     crowd(mut b, mut rng, 1199, 0)

@@ -97,7 +97,7 @@ test "the log strikes each orc once on its way" {
 test "freeze holds every orc, and frozen orcs take double" {
     let b = still(RANGE)
     let id = put_foe(mut b, 0, 7.0, 6.0)
-    b.stats[10].hp = 1000.0
+    b.stats[0].hp = 1000.0
     b.bodies.hp[0] = 1000.0
     b.cast(spell(.Freeze, 0.0))
     run(mut b, 2)

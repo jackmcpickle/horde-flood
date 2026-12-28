@@ -45,15 +45,15 @@ const FUNNEL: u32 = 3
 const RANGE: u32 = 14
 
 priv fn put_foe(mut b: Battle, band: u64, x: f32, y: f32) -> u32 {
-    let row = b.plan.troops.len() + band
-    b.bodies.add(true, row, b.stats[row], Spot { x, y }, 0.5)
+    b.bodies.add(true, band, b.stats[band], Spot { x, y }, 0.5)
     b.poured += 1
     b.foes += 1
     b.bodies.id[b.bodies.n - 1]
 }
 
 priv fn put_man(mut b: Battle, troop: u64, x: f32, y: f32) -> u32 {
-    b.bodies.add(false, troop, b.stats[troop], Spot { x, y }, 0.5)
+    let row = b.troop_row(troop)
+    b.bodies.add(false, row, b.stats[row], Spot { x, y }, 0.5)
     b.soldiers += 1
     b.bodies.id[b.bodies.n - 1]
 }

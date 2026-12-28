@@ -1,0 +1,121 @@
+/// Buying while the battle goes on.
+namespace sim
+
+/// The army of `b` with a star for every troop, and `more` new kinds behind it.
+priv fn better(b: Battle, more: u64) -> Vec<rules.Troop> {
+    let army = b.plan.troops.clone()
+    for t in mut army {
+        t.stats.hp *= 1.3
+        t.stats.damage *= 1.3
+    }
+    let all = all_troops(0.5)
+    for k in army.len()..std.num.min(army.len() + more, all.len()) { army.push(all[k]) }
+    move army
+}
+
+/// A star for every troop and `more` new kinds, with the tap as it was.
+priv fn buy(mut b: Battle, more: u64) {
+    let army = better(b, more)
+    let tap = b.plan.tap
+    b.reinforce(move army, tap)
+}
+
+/// Everything a purchase must not touch: id, kind, health and gold of every orc.
+priv fn orcs_of(b: Battle) -> Vec<(u32, u32, u32, u64)> {
+    let out: Vec<(u32, u32, u32, u64)> = []
+    for i in 0..b.bodies.n {
+        if !b.bodies.foe[i] { continue }
+        let band = b.plan.bands[b.bodies.row[i].to_u64()]
+        out.push((b.bodies.id[i], b.stats[b.bodies.row[i].to_u64()].mass.to_bits(), b.bodies.hp[i].to_bits(), band.gold.to_bits()))
+    }
+    move out
+}
+
+/// The share of health that every soldier has left.
+priv fn shares_of(b: Battle) -> Close {
+    Close { v: [b.bodies.hp[i] / b.stats[b.bodies.row[i].to_u64()].hp for i in 0..b.bodies.n if !b.bodies.foe[i]] }
+}
+
+priv fn few(count: u64, rate: f32) -> Battle {
+    let army = all_troops(rate)
+    army.truncate(count)
+    let b = Battle.new(rules.Plan { troops: move army, ..plan(RANGE, 5) })
+    let r = Rng.new(5)
+    crowd(mut b, mut r, 40, 150)
+    run(mut b, 40)
+    move b
+}
+
+test "a unit bought in the middle of a battle marches out, and no orc changes" {
+    let b = few(1, 0.5)
+    let orcs = orcs_of(b)
+    let marks: Vec<Mark> = []
+    b.marks(mut marks)
+    let looks = [m.look for m in marks]
+    buy(mut b, 1)
+    assert orcs_of(b) == orcs
+    b.marks(mut marks)
+    assert [m.look for m in marks] == looks
+    assert b.plan().troops.len() == 2
+    let archers: u64 = 0
+    for _ in 0..80u64 { b.step() }
+    b.marks(mut marks)
+    for m in marks { if m.look is .Soldier(k) { if k is .Archer { archers += 1 } } }
+    assert archers > 0
+}
+
+test "an orc killed after a purchase still pays for its own kind" {
+    let b = still(RANGE)
+    let _ = put_foe(mut b, 3, 7.0, 9.0)
+    let two = better(b, 0)
+    b.reinforce(move two, rules.Tap { damage: 1000.0 })
+    assert b.tap(7.0, 9.0)
+    b.step()
+    let paid = false
+    for e in b.events { if e is .Kill { kind, gold, .. } { paid = kind is .Elite && gold == 40.0 } }
+    assert paid
+}
+
+test "a star makes soldiers on the field tougher and stronger at once, and the hurt stay as hurt" {
+    let b = dummies(1000.0)
+    let whole = put_man(mut b, 0, 7.0, 9.4)
+    let hurt = put_man(mut b, 0, 3.0, 9.4)
+    let orc = put_foe(mut b, 0, 7.0, 9.1)
+    b.hurt(1, Hit { from: Spot { x: 3.0, y: 9.0 }, damage: 15.0 })
+    b.bodies.cool[0] = 0.0
+    buy(mut b, 0)
+    let .Some(i) = who(b, whole) else { return assert false }
+    let .Some(j) = who(b, hurt) else { return assert false }
+    assert std.f32.abs(b.bodies.hp[i] - 39.0) < 0.001 && std.f32.abs(b.bodies.hp[j] - 19.5) < 0.001
+    b.step()
+    assert std.f32.abs(lost(b, orc, 1000.0) - 6.5) < 0.001
+}
+
+test "a purchase leaves half a soldier of the old troops waiting, and none of the new" {
+    let b = few(2, 0.5)
+    let due = b.due.clone()
+    buy(mut b, 2)
+    assert b.due.len() == 4 && b.due[0] == due[0] && b.due[1] == due[1] && b.due[2] == 0.0 && b.due[3] == 0.0
+}
+
+test "steps take nothing from the heap after a tenth troop is bought" {
+    let b = few(9, 0.5)
+    buy(mut b, 1)
+    let marks: Vec<Mark> = Vec.with_capacity<Mark>(16000)
+    let before = std.perf.heap_allocs()
+    for _ in 0..60u64 {
+        b.step()
+        b.marks(mut marks)
+    }
+    assert b.plan.troops.len() == 10
+    std.test.assert_eq("allocations", std.perf.heap_allocs() - before, 0)
+}
+
+test "an army only ever grows at the end" {
+    let all = all_troops(1.0)
+    let two = all_troops(1.0)
+    two.truncate(2)
+    let turned = [all[1], all[0], all[2]]
+    assert grows(two, all) && grows(two, two)
+    assert !grows(all, two) && !grows(two, turned)
+}

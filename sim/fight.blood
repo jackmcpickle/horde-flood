@@ -161,7 +161,7 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
             if s.splash > 0.0 { let _ = b.sweep(it, s.splash, !foe, hit, if foe { SWEEP - 1 } else { 1000 }, t) }
         }
         .Spin => { let _ = b.sweep(me, b.bodies.r[i] + s.reach + s.splash, !foe, hit, if foe { SWEEP } else { 1000 }, i) }
-        .Shot => b.shoot(b.plan.troops[std.num.min(b.bodies.row[i].to_u64(), b.plan.troops.len() - 1)].kind, me, to, s, hit)
+        .Shot => if foe { b.lob(i, t, s, hit) } else { b.shoot(b.kind_of(i), me, to, s, hit) }
         .Lob => b.lob(i, t, s, hit)
         .Cone => b.flame(me, to, s, hit)
         .Suicide => {
@@ -249,7 +249,7 @@ priv fn Battle.shove(mut b: Battle, i: u64, from: Spot, force: f32) {
 priv fn Battle.fall(mut b: Battle, i: u64) {
     let row = b.bodies.row[i].to_u64()
     if b.bodies.foe[i] {
-        let band = b.plan.bands[row - b.plan.troops.len()]
+        let band = b.plan.bands[row]
         b.foes -= 1
         b.killed += 1
         b.left -= 1
@@ -268,5 +268,5 @@ priv fn Battle.fall(mut b: Battle, i: u64) {
 fn Battle.spend(mut b: Battle, i: u64) {
     b.bodies.hp[i] = 0.0
     b.soldiers -= 1
-    b.show(.Fallen { kind: b.plan.troops[b.bodies.row[i].to_u64()].kind, x: b.bodies.x[i], y: b.bodies.y[i] })
+    b.show(.Fallen { kind: b.kind_of(i), x: b.bodies.x[i], y: b.bodies.y[i] })
 }

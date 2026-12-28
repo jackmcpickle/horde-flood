@@ -23,7 +23,7 @@ test "a warrior walks up to an orc and cuts down that one only" {
 
 test "with the cleave upgrade a warrior cuts the orcs beside his target too" {
     let b = dummies(1000.0)
-    b.stats[0].splash = 0.4
+    b.stats[b.troop_row(0)].splash = 0.4
     let near = put_foe(mut b, 0, 7.0, 10.0)
     let next = put_foe(mut b, 0, 7.3, 9.9)
     let _ = put_man(mut b, 0, 7.0, 10.4)
@@ -41,7 +41,7 @@ test "a valkyrie's spin strikes on every side of her" {
 
 test "an archer's arrow goes through two orcs and stops" {
     let b = dummies(1000.0)
-    b.stats[1].spread = 0.0
+    b.stats[b.troop_row(1)].spread = 0.0
     let ids = [put_foe(mut b, 0, 7.0, 9.0), put_foe(mut b, 0, 7.0, 8.5), put_foe(mut b, 0, 7.0, 8.0)]
     let _ = put_man(mut b, 1, 7.0, 10.8)
     b.bodies.cool[3] = 0.0
@@ -58,8 +58,8 @@ test "a wall stops an arrow, and nobody shoots at what he can't see" {
     assert b.shots.is_empty()
     let _ = put_man(mut b, 1, 7.0, 10.6)
     let _ = put_foe(mut b, 0, 7.0, 13.4)
-    b.stats[10].speed = 0.0
-    b.stats[1].speed = 0.0
+    b.stats[0].speed = 0.0
+    b.stats[b.troop_row(1)].speed = 0.0
     run(mut b, 40)
     assert b.shots.is_empty() && b.bodies.swing[0] == 0.0
 }
@@ -141,7 +141,7 @@ test "a sapper runs in, takes the pack with him and is gone" {
 test "a javelin lands behind the front rank" {
     let b = still(RANGE)
     for s in mut b.stats { s.speed = 0.0 }
-    for t in 0..9u64 { b.stats[t].aggro = 0.0 }
+    for t in 0..9u64 { b.stats[b.troop_row(t)].aggro = 0.0 }
     let front = put_man(mut b, 0, 7.0, 10.0)
     let back = [put_man(mut b, 0, 7.0, 10.9), put_man(mut b, 0, 7.25, 10.9), put_man(mut b, 0, 6.75, 10.9)]
     let _ = put_foe(mut b, 1, 7.0, 8.6)
@@ -161,8 +161,8 @@ test "a javelin lands behind the front rank" {
 test "an elite's sweep strikes six soldiers at most, and sends them flying" {
     let b = still(RANGE)
     for s in mut b.stats { s.speed = 0.0 }
-    b.stats[b.plan.troops.len() + 3].splash = 2.0
-    for t in 0..9u64 { b.stats[t].aggro = 0.0 }
+    b.stats[3].splash = 2.0
+    for t in 0..9u64 { b.stats[b.troop_row(t)].aggro = 0.0 }
     for k in 0..10u64 { let _ = put_man(mut b, 0, 6.2 + (k % 5).to_f32() * 0.3, 10.0 + (k / 5).to_f32() * 0.3) }
     let _ = put_foe(mut b, 3, 6.8, 9.55)
     b.bodies.cool[10] = 0.0
@@ -179,7 +179,7 @@ test "an elite's sweep strikes six soldiers at most, and sends them flying" {
 
 test "orcs strike back, and soldiers fall" {
     let b = still(RANGE)
-    b.stats[0].damage = 0.0
+    b.stats[b.troop_row(0)].damage = 0.0
     let _ = put_man(mut b, 0, 7.0, 10.0)
     for k in 0..4u64 { let _ = put_foe(mut b, 0, 6.6 + k.to_f32() * 0.3, 9.6) }
     run(mut b, 150)
@@ -206,8 +206,8 @@ test "of two orcs just as near, a soldier takes the one further up the lane" {
 
 test "a second grenade lands beside the first, not far from it" {
     let b = dummies(1000.0)
-    b.stats[3].shots = 4
-    b.stats[3].spread = 0.0
+    b.stats[b.troop_row(3)].shots = 4
+    b.stats[b.troop_row(3)].spread = 0.0
     let _ = put_foe(mut b, 0, 7.0, 7.6)
     let _ = put_man(mut b, 3, 7.0, 10.7)
     b.bodies.cool[1] = 0.0

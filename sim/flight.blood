@@ -82,7 +82,7 @@ fn Battle.lob(mut b: Battle, i: u64, t: u64, s: rules.Stats, hit: Hit) {
             x: clampf(to.x + b.bodies.vx[mark] * time + b.rng.span(-off, off), 0.0, WIDE),
             y: clampf(to.y + b.bodies.vy[mark] * time + b.rng.span(-off, off), 0.0, TALL),
         }
-        let look: Look = if foe { .Javelin } else { .Shot(b.plan.troops[b.bodies.row[i].to_u64()].kind) }
+        let look: Look = if foe { .Javelin } else { .Shot(b.kind_of(i)) }
         b.throw(Drop { look, from: me, to, time, arc: 0.8, radius: s.splash, foes: !foe, hit })
     }
 }
