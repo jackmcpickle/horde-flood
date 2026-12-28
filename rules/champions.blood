@@ -1,0 +1,55 @@
+/// Heroes and towers as the battle sees them. The other half of the seam in plan.blood.
+namespace rules
+
+/// The fifteen heroes: front, ranged and area of each rarity, common to mythic.
+@derive(Copy, Eq, Show)
+pub enum Hero {
+    Tamsin, Wick, Dunmore
+    Isolde, Merrin, Pell
+    Anselm, Fuse, Cinder
+    Ragna, Linnet, Umbo
+    Cairn, Asha, Nerys
+}
+
+/// The fifteen towers, three of each rarity, common to mythic.
+@derive(Copy, Eq, Show)
+pub enum Tower {
+    Archers, Ballista, RockSling
+    Cannon, Mortar, RocketRack
+    Gatling, SwingingBall, Trebuchet
+    StormCoil, StormOrb, BurningGlass
+    DragonPerch, Rift, StoneFist
+}
+
+/// How far a hero's ability has grown.
+@derive(Copy, Eq, Show)
+pub enum Form { First, Second, Third }
+
+/// A fielded hero, with level, stars and every bonus applied.
+@derive(Copy)
+pub struct Champion {
+    kind: Hero
+    form: Form = .First
+    stats: Stats
+    /// Seconds between uses of the ability.
+    cooldown: f32
+    /// Damage of one hit of the ability, in health points.
+    power: f32
+    radius: f32 = 0.0
+    range: f32 = 0.0
+    seconds: f32 = 0.0
+    knock: f32 = 0.0
+    stun: f32 = 0.0
+    /// What its aura multiplies the damage and health of soldiers by; 1 for none.
+    aura: f32 = 1.0
+}
+
+/// A standing tower. How it aims and how fast it works belong to `sim`.
+@derive(Copy)
+pub struct Turret {
+    kind: Tower
+    /// Which of the map's three spots it stands on.
+    spot: u32
+    /// Damage of one hit, in health points; a second of it for the Burning Glass.
+    power: f32
+}

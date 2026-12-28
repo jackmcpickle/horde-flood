@@ -2,7 +2,7 @@
 
 An idle lane defence for one player, offline. An orc horde floods down a canyon like water; soldiers
 pour out of the base on their own and meet it. The player buys levels, picks units, casts skills, and
-prestiges for crowns. No store, no ads, no accounts, no network.
+prestiges for crowns. Heroes and towers join the army. No store, no ads, no accounts, no network.
 
 Everything in it is ours: names, words, pictures, sounds and maps. `docs/balance.md` has the numbers.
 
@@ -16,7 +16,7 @@ Buttons are at least 44 points tall.
 
 ## Hands on
 
-- **Tap** the battlefield to strike the orcs under the finger. It shows at once: a spark, a ring, a
+- **Tap** (built, but off behind `rules.Flags.taps` until the rest is done; `HORDE_TAPS=1` turns it on) the battlefield to strike the orcs under the finger. It shows at once: a spark, a ring, a
   shove. `Battle.tap(x, y)` decides whether it counts.
 - **Zoom** from the whole field (1x) to 4x, by pinch, wheel or the +/- buttons, towards the pointer. Drag
   to pan while zoomed; a double tap on the +/- pair's reset goes back to 1x. A drag of more than 8 points is
@@ -30,6 +30,7 @@ Buttons are at least 44 points tall.
 | `rules` | numbers, profile, purchases, prestige, quests, offline, save format, maps | nothing |
 | `sim` | one battle: movement, crowding, targets, blows, skills | `rules` |
 | `art` | the battlefield as pixels, sprites made in code | `rules`, `sim` |
+| `sound` | effects and music, made in code, and which events play what | `rules`, `sim` |
 | `headless` | bots that play runs, for balance | `rules`, `sim` |
 | `game` | window, UI, input, clock, save file | everything |
 

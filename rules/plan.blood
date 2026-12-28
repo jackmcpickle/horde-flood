@@ -94,6 +94,9 @@ pub struct Plan {
     tap: Tap = Tap {}
     /// Soldiers out through the gates that win the level; 0 for never.
     breakthrough: u32 = 25
+    /// At most three of each.
+    heroes: Vec<Champion> = []
+    towers: Vec<Turret> = []
 }
 
 /// A map is 30 by 40 cells of half a world unit: 15 wide, 20 tall. Row 0 is the top, where the orcs

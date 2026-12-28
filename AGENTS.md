@@ -21,7 +21,9 @@ has every number. `blood guide` prints the language's laws, `blood guide traps` 
 
 - Game rules live in `rules/` and `sim/`, never in `game/`. Both stay pure (`caps: []`).
 - Tests sit beside the code as `*_tests.blood` and say what the player would notice.
-- Blood only. Shell for scripts. No Python, TypeScript or native code.
+- Blood first. Shell for scripts. A little C or Objective-C only for what Blood has no way to reach (the sound
+  device, the iPhone screen), kept in a `native/` folder. No Python or TypeScript.
+- Unfinished features hide behind `rules.Flags`, off by default, with their tests turning them on.
 - Nothing copied from another game: no names, words, pictures, sounds or maps.
 - One branch, `main`, kept locally. Work in a worktree and land small conventional commits. No GitHub
   Actions: every check runs on this machine or in Docker.

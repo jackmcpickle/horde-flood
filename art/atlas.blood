@@ -20,6 +20,10 @@ pub fn kind_of(look: sim.Look) -> u64 {
         .Shot(s) => SHOTS + soldier_index(s)
         .Javelin => JAVELIN
         .Spell(s) => SPELL + skill_index(s)
+        // STAND-INS until heroes and towers have pictures of their own.
+        .Hero(_) => soldier_index(.Valkyrie)
+        .Tower(_) => 10 + foe_index(.Elite)
+        .Craft(_) | .Volley(_) => SHOTS + soldier_index(.Wizard)
     }
 }
 

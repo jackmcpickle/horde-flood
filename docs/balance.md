@@ -43,6 +43,8 @@ Change a number in `rules/`, not here, once the game has its own balance.
 
 ## Taps (ours, not in the reference)
 
+Switched off for now by `rules.Flags.taps`; the rest of the game is balanced without them.
+
 A tap hits up to 6 of the nearest orcs within 0.45 units for 40% of Army Damage, at most 8 times a second.
 The crown upgrade Heavy Hand (reveal cost 10, 20 levels, geometric x1.25 to x10, Cash Multiplier's costs)
 raises it. Kills by tap pay like any other. Taps are a bonus for playing along, never a need: over a
@@ -72,7 +74,7 @@ There is no store and there are no ads. What they sold is here for playing:
 | x2 crowns on a prestige, by ad | always on |
 | x2 offline cash, by ad | always on |
 | permanent x2 crowns, x3 crowns, x2 cash | Blessings: earned by clearing level 20 of zones 1, 2 and 3 |
-| gems | stars, quests, zone milestones (levels 5, 10, 15, 20: 25, 25, 50, 100 gems) and the chest |
+| gems | stars, quests, zone milestones (see Medals and tokens) and the chest |
 | the flying chest | 30%: 20 to 30 gems; 70%: 30 seconds of income times 14. Every 60 seconds, 10 a day |
 
 Skill summons cost 100 gems, ten for 900, and the first is free. Skill slots 2 and 3 cost 300 and 900
@@ -176,25 +178,129 @@ Steps are bought in order. A step replaces an earlier one of the same kind. `are
 
 Power is a percentage of Army Damage: the summed damage of one soldier of each unlocked unit.
 
-## Towers (second milestone)
+## Heroes
 
-| Tower | Rarity | Power % | Per | Reach |
-|---|---|---|---|---|
-| archer | Common | 96 | an arrow | 5 |
-| ballista | Common | 2160 | a bolt | 5 |
-| rock | Common | 2880 | a boulder | 5 |
-| cannon | Uncommon | 5320 | a ball | 5 |
-| mortar | Uncommon | 8870 | a shell | 5 |
-| rockets | Uncommon | 425 | a rocket (16 a salvo) | 5 |
-| gatling | Rare | 320 | a bullet | 3.4 |
-| trebuchet | Rare | 1080 | a stone (14 a throw) | 5 |
-| wrecker | Rare | 11500 | a sweep | 2.6 |
-| orb | Legendary | 27400 | a ball | 5 |
-| ray | Legendary | 12200 | a second while the beam is on | 3.6 |
-| tesla | Legendary | 16200 | a bolt | 5 |
-| dragon | Mythic | 96600 | a breath | 4.3 |
-| fist | Mythic | 95600 | a blow | 2.75 |
-| rift | Mythic | 1.286e+05 | a rift | 5 |
+Up to three fight beside the army, in slots that cost 0, 300 and 900 gems. The tab opens at level 10, and the
+first summon is free. They come out of the base before the first soldiers of each battle. One that falls is
+gone until the next battle. Kept through a prestige.
+
+- Let `x = 3 * rarity + stars / 5 + 3 * (level - 1) / 49`, with rarity 0 to 4.
+- Damage = Army Damage * 7.2 * role damage * 1.271^x. Health = Army Health (summed the same way) * 7.2 * role
+  health * 1.271^x. Checks: front, common, 1 star: 529% damage at level 1, 537% at 2, 561% at 5; ranged,
+  common: 1152%, with 1 star 1208%.
+- Every hero owned, fielded or not, multiplies the damage and health of all soldiers by
+  `(1 + 0.2166 * 1.2^x)^0.8`; all are multiplied together. Checks: common x1.17, uncommon x1.29.
+- Copies for stars 1 to 5: 1, 2, 3, 4, 5. Level cap by stars, from 0: 10, 18, 26, 34, 42, 50. Level N to N+1 costs
+  `round(10 * 1.12^(N-1))` medals.
+- The ability has three forms: the first at once, the second with star 3, the third with star 5. Star 2: front
+  health x1.25, ranged attack speed x1.25, area ability size x1.2. Star 4: front and area cooldown x0.75, ranged
+  damage x1.25. Ability power is in multiples of the hero's damage.
+- An aura multiplies the damage and health of soldiers in it by 2.4, 4.2 or 6.3 by form.
+- Summons cost 100 gems, ten for 900, on their own summoner, with the one table of odds.
+
+| Role | Damage | Health | Attack | Interval | Aggro | Splash | Knock | Pierce | Speed |
+|---|---|---|---|---|---|---|---|---|---|
+| Front | 0.7 | 1.6 | Melee | 0.9 | 2.2 | 0.35 | 1.2 | 1 | 1.55 |
+| Ranged | 1.6 | 0.6 | Shot | 1.1 | 4.4 | 0 | 0.8 | 2 | 1.5 |
+| Area | 1 | 1 | Lob | 1.4 | 4 | 0.5 | 3 | 1 | 1.5 |
+
+All have radius 0.26, mass 6.4 and reach 0.1.
+
+| Hero | Title | Role | Rarity | Cooldown | Power | Radius | Range | Seconds | Knock | Stun | Aura |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tamsin | Shieldbearer | Front | Common | 6 | 2.5 | 1.05 | 3 | 5 | 6 | 1.6 |  |
+| Wick | Siege Bow | Ranged | Common | 6 | 3 | 0 | 5 | 5 | 4.5 | 1.5 |  |
+| Dunmore | Keg Roller | Area | Common | 7 | 2.6 | 1.1 | 4.2 | 5 | 6 | 1.5 |  |
+| Isolde | Whirling Blade | Front | Uncommon | 7 | 1 | 0.75 | 3 | 5 | 4 | 1.4 |  |
+| Merrin | Hawk Keeper | Ranged | Uncommon | 10 | 1 | 0 | 4.5 | 7 | 2 | 1.5 | yes |
+| Pell | Net Caster | Area | Uncommon | 8 | 1.2 | 0.95 | 4 | 5 | 2 | 3 |  |
+| Anselm | Hammer Monk | Front | Rare | 8 | 2.2 | 1 | 2.5 | 7 | 5 | 1.5 | yes |
+| Fuse | Powder Archer | Ranged | Rare | 7 | 2.5 | 0.9 | 4.8 | 5 | 5.5 | 1.5 |  |
+| Cinder | Fire Whip | Area | Rare | 7 | 1.8 | 2.2 | 3 | 5 | 2.5 | 1.5 |  |
+| Ragna | Axe Thrower | Front | Legendary | 7 | 1 | 0.6 | 3.6 | 5 | 2.5 | 1.5 |  |
+| Linnet | Forest Scout | Ranged | Legendary | 6.5 | 2.2 | 0 | 5.5 | 5 | 3 | 1.5 |  |
+| Umbo | Drum Shaman | Area | Legendary | 10 | 1.2 | 1.6 | 4 | 8 | 4 | 1.5 | yes |
+| Cairn | Walking Stone | Front | Mythic | 9 | 3 | 1.3 | 3.8 | 5 | 7.5 | 1.5 |  |
+| Asha | Snake Charmer | Ranged | Mythic | 8 | 1 | 0 | 5.5 | 5 | 4 | 1.5 |  |
+| Nerys | Tide Caller | Area | Mythic | 9 | 1 | 1.1 | 4.5 | 5 | 7 | 1.5 |  |
+
+- **Tamsin**: Bashes the orcs in front and throws them back; bashed orcs are stunned; charges through the horde, stunning all in the way.
+- **Wick**: A heavy bolt that goes through orcs and throws them back; goes through every orc in its line; three bolts at the thickest lines.
+- **Dunmore**: Rolls a keg that explodes in the horde; the blast sets orcs on fire; 3 kegs, each further than the last.
+- **Isolde**: Spins, hitting all around; walks forward while spinning; spins longer, and the last turn stuns.
+- **Merrin**: A hawk circles and strengthens the soldiers below it; a wider circle, and it drops darts; it stays while the hero lives.
+- **Pell**: A net that holds orcs in place; holds more orcs; 3 nets in a fan.
+- **Anselm**: Slams down and leaves a ring that strengthens soldiers in it; a stronger, wider ring; the ring follows the hero for good.
+- **Fuse**: An arrow that explodes in a pack; goes through 3 orcs and explodes at each; a whole line of explosions.
+- **Cinder**: Whips the front rows with fire; whips there and back; grabs a group and slams it down.
+- **Ragna**: Throws an axe that spins on the spot in the horde; the axe comes back, cutting on the way; throws two, one to each side.
+- **Linnet**: 3 piercing arrows in a fan; 5 arrows; a second fan right after.
+- **Umbo**: Plants a drum that strengthens soldiers near it; stronger beats, further; it stays while the hero lives.
+- **Cairn**: Leaps into the horde and shakes the ground; the landing stuns; leaps again onto the next pack.
+- **Asha**: A snake of light bites every orc on its path; at the end it strikes those nearby; three snakes.
+- **Nerys**: A wave-arm slams down from a wall; two, from different sides; three, slamming twice each.
+
+## Towers
+
+Up to three stand on rock beside the road, at the map's three tower spots, in slots that cost 0, 300 and 900
+gems. They open after level 20 of zone 1. Orcs can't hurt them.
+
+- Damage of a hit = Army Damage * power% * (1 + 0.0542 * stars). Towers have stars, with a hero's copies, but no
+  levels.
+- Every tower owned, standing or not, multiplies the damage and health of all soldiers by
+  `1 + 0.17 * 1.68^rarity + 0.038 * stars`. Checks: common x1.17, uncommon x1.2856.
+- Summons cost 100 tower tokens, ten for 900, on their own summoner. The first is free.
+
+| Tower | Rarity | Power % | Per | Reach | Does |
+|---|---|---|---|---|---|
+| Archers | Common | 96 | an arrow | 5 | 3 archers shoot the nearest orcs, a volley every cycle |
+| Ballista | Common | 2160 | a bolt | 5 | a bolt at the biggest orc, hitting all along its line |
+| Rock Sling | Common | 2880 | a boulder | 5 | a boulder on the thickest pack |
+| Cannon | Uncommon | 5320 | a ball | 5 | a ball down the line with the most orcs |
+| Mortar | Uncommon | 8870 | a shell | 5 | a shell high onto the thickest pack |
+| Rocket Rack | Uncommon | 425 | a rocket (16 a salvo) | 5 | 16 rockets at the thickest pack |
+| Gatling | Rare | 320 | a bullet | 3.4 | bursts that sweep the thickest pack nearby |
+| Swinging Ball | Rare | 11500 | a sweep | 2.6 | an iron ball swept across the road beside it |
+| Trebuchet | Rare | 1080 | a stone (14 a throw) | 5 | 14 stones on the thickest pack |
+| Storm Coil | Legendary | 16200 | a bolt | 5 | lightning that jumps from orc to orc and stuns |
+| Storm Orb | Legendary | 27400 | a ball | 5 | a slow ball of lightning down the fullest line, bursting at the end |
+| Burning Glass | Legendary | 12200 | a second while the beam is on | 3.6 | a beam that burns the thickest pack nearby |
+| Dragon Perch | Mythic | 96600 | a breath | 4.3 | fire down the fullest line |
+| The Rift | Mythic | 1.286e+05 | a rift | 5 | a hole that drags orcs in and swallows them |
+| Stone Fist | Mythic | 95600 | a blow | 2.75 | a slam on the thickest pack nearby, throwing orcs about |
+
+Timing in seconds and sizes in units:
+
+- **Archers**: cycle 0.4, arrow speed 13, scatter 0.1, damage spread 0.22.
+- **Ballista**: every 3, start since 1.6, turn rate 2.6, wind seconds 1.6, load seconds 0.3, bolt speed 16, bolt range 9, bolt width 0.12, push 1.
+- **Rock Sling**: every 4, start since 2.4, turn rate 1.3, throw seconds 0.16, thud seconds 0.75, wind seconds 2, load seconds 0.4, flight seconds 0.6, flight per unit 0.13, blast radius 1, push 2.6, lift 2.6, shove 1.8, stagger 0.4.
+- **Cannon**: every 3.6, fuse 0.5, start since 1.4, lane half width 0.36, lane run 8.5, turn rate 1.8, ball speed 15, ball range 10, ball width 0.24, ball radius 0.11, push 1.45.
+- **Mortar**: every 6, load at 4.3, fuse at 5.35, start since 3.2, turn rate 1.1, flight seconds 1.7, flight per unit 0.1, arc 3, shell radius 0.085, blast radius 1.5.
+- **Rocket Rack**: every 4.6, start since 2.6, gap 0.045, patch radius 0.95, reload at 2.4, turn rate 1.6, patch lead 0.85, fly min 0.72, fly max 1, bend 0.55, arc min 0.5, arc max 0.9, scatter 0.06, burst radius 0.12.
+- **Gatling**: burst 3.6, cool 1.7, start since 1.2, spin up 2.2, shots min 5, shots max 18, bullet speed 22, scatter 0.08, sweeps 0.9, knock 1.8, stagger 0.14, fling 2.6, turn rate 8, line drift 0.4, line back 0.2.
+- **Swinging Ball**: slew 1.3, sweep seconds 1.4, wait seconds 2.4, start since 1.2, ball radius 0.3, pull 16, damp 1.3, strike speed 1, throw along 0.85, throw out 1.4, lift 1.6, lift per speed 0.25, shove along 0.3, shove out 1.3, stagger 0.3.
+- **Trebuchet**: every 5, start since 3.4, turn rate 0.9, throw seconds 0.34, settle seconds 0.9, haul seconds 2.4, load seconds 0.7, stones 14, flight seconds 1.15, flight per unit 0.08, patch radius 0.85, patch stretch 2.2, spill radius 0.8, stone scatter 0.05, stone radius 0.12, push 1.3, lift 1.3, shove 0.9, stagger 0.25.
+- **Storm Coil**: every 2.6, charge 0.8, start since 1, jump 0.95, hop 0.03, max jumps 30, stun 0.9.
+- **Storm Orb**: every 4.4, charge 1, start since 1.8, aim lead 0.3, lane half width 0.5, lane run 8, turn rate 1.6, ball speed 3, strike reach 0.55, strike gap 0.045, ball radius 0.2, ball range 9, stun 0.8, burst radius 0.9, burst push 2.4, burst lift 2, burst shove 1.6, burst stagger 0.5.
+- **Burning Glass**: on 2.8, off 2.2, warm 0.5, start since 0.9, point fast 3.4, point slow 0.5, burn near 0.2, row step 0.34, row drift 0.25, start back 0.25, turn rate 5.
+- **Dragon Perch**: rest 5.4, rear 0.75, breath 1.4, settle 0.6, fire fan 0.17, lane half 0.55, turn rate 1.7, body turn rate 0.8, toss push 1.6, toss lift 0.7.
+- **The Rift**: rest 6.4, cast 0.8, open 2.4, close 0.45, pull radius 2.1, swallow radius 0.36, hole radius 0.34, lead 1, pull min 3, pull gain 10, pull swirl 0.55, shut radius 1.3, shut shove 2.4, shut stagger 0.4.
+- **Stone Fist**: rest 4.8, raise 0.9, slam 0.12, hold 0.55, draw back 1.1, blast radius 1.35, push 3.4, lift 3, shove 2.2, stagger 0.5.
+
+## Medals and tokens
+
+Zone milestones, the first time each is reached. They hold what the reference splits into a free and a paid track:
+
+| Level of the zone | Zone 1 | Zone 2 | Zone 3 and on |
+|---|---|---|---|
+| 5 | 125 gems | 125 gems | 125 gems |
+| 10 | 125 medals | 125 medals | 125 medals |
+| 15 | 125 gems | 150 tokens | 150 tokens |
+| 20 | 350 gems | 350 gems | 350 gems |
+
+The reference also pays medals and tokens in its timed events, which we don't have. In their place the
+chest and Daily Champion may pay some: enough that a player who comes back daily can summon a tower or raise
+a hero most days. The bots set the amounts.
 
 ## Summoner odds (%)
 

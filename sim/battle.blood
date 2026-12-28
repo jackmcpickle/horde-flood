@@ -22,6 +22,10 @@ pub enum Event {
     /// The army has broken through and the battle is won. `gold` is for the `orcs` not killed: exact for those
     /// alive, and what their kinds pay on average for those still to come.
     Breakthrough { orcs: u32, gold: f64 }
+    /// A hero falls, and is gone until the next battle.
+    HeroFallen { kind: rules.Hero, x: f32, y: f32 }
+    /// A hero uses its ability.
+    HeroActs { kind: rules.Hero, x: f32, y: f32 }
     /// A soldier dies.
     Fallen { kind: rules.Soldier, x: f32, y: f32 }
 }
@@ -30,7 +34,12 @@ pub enum Event {
 /// snowballs in flight (`lift` above the ground), the plane, the log, the wind, the dragon, charged ground, and
 /// slabs that will topple. Rage, freeze and the ghost army cover the whole field, from its middle.
 @derive(Copy, Eq, Show)
-pub enum Look { Soldier(rules.Soldier), Foe(rules.Foe), Shot(rules.Soldier), Javelin, Spell(rules.Skill) }
+pub enum Look {
+    Soldier(rules.Soldier), Foe(rules.Foe), Shot(rules.Soldier), Javelin, Spell(rules.Skill)
+    Hero(rules.Hero), Tower(rules.Tower)
+    /// What a hero's ability or a tower throws, sends or leaves on the ground.
+    Craft(rules.Hero), Volley(rules.Tower)
+}
 
 /// One thing to draw. World units: x right 0..15, y down 0..20 from the gates to the base.
 @derive(Copy)
