@@ -68,6 +68,10 @@ Offline Income.
 
 There is no store and there are no ads. What they sold is here for playing:
 
+Our player is therefore like one who bought everything there, and progresses as fast as that one would. That is
+intended. Never weaken a free perk, or strengthen the orcs, to bring the pace back to that of a player who
+paid nothing. Compare with the reference like for like: its unpaid pace against ours without the perks.
+
 | Sold there | Here |
 |---|---|
 | x2 units for 5 minutes, by ad | the Boost button, free, up to 25 minutes stacked |
