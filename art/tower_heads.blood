@@ -1,0 +1,292 @@
+/// The part of a tower that turns to its aim, looking along +x: common to rare here, the rest in
+/// `tower_marvels.blood`. `walk` is how far it has loaded, `strike` runs through its shot.
+namespace art
+
+pub fn tower_head(mut p: Pen, kind: rules.Tower, m: Pose) {
+    match kind {
+        .Archers => archers(mut p, m)
+        .Ballista => ballista(mut p, m)
+        .RockSling => rock_sling(mut p, m)
+        .Cannon => cannon(mut p, m)
+        .Mortar => mortar(mut p, m)
+        .RocketRack => rocket_rack(mut p, m)
+        .Gatling => gatling(mut p, m)
+        .SwingingBall => swinging_ball(mut p, m)
+        .Trebuchet => trebuchet(mut p, m)
+        .StormCoil => storm_coil(mut p, m)
+        .StormOrb => storm_orb(mut p, m)
+        .BurningGlass => burning_glass(mut p, m)
+        .DragonPerch => dragon_perch(mut p, m)
+        .Rift => rift_gate(mut p, m)
+        .StoneFist => stone_fist(mut p, m)
+    }
+}
+
+/// How far a throwing arm is over: back while it loads, thrown forward by the shot.
+fn throw_of(m: Pose) -> f32 {
+    if m.strike > 0.0 { along([0.0, 0.0, 0.35, 1.0, 1.0, 0.95], m.strike) } else { along([0.0, 0.9, 0.55, 0.0, 1.0, 0.0], m.walk) }
+}
+
+/// Light and smoke at a muzzle, `far` out.
+fn muzzle(mut p: Pen, m: Pose, far: f32, size: f32) {
+    if m.strike <= 0.0 { return }
+    let k = 1.0 - m.strike * 0.8
+    p.coat = .Haze
+    p.alpha = k
+    p.bar(far, 0.0, far + size * 0.9, 0.0, size * 0.55, size, 0xff8a24)
+    p.dot(far + size * 0.25, 0.0, size * 0.7, 0xfff0b0)
+    p.solid()
+}
+
+fn archers(mut p: Pen, m: Pose) {
+    for at in [(0.24f32, 0.0f32), (-0.22, -0.34), (-0.22, 0.34)] {
+        p.turn(at.0, at.1, 0.0)
+        p.rod(0.0, -0.13, 0.0, 0.13, 0.15, 0xe6d9b4)
+        // A red-feathered quiver and a short bow.
+        p.dot(-0.18, 0.06, 0.07, 0xe2483c)
+        let x: f32 = if m.strike > 0.0 { 0.3 } else { 0.27 }
+        p.bar(x, 0.0, x - 0.14, -0.26, 0.05, 0.035, 0xb0713a)
+        p.bar(x, 0.0, x - 0.14, 0.26, 0.05, 0.035, 0xb0713a)
+        if m.strike == 0.0 {
+            p.rod(0.05, 0.0, 0.42, 0.0, 0.028, IVORY)
+            p.dot(0.44, 0.0, 0.045, STEEL)
+        }
+        p.dot(0.0, 0.0, 0.135, 0x4a86d8)
+        if m.fine {
+            p.paint()
+            p.rod(-0.1, 0.0, 0.06, 0.0, 0.02, 0x2c58a0)
+            p.dot(0.1, 0.0, 0.05, SKIN)
+            p.solid()
+        }
+    }
+}
+
+fn ballista(mut p: Pen, m: Pose) {
+    let ready = m.strike == 0.0 && m.walk >= 0.5
+    let nock: f32 = if m.strike > 0.0 { 0.42 } else { 0.42 - m.walk * 0.85 }
+    p.dot(-0.05, 0.0, 0.34, IRON)
+    p.rod(-0.75, 0.0, 0.85, 0.0, 0.15, 0x8a5a30)
+    p.block(-0.72, -0.24, -0.5, 0.24, 0x6a4222)
+    p.gloss = 0.5
+    for side in [-1.0f32, 1.0] {
+        p.bar(0.62, 0.0, 0.5, side * 0.55, 0.13, 0.11, 0xc88a48)
+        p.bar(0.5, side * 0.55, 0.12, side * 1.02, 0.11, 0.06, 0xd8a060)
+    }
+    p.gloss = 0.0
+    p.block(0.46, -0.2, 0.72, 0.2, IRON)
+    p.paint()
+    p.rod(0.12, -1.02, nock, 0.0, 0.03, 0xffffff)
+    p.rod(nock, 0.0, 0.12, 1.02, 0.03, 0xffffff)
+    if m.fine {
+        p.rod(-0.65, -0.05, 0.4, -0.05, 0.018, 0x5c3a1c)
+        p.dot(0.59, -0.13, 0.035, 0xb8bcc4)
+        p.dot(0.59, 0.13, 0.035, 0xb8bcc4)
+    }
+    p.solid()
+    if ready {
+        p.rod(nock, 0.0, 0.95, 0.0, 0.06, IVORY)
+        p.spike(0.92, 1.3, 0.0, 0.14, STEEL)
+        p.bar(nock - 0.05, 0.0, nock + 0.12, 0.0, 0.12, 0.06, 0xe2483c)
+    }
+}
+
+fn rock_sling(mut p: Pen, m: Pose) {
+    for side in [-1.0f32, 1.0] { p.rod(-0.6, side * 0.4, 0.62, side * 0.4, 0.1, 0x9a6a3a) }
+    p.rod(0.1, -0.44, 0.1, 0.44, 0.09, 0x6a4222)
+    p.rod(-0.55, -0.36, -0.55, 0.36, 0.08, 0x7c5028)
+    // The spoon lies back when it is wound, and flies over at the shot.
+    let t = throw_of(m)
+    let x = -0.8 + t * 1.75
+    p.bar(0.1, 0.0, x, 0.0, 0.1, 0.09, 0xc08a50)
+    p.dot(x, 0.0, 0.24, 0x7c5028)
+    p.paint()
+    p.dot(x, 0.0, 0.16, 0x4a2e18)
+    p.rod(0.1, -0.36, 0.1, 0.36, 0.035, IVORY)
+    p.solid()
+    if m.strike == 0.0 && m.walk >= 0.5 { boulder(mut p, x, 0.0, 0.24, 0.3, m.fine) }
+}
+
+/// A rough stone. `spin` turns its face.
+pub fn boulder(mut p: Pen, x: f32, y: f32, r: f32, spin: f32, fine: bool) {
+    let (s, c) = std.f32.sin_cos(spin)
+    p.bar(x - c * r * 0.18, y - s * r * 0.18, x + c * r * 0.2, y + s * r * 0.2, r, r * 0.88, 0xa8adba)
+    p.paint()
+    // Flat faces, one lit and one dark, and a crack between them.
+    p.quad([x - c * r * 0.7, y - s * r * 0.7, x + s * r * 0.6, y - c * r * 0.6, x + c * r * 0.25, y + s * r * 0.25, x - c * r * 0.2, y - s * r * 0.2], 0xc6cbd6)
+    p.quad([x + c * r * 0.3, y + s * r * 0.3, x - s * r * 0.65, y + c * r * 0.65, x + c * r * 0.35 - s * r * 0.7, y + s * r * 0.35 + c * r * 0.7, x + c * r * 0.85, y + s * r * 0.85], 0x868c9c)
+    if fine { p.rod(x - c * r * 0.2, y - s * r * 0.2, x - s * r * 0.75, y + c * r * 0.75, r * 0.05, 0x5c6170) }
+    p.solid()
+}
+
+fn cannon(mut p: Pen, m: Pose) {
+    // It jumps back when the shot leaves, at the end of the fuse, and rolls home while it loads.
+    let back: f32 = if m.strike > 0.0 { 0.0 } else { along([0.0, 0.32, 0.45, 0.0, 1.0, 0.0], m.walk) }
+    for side in [-1.0f32, 1.0] { p.rod(-0.42 - back, side * 0.42, 0.22 - back, side * 0.42, 0.13, 0x7c4c28) }
+    p.block(-0.5 - back, -0.34, 0.3 - back, 0.34, 0x9a6234)
+    p.gloss = 1.0
+    p.bar(-0.55 - back, 0.0, 1.05 - back, 0.0, 0.32, 0.22, 0x363c50)
+    p.dot(-0.86 - back, 0.0, 0.12, 0x363c50)
+    p.gloss = 0.6
+    p.rod(1.08 - back, -0.18, 1.08 - back, 0.18, 0.09, 0xd8963c)
+    p.rod(0.32 - back, -0.22, 0.32 - back, 0.22, 0.06, 0xd8963c)
+    p.rod(-0.3 - back, -0.27, -0.3 - back, 0.27, 0.06, 0xd8963c)
+    p.gloss = 0.0
+    if m.strike > 0.0 {
+        candle(mut p, -0.55, 0.0, 0.7 + m.strike)
+    } else if m.walk < 0.25 {
+        p.coat = .Haze
+        p.bar(1.0, 0.0, 1.5, 0.0, 0.3, 0.45, 0xffb040)
+        p.dot(1.05, 0.0, 0.34, 0xfff4c4)
+        p.solid()
+    }
+}
+
+fn mortar(mut p: Pen, m: Pose) {
+    let kick = if m.strike > 0.0 { 0.12 * (1.0 - m.strike) } else { 0.0f32 }
+    p.block(-0.5, -0.52, 0.42, -0.36, 0x7c4c28)
+    p.block(-0.5, 0.36, 0.42, 0.52, 0x7c4c28)
+    // A fat pot tipped towards the enemy: we look into its mouth.
+    p.gloss = 0.9
+    p.bar(-0.38 - kick, 0.0, 0.18 - kick, 0.0, 0.42, 0.5, 0x4a5268)
+    p.gloss = 0.6
+    p.dot(0.24 - kick, 0.0, 0.47, 0xd08c3c)
+    p.gloss = 0.0
+    p.dot(0.28 - kick, 0.0, 0.35, 0x14161e)
+    if m.strike == 0.0 && m.walk >= 0.7 {
+        p.gloss = 1.0
+        p.dot(0.28, 0.0, 0.27, 0x3a4056)
+        p.gloss = 0.0
+        candle(mut p, 0.32, 0.0, 0.6)
+    }
+    if m.fine {
+        p.paint()
+        for i in 0..8u64 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 0.7854)
+            p.dot(0.24 - kick + c * 0.41, s * 0.41, 0.035, 0x7a4a18)
+        }
+        p.solid()
+    }
+    muzzle(mut p, m, 0.4, 0.75)
+}
+
+fn rocket_rack(mut p: Pen, m: Pose) {
+    p.block(-0.72, -0.6, 0.62, 0.6, 0x4a8a6a)
+    p.paint()
+    p.rod(-0.68, -0.55, 0.58, -0.55, 0.05, 0x7cc89c)
+    p.rod(-0.68, 0.55, 0.58, 0.55, 0.05, 0x2c5c46)
+    p.solid()
+    // Four rows of four, filled one after another.
+    let full: u64 = if m.strike > 0.0 { 16 - std.num.min((m.strike * 16.0).to_u64(), 16) } else if m.walk < 0.3 { 0 } else { std.num.min(((m.walk - 0.25) * 32.0).to_u64(), 16) }
+    for i in 0..16u64 {
+        let (x, y) = (-0.48 + (i / 4).to_f32() * 0.3, -0.39 + (i % 4).to_f32() * 0.26)
+        p.paint()
+        p.dot(x, y, 0.115, 0x14181e)
+        if i < full {
+            p.bar(x - 0.04, y, x + 0.13, y, 0.09, 0.03, 0xff5040)
+            if m.fine { p.dot(x - 0.02, y, 0.04, 0xfff0d0) }
+        }
+    }
+    p.solid()
+    if m.strike > 0.0 {
+        p.coat = .Haze
+        p.bar(-0.75, 0.0, -1.35, 0.0, 0.45, 0.6, 0xc8c4bc)
+        p.bar(-0.7, 0.0, -1.0, 0.0, 0.5, 0.35, 0xffa840)
+        p.solid()
+    }
+}
+
+fn gatling(mut p: Pen, m: Pose) {
+    let kick = if m.strike > 0.0 { std.f32.sin(m.strike * 12.0) * 0.04 } else { 0.0 }
+    // Drums of shells left and right of a blue shield.
+    for side in [-1.0f32, 1.0] {
+        p.gloss = 0.5
+        p.dot(-0.35, side * 0.5, 0.3, 0xe8b440)
+        p.gloss = 0.0
+        p.paint()
+        p.dot(-0.35, side * 0.5, 0.14, 0x8a5c18)
+        p.solid()
+    }
+    p.block(-0.7, -0.3, 0.2, 0.3, 0x5c7cb0)
+    p.gloss = 0.8
+    for i in 0..5u64 {
+        let y = (i.to_f32() - 2.0) * 0.115 + (if m.strike > 0.0 { (m.strike * 5.0 - (m.strike * 5.0).floor() - 0.5) * 0.08 } else { 0.0 })
+        p.rod(0.1 + kick, y, 1.2 + kick, y, 0.07, if i % 2 == 0 { 0xc0ccde } else { 0x8a98b0 })
+    }
+    p.gloss = 0.0
+    p.rod(0.55 + kick, -0.32, 0.55 + kick, 0.32, 0.07, 0x3c4a68)
+    p.rod(1.08 + kick, -0.3, 1.08 + kick, 0.3, 0.07, 0x3c4a68)
+    p.quad([0.1, -0.62, 0.3, -0.56, 0.3, 0.56, 0.1, 0.62], 0x7aa0dc)
+    p.paint()
+    p.rod(0.2, -0.5, 0.2, 0.5, 0.03, 0xc8dcff)
+    p.rod(-0.6, 0.0, 0.0, 0.0, 0.08, 0x34486c)
+    p.solid()
+    if m.strike > 0.0 {
+        p.coat = .Haze
+        let k: f32 = if std.f32.sin(m.strike * 19.0) > 0.0 { 1.0 } else { 0.7 }
+        p.bar(1.25, 0.0, 1.7, 0.0, 0.34 * k, 0.18, 0xffb43c)
+        p.dot(1.3, 0.0, 0.28 * k, 0xfff6cc)
+        p.solid()
+    }
+}
+
+/// An iron ball with stubs. It also swings alone.
+pub fn iron_ball(mut p: Pen, x: f32, y: f32, r: f32) {
+    p.gloss = 0.0
+    for i in 0..8u64 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.7854 + 0.3)
+        p.bar(x + c * r * 0.8, y + s * r * 0.8, x + c * r * 1.3, y + s * r * 1.3, r * 0.22, r * 0.06, 0xb8c4d8)
+    }
+    p.gloss = 1.2
+    p.dot(x, y, r, 0x3c4458)
+    p.gloss = 0.0
+    p.paint()
+    for i in 0..3u64 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 2.094 + 0.9)
+        p.dot(x + c * r * 0.48, y + s * r * 0.48, r * 0.15, 0x8c9ab4)
+    }
+    p.solid()
+}
+
+fn swinging_ball(mut p: Pen, m: Pose) {
+    // A crane of blue steel with a counterweight behind.
+    p.block(-0.95, -0.3, -0.5, 0.3, 0x46526c)
+    for side in [-1.0f32, 1.0] { p.bar(-0.6, side * 0.24, 0.95, side * 0.06, 0.08, 0.07, 0x7aa0dc) }
+    for i in 0..4u64 {
+        let x = -0.4 + i.to_f32() * 0.34
+        p.rod(x, -0.2 + i.to_f32() * 0.04, x + 0.2, 0.18 - i.to_f32() * 0.04, 0.035, 0x5a7cb4)
+    }
+    p.gloss = 0.7
+    p.dot(-0.05, 0.0, 0.26, 0xc8d8f0)
+    p.gloss = 0.0
+    p.paint()
+    p.dot(-0.05, 0.0, 0.12, 0x34486c)
+    p.solid()
+    p.dot(0.95, 0.0, 0.13, 0x46526c)
+    // At rest the ball hangs from the hook.
+    if m.strike == 0.0 { iron_ball(mut p, 0.98, 0.0, 0.36) }
+}
+
+fn trebuchet(mut p: Pen, m: Pose) {
+    for side in [-1.0f32, 1.0] {
+        p.rod(-0.55, side * 0.5, 0.5, side * 0.34, 0.1, 0xb07a42)
+        p.rod(0.62, side * 0.5, -0.1, side * 0.34, 0.1, 0x94622f)
+        p.dot(0.0, side * 0.42, 0.14, 0x6c86ac)
+    }
+    p.rod(0.0, -0.5, 0.0, 0.5, 0.075, 0x5c7498)
+    let t = throw_of(m)
+    // The long arm sweeps over from back to front; the weight goes the other way.
+    let (tip, box) = (-1.3 + t * 2.5, 0.62 - t * 1.0)
+    p.bar(box, 0.0, tip, 0.0, 0.13, 0.07, 0xd09a58)
+    p.block(box - 0.24, -0.32, box + 0.24, 0.32, 0x5a6c8c)
+    p.paint()
+    p.rod(box - 0.18, -0.12, box + 0.18, -0.12, 0.03, 0x9ab8e8)
+    p.rod(box - 0.18, 0.12, box + 0.18, 0.12, 0.03, 0x9ab8e8)
+    p.solid()
+    p.dot(tip, 0.0, 0.2, 0x7c5a34)
+    if m.strike == 0.0 && m.walk >= 0.5 {
+        for i in 0..5u64 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 1.2566)
+            p.dot(tip + c * 0.13, s * 0.13, 0.1, 0xb4bac8)
+        }
+    }
+}

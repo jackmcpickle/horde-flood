@@ -1,0 +1,226 @@
+/// What heroes and towers send, looking along +x: one picture for each that has something to send.
+namespace art
+
+/// What a hero's ability sends or sets down.
+pub fn craft_shapes(mut p: Pen, kind: rules.Hero, m: Pose) {
+    match kind {
+        .Wick => {
+            p.coat = .Haze
+            p.alpha = 0.7
+            p.bar(-2.6, 0.0, 0.2, 0.0, 0.1, 0.55, 0xffc04a)
+            p.solid()
+            heavy_bolt(mut p, 0xffe0a0, GOLD)
+        }
+        .Dunmore => {
+            // It rolls on its side, across its way.
+            cask(mut p, 0.0, 0.0, 1.0, m.walk, m.fine)
+            p.rod(0.1, 0.85, 0.3, 1.0, 0.05, IVORY)
+            candle(mut p, 0.38, 1.06, 1.0)
+        }
+        .Merrin => hawk(mut p, 0.0, 0.0, 1.0, 1.0, std.f32.sin(m.walk * std.f32.TAU), m.fine)
+        .Pell => net(mut p, 0.0, 0.0, 1.0, m.walk * 0.7854, m.fine)
+        .Fuse => {
+            p.coat = .Haze
+            p.bar(-2.2, 0.0, 0.6, 0.0, 0.1, 0.5, 0xff6a24)
+            p.solid()
+            p.rod(-1.1, 0.0, 0.7, 0.0, 0.08, IVORY)
+            p.bar(-1.2, 0.0, -0.8, 0.0, 0.25, 0.1, 0xff5a30)
+            p.rod(0.35, 0.0, 0.9, 0.0, 0.26, 0xd83028)
+            p.paint()
+            p.rod(0.6, -0.24, 0.6, 0.24, 0.07, GOLD)
+            p.solid()
+            candle(mut p, 1.25, 0.0, 1.3)
+        }
+        .Ragna => {
+            p.turn(-0.25, 0.0, 0.0)
+            war_axe(mut p, m, 1.0)
+        }
+        .Linnet => {
+            p.coat = .Haze
+            p.alpha = 0.6
+            p.bar(-2.4, 0.0, 0.0, 0.0, 0.05, 0.4, 0xffc060)
+            p.solid()
+            p.rod(-1.1, 0.0, 0.8, 0.0, 0.08, 0xfff4e0)
+            p.spike(0.7, 1.4, 0.0, 0.24, 0xf4f8ff)
+            p.turn(-0.75, 0.0, 2.7)
+            leaf(mut p, 0.6, 0xf08030, m.fine)
+            p.turn(-0.75, 0.0, -2.7)
+            leaf(mut p, 0.6, 0xe0602c, m.fine)
+        }
+        .Umbo => drum(mut p, 0.0, 0.0, 1.0, m.fine)
+        .Asha => {
+            // The head of a snake: a hood of light, two eyes, a flicker of tongue.
+            p.coat = .Haze
+            p.dot(0.0, 0.0, 1.5, 0x8cff48)
+            p.solid()
+            p.quad([-0.7, 0.0, -0.1, -0.62, 0.45, -0.32, 0.45, 0.32], 0xb8f868)
+            p.quad([-0.7, 0.0, -0.1, 0.62, 0.45, 0.32, 0.45, -0.32], 0xb8f868)
+            p.bar(0.1, 0.0, 0.62, 0.0, 0.36, 0.24, 0xe4ffb0)
+            p.paint()
+            p.dot(0.45, -0.17, 0.09, 0x2a5a10)
+            p.dot(0.45, 0.17, 0.09, 0x2a5a10)
+            p.dot(-0.12, -0.32, 0.1, 0xf4ffd8)
+            p.dot(-0.12, 0.32, 0.1, 0xf4ffd8)
+            if m.walk < 0.5 {
+                p.rod(0.85, 0.0, 1.1, -0.08, 0.035, 0xff5a72)
+                p.rod(0.85, 0.0, 1.1, 0.08, 0.035, 0xff5a72)
+            }
+        }
+        .Nerys => {
+            // A hand of water, foam at its fingers.
+            p.bar(-0.7, 0.0, 0.0, 0.0, 0.52, 0.6, 0x3c98e8)
+            for i in 0..4u64 {
+                let y = (i.to_f32() - 1.5) * 0.36
+                p.bar(0.1, y, 0.75 - y.abs() * 0.25, y * 1.2, 0.21, 0.15, 0x58b4f4)
+                p.dot(0.82 - y.abs() * 0.25, y * 1.22, 0.17, 0xf0fcff)
+            }
+            p.bar(-0.1, 0.5, 0.25, 0.85, 0.18, 0.12, 0x58b4f4)
+            p.paint()
+            p.rod(-0.7, -0.22, 0.0, -0.3, 0.06, 0xb8e8ff)
+            p.rod(-0.6, 0.18, 0.05, 0.16, 0.05, 0xb8e8ff)
+            for i in 0..5u32 { p.dot(chance(i + 7) * 0.9 - 0.7, chance(i + 27) * 0.8 - 0.4, 0.07, 0xffffff) }
+        }
+        // They send nothing that has a shape of its own.
+        .Tamsin | .Isolde | .Anselm | .Cinder | .Cairn => orb(mut p, 0.0, hero_color(kind), 0xffffff)
+    }
+    p.solid()
+}
+
+fn heavy_bolt(mut p: Pen, wood: u32, metal: u32) {
+    p.rod(-1.1, 0.0, 0.7, 0.0, 0.13, wood)
+    p.gloss = 0.7
+    p.spike(0.55, 1.6, 0.0, 0.36, 0xf0f6ff)
+    p.gloss = 0.0
+    p.quad([-1.35, -0.42, -0.95, -0.42, -0.6, 0.0, -1.0, 0.0], metal)
+    p.quad([-1.35, 0.42, -0.95, 0.42, -0.6, 0.0, -1.0, 0.0], metal)
+    p.paint()
+    p.rod(0.35, -0.12, 0.35, 0.12, 0.07, metal)
+    p.solid()
+}
+
+/// The ordinary shot of a hero.
+pub fn hero_shot(mut p: Pen, kind: rules.Hero, m: Pose) {
+    let spin = m.walk * std.f32.TAU
+    match kind {
+        .Wick => heavy_bolt(mut p, 0xd8b070, 0xffc04a)
+        .Merrin => {
+            p.rod(-1.0, 0.0, 0.7, 0.0, 0.1, IVORY)
+            p.spike(0.6, 1.3, 0.0, 0.26, STEEL)
+            p.bar(-1.1, 0.0, -0.7, 0.0, 0.26, 0.1, 0x2fb0a4)
+        }
+        .Fuse => {
+            p.rod(-1.0, 0.0, 0.8, 0.0, 0.1, 0x4a4656)
+            p.bar(-1.1, 0.0, -0.7, 0.0, 0.24, 0.1, 0xff5a30)
+            candle(mut p, 1.0, 0.0, 1.6)
+        }
+        .Linnet => {
+            p.rod(-1.0, 0.0, 0.8, 0.0, 0.1, 0xfff4e0)
+            p.spike(0.7, 1.35, 0.0, 0.26, 0xf4f8ff)
+            p.bar(-1.15, 0.0, -0.65, 0.0, 0.28, 0.1, 0xf08030)
+        }
+        .Asha => orb(mut p, spin, 0x8cff48, 0xe8ffb8)
+        .Dunmore => {
+            p.turn(0.0, 0.0, spin)
+            cask(mut p, 0.0, 0.0, 0.9, 0.1, false)
+            candle(mut p, 0.5, 0.6, 1.2)
+        }
+        .Pell => {
+            // Three weights on cords.
+            for i in 0..3u64 {
+                p.turn(0.0, 0.0, spin + i.to_f32() * 2.0944)
+                p.rod(0.0, 0.0, 0.9, 0.0, 0.09, 0xf4e8c8)
+                p.dot(0.95, 0.0, 0.32, 0x5a6478)
+            }
+        }
+        .Umbo => {
+            // A beat of the drum, let loose.
+            for i in 0..3u64 {
+                p.coat = .Haze
+                p.dot(-0.6 * i.to_f32(), 0.0, 1.2 - i.to_f32() * 0.3, 0xa860ff)
+            }
+            p.solid()
+            p.dot(0.0, 0.0, 0.5, 0xfae8c0)
+            p.paint()
+            p.dot(0.0, 0.0, 0.27, 0xc23a5a)
+        }
+        .Nerys => {
+            p.coat = .Haze
+            p.dot(0.0, 0.0, 1.3, 0x3c98e8)
+            p.solid()
+            p.gloss = 1.0
+            p.bar(-0.75, 0.0, 0.1, 0.0, 0.1, 0.58, 0x58b4f4)
+            p.gloss = 0.0
+            p.paint()
+            p.dot(0.0, -0.2, 0.17, 0xffffff)
+        }
+        .Cinder => shot(mut p, .Flamer, m)
+        .Tamsin | .Isolde | .Anselm | .Ragna | .Cairn => orb(mut p, spin, hero_color(kind), 0xffffff)
+    }
+    p.solid()
+}
+
+/// What a tower sends.
+pub fn volley_shapes(mut p: Pen, kind: rules.Tower, m: Pose) {
+    let spin = m.walk * std.f32.TAU
+    match kind {
+        .Archers => shot(mut p, .Archer, m)
+        .Ballista => {
+            p.coat = .Haze
+            p.alpha = 0.55
+            p.bar(-2.8, 0.0, 0.0, 0.0, 0.06, 0.42, 0xf4ecd8)
+            p.solid()
+            heavy_bolt(mut p, 0xe8d0a0, 0xe2483c)
+        }
+        .RockSling | .Trebuchet => {
+            boulder(mut p, 0.0, 0.0, 0.85, spin, m.fine)
+        }
+        .Cannon => {
+            p.coat = .Haze
+            p.alpha = 0.7
+            p.bar(-3.0, 0.0, 0.0, 0.0, 0.25, 0.9, 0xffa040)
+            p.solid()
+            p.gloss = 1.3
+            p.dot(0.0, 0.0, 0.8, 0x30364a)
+            p.gloss = 0.0
+        }
+        .Mortar => {
+            p.gloss = 1.2
+            p.dot(0.0, 0.0, 0.85, 0x4a5268)
+            p.gloss = 0.0
+            p.paint()
+            p.rod(-0.3, -0.74, -0.3, 0.74, 0.12, 0xd08c3c)
+            p.solid()
+            candle(mut p, 0.75, 0.0, 1.5 + std.f32.sin(spin) * 0.3)
+        }
+        .RocketRack => {
+            p.coat = .Haze
+            p.bar(-2.6 - std.f32.sin(spin) * 0.4, 0.0, -0.9, 0.0, 0.15, 0.6, 0xffa034)
+            p.solid()
+            p.quad([-1.0, -0.52, -0.5, -0.2, -0.5, 0.2, -1.0, 0.52], 0x4a8a6a)
+            p.rod(-0.8, 0.0, 0.4, 0.0, 0.25, 0xf4ecd8)
+            p.bar(0.4, 0.0, 1.0, 0.0, 0.25, 0.05, 0xff5040)
+        }
+        .Gatling => {
+            p.coat = .Haze
+            p.bar(-2.4, 0.0, 0.3, 0.0, 0.12, 0.42, 0x9cc8ff)
+            p.paint()
+            p.bar(-1.2, 0.0, 0.5, 0.0, 0.05, 0.17, 0xffffff)
+        }
+        .SwingingBall => iron_ball(mut p, 0.0, 0.0, 0.8)
+        .StormOrb | .StormCoil => storm_ball(mut p, 0.62, m.walk)
+        .StoneFist => fist(mut p, 0.0, 1.0, m.fine)
+        .DragonPerch => shot(mut p, .Flamer, m)
+        .BurningGlass | .Rift => orb(mut p, spin, 0xffc040, 0xffffff)
+    }
+    p.solid()
+}
+
+/// A small gold arrowhead that points down at a hero.
+pub fn hero_pip(mut p: Pen) {
+    p.gloss = 0.5
+    p.quad([-0.7, -0.45, 0.7, -0.45, 0.0, 0.7, -0.0, 0.7], 0xffd860)
+    p.gloss = 0.0
+    p.paint()
+    p.quad([-0.35, -0.28, 0.35, -0.28, 0.0, 0.28, -0.0, 0.28], 0xfff8d8)
+    p.solid()
+}
