@@ -1,5 +1,7 @@
 namespace game
 
+priv const OLD_HOME: str = "/home/older"
+
 priv fn returns_armed(mut t: std.Tape, player: Player, omit_flags: bool) -> bool {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
         let dir = "/home/return"
@@ -25,4 +27,61 @@ test "reopening at different times keeps the equipped army in the first battle" 
     verify.property(seed: 91, trials: 32) { mut t => returns_armed(mut t, player, false) }
     let missed = verify.check(.{ seed: 91, trials: 2 }) { mut t => returns_armed(mut t, player, true) }
     verify.breaks("opening without the shipped flags", missed, .{}).assert_caught()
+}
+
+/// Ends a run for crowns, travels on for nothing, closes the game and opens it again. Says whether the pay of that
+/// run is still known. `forgets` plants the mistake of not keeping it.
+priv fn remembers_pay(mut t: std.Tape, forgets: bool) -> bool {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let dir = "/home/paid"
+        let a = App.new(Player.new(t.pick(10000), 0), 1)
+        a.allow(rules.SHIPPED)
+        for _ in 0..20u64 { let _ = a.player.profile.level_cleared() }
+        a.player.profile.killed(.Elite, 1.0e7 + t.pick(10000000).to_f64())
+        let pay = a.player.profile.crowns_due()
+        let far = t.bool()
+        let _ = on(mut a, .Did(if far { .Travel(2) } else { .Prestige }), ui.Cmds.new<Msg>())
+        if forgets { a.player.last_pay = 0 }
+        // The new run has earned nothing yet, so this journey pays nothing.
+        let zone: u32 = if far { 1 } else { 2 }
+        let _ = on(mut a, .Did(.Travel(zone)), ui.Cmds.new<Msg>())
+        keep(mut a, dir)
+        let b = wake(.Some(dir))
+        pay > 0 && b.player.profile.zone() == zone && b.player.last_pay == pay && b.save_trouble.is_empty()
+    }
+}
+
+test "what the last run paid is known after a free journey and a new start" {
+    verify.property(seed: 61, trials: 20) { mut t => remembers_pay(mut t, false) }
+    let missed = verify.check(.{ seed: 61, trials: 2 }) { mut t => remembers_pay(mut t, true) }
+    verify.breaks("the pay not kept", missed, .{}).assert_caught()
+}
+
+test "every older save opens, and is there to fall back on when the newer one is damaged" {
+    for flag in [0u8, 1, 2, 3] {
+        provide { std.sys.MemFs, std.sys.Clock.Test } {
+            let p = Player.new(11, 0)
+            p.profile.killed(.Orc, 123.0)
+            let old: Vec<u8> = [flag]
+            if flag >= 2 { for byte in [4u8, 5, 1] { old.push(byte) } }
+            old.push_str(p.profile.encode())
+            store(OLD_HOME, old, 0)?
+            let a = wake(.Some(OLD_HOME))
+            assert a.player.profile.cash() == 123.0 && a.player.last_pay == 0 && a.player.auto == (flag % 2 == 1)
+            if flag >= 2 { assert a.player.volumes == Volumes { music: 4, effects: 5, muted: true } }
+            a.player.last_pay = 120
+            keep(mut a, OLD_HOME)
+            assert wake(.Some(OLD_HOME)).player.last_pay == 120
+            let path = "${OLD_HOME}/save.dat"
+            let bytes = std.sys.Fs.read(path)?
+            // The eight bytes of the pay.
+            for at in 28..36u64 {
+                bytes[at] = bytes[at] ^ 1
+                std.sys.Fs.write(path, bytes)?
+                let b = wake(.Some(OLD_HOME))
+                assert b.player.last_pay == 0 && b.player.profile.cash() == 123.0
+                bytes[at] = bytes[at] ^ 1
+            }
+        }
+    }
 }

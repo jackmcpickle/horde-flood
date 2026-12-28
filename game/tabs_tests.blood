@@ -99,6 +99,20 @@ priv fn worth_a_visit(p: Player, tab: Tab) -> bool {
     }
 }
 
+/// How many lights are painted on a tab, whatever a screen reader is told.
+priv fn lights(b: Bench, tab: Tab) -> u64 {
+    let n: u64 = 0
+    for f in b.buttons() {
+        let r = f.rect
+        if r.y < b.scene.vp().h - TABS_H - 1.0 || !(f.name == tab.name() || f.name.starts_with("${tab.name()}: ")) { continue }
+        for q in b.scene.slab.out.quads {
+            let inside = q.at.x >= r.x && q.at.x + q.at.w <= r.x + r.w && q.at.y >= r.y && q.at.y + q.at.h <= r.y + r.h
+            if inside && near(q.at.w, DOT) && near(q.at.h, DOT) && q.alpha > 0.0 { n += 1 }
+        }
+    }
+    n
+}
+
 /// Plays, and says whether each light on the screen is on just when something waits. `greedy` plants the mistake of
 /// forgetting what the last run paid.
 priv fn lit_well(mut t: std.Tape, rich: Player, mut b: Bench, greedy: bool) -> bool {
@@ -116,7 +130,8 @@ priv fn lit_well(mut t: std.Tape, rich: Player, mut b: Bench, greedy: bool) -> b
         let _ = Deed.ClaimAway.attempt(mut truth.profile)
         b.look()
         for tab in b.app.tabs() {
-            if b.shows("${tab.name()}: ") != worth_a_visit(truth, tab) { return false }
+            let waits = worth_a_visit(truth, tab)
+            if b.shows("${tab.name()}: ") != waits || lights(b, tab) != (if waits { 1 } else { 0 }) { return false }
         }
         b.app.player = move truth
     }
