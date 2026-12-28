@@ -55,6 +55,16 @@ pub struct Profile {
     priv summons: u64 = 0
     /// The skill slots that are open.
     priv slots: Vec<Option<Skill>>
+    priv medals: u64 = 0
+    priv tokens: u64 = 0
+    /// How far the milestones of each zone are paid by `zone_milestone`. Zones past the end aren't yet.
+    priv honoured: Vec<u32> = []
+    priv heroes: [Option<HeroCard>; 15] = [.None; 15]
+    priv hero_slots: Vec<Option<Hero>> = [.None]
+    priv hero_summons: u64 = 0
+    priv towers: [Option<TowerCard>; 15] = [.None; 15]
+    priv tower_slots: Vec<Option<Tower>> = [.None]
+    priv tower_summons: u64 = 0
     priv quests: [Quest; 5]
     /// Days since 1970, by the clock the caller passes in.
     priv day: u64
@@ -107,8 +117,12 @@ pub fn Profile.rank(p: Profile, u: Upgrade) -> u32 { p.ranks[u.ix()] }
 pub fn Profile.is_revealed(p: Profile, u: Upgrade) -> bool { p.offers(u) && u.ix() < p.revealed.to_u64() }
 /// Whether this build of the game has the upgrade at all.
 fn Profile.offers(p: Profile, u: Upgrade) -> bool { p.flags.taps || u != .HeavyHand }
-/// Turns unfinished features on or off, for this session only.
-pub fn Profile.set_flags(mut p: Profile, flags: Flags) { p.flags = flags }
+/// Turns unfinished features on or off, for this session only. With `champions` it also pays the milestones
+/// that were passed without it.
+pub fn Profile.set_flags(mut p: Profile, flags: Flags) {
+    p.flags = flags
+    settle_milestones(mut p)
+}
 pub fn Profile.flags(p: Profile) -> Flags { p.flags }
 /// What an upgrade does now.
 pub fn Profile.value(p: Profile, u: Upgrade) -> f64 { u.value(p.ranks[u.ix()]) }

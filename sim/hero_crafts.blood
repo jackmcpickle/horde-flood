@@ -1,0 +1,236 @@
+/// The heroes' abilities at work, a step at a time.
+namespace sim
+
+/// Metres a second of a charge, a leap, an axe in the air and a snake.
+const DASH: f32 = 6.0
+const LEAP_PACE: f32 = 6.0
+const AXE_PACE: f32 = 7.0
+const SLITHER: f32 = 6.0
+/// How long an axe takes over one cut on the spot, and a spin over one turn.
+const TURN: f32 = 0.25
+/// An aura comes and goes over this time, and beats once a second.
+const FADE: f32 = 0.4
+
+/// One step of a hero's craft. False once it is over.
+fn Battle.tend_hero(mut b: Battle, mut c: Craft) -> bool {
+    let lord = b.leader(c.by)
+    if c.bound && lord is .None { return false }
+    let here = if lord is .Some(i) { Spot { x: b.bodies.x[i], y: b.bodies.y[i] } } else { c.at }
+    match c.act {
+        .Ward => {
+            if c.follows { c.at = here }
+            let left = c.until - c.age
+            c.stage = if left < FADE { .Ending } else if c.age < FADE { .Going } else { .Set }
+            c.part = if left < FADE { 1.0 - left / FADE } else if c.age < FADE { c.age / FADE } else { c.age - std.f32.floor(c.age) }
+            if !(c.look is .Craft(.Merrin)) { return true }
+            // The hawk flies once round in three seconds, and lets a dart fall each second.
+            c.dir = turned(Spot { x: 1.0, y: 0.0 }, (c.age / 3.0 - std.f32.floor(c.age / 3.0)) * 6.2831855)
+            if c.last && c.wait <= 0.0 && b.closest(c.at, c.radius + 1.0, 0) is .Some(t) {
+                c.wait = 1.0
+                let to = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
+                b.throw(Drop { look: c.look, stage: .Going, from: along(c.at, c.dir, c.radius), to, time: 0.25, high: c.lift, radius: 0.1, hit: c.hit })
+            }
+        }
+        .Whirl => {
+            c.at = here
+            b.grip(c.by, false)
+            if c.follows && b.prey(here, 3.0) is .Some(it) { b.carry(c.by, towards(here, it), 1.3 * DT) }
+            c.part = clampf(1.0 - c.wait / TURN, 0.0, 1.0)
+            if c.due(TURN) {
+                if c.left == 0 { return false }
+                c.left -= 1
+                let stun: f32 = if c.last && c.left == 0 { b.plan.heroes[c.by].stun } else { 0.0 }
+                let _ = b.sweep(here, c.radius + 0.26, true, Hit { from: here, stun, ..c.hit }, 100000, MAX_BODIES)
+            }
+        }
+        .Charge => {
+            b.grip(c.by, true)
+            b.carry(c.by, c.dir, DASH * DT)
+            c.at = here
+            b.mow(here, c.radius * 0.7, c.tag, Hit { from: here, ..c.hit })
+        }
+        .Leap => return b.leap_on(mut c, here)
+        .Lash => {
+            if c.follows { c.at = here }
+            c.part = c.age / c.until
+            if c.left > 0 {
+                c.left = 0
+                b.fan(c.at, c.dir, c.reach, 1.1, Hit { from: c.at, ..c.hit })
+            }
+        }
+        .Grab => {
+            c.part = fmin(c.age / 0.5, 1.0)
+            if c.age < 0.5 {
+                b.drag(c.at, c.radius, 2.0, 5.0, 0.0)
+            } else if c.left > 0 {
+                c.left = 0
+                c.stage = .Strike
+                b.burst(c.at, c.radius * 0.7, true, c.hit)
+            }
+        }
+        .Net => {
+            c.part = c.age / c.until
+            if c.until - c.age < 0.3 { c.stage = .Ending }
+        }
+        .Again => {
+            let s = b.plan.heroes[c.by]
+            let way = if b.best_line(here, s.range) is .Some(w) { w } else { c.dir }
+            b.fan_out(Shot { look: c.look, stage: .Going, at: here, vel: here, life: s.range / 12.0, pierce: 4, hit: Hit { from: here, ..c.hit } }, way, c.left, 12.0)
+            return false
+        }
+        .Axe => return b.spin_axe(mut c, here)
+        .Snake => {
+            let far = c.age * SLITHER
+            let bend = std.f32.sin(far * 2.5) * 0.25
+            let next = Spot { x: c.from.x + c.to.x * far - c.to.y * bend, y: c.from.y + c.to.y * far + c.to.x * bend }
+            let on = next.x > 0.0 && next.y > 0.0 && next.x < WIDE && next.y < TALL && !b.ground.shut(cell_at(next.x, next.y))
+            if on {
+                c.dir = towards(c.at, next)
+                c.at = next
+                b.mow(c.at, c.radius, c.tag, Hit { from: along(c.at, c.dir, -1.0), ..c.hit })
+            }
+            c.part = c.age / c.until
+            if on && c.age + DT < c.until { return true }
+            if c.last { b.burst(c.at, 0.9, true, c.hit) }
+            return false
+        }
+        .Arm => return b.swing_arm(mut c)
+        _ => return false
+    }
+    true
+}
+
+/// The ability has hold of the hero; `still` when he doesn't walk by himself meanwhile.
+priv fn Battle.grip(mut b: Battle, h: u64, still: bool) {
+    b.leaders[h].busy = true
+    let .Some(i) = b.leader(h) else { return }
+    if !still { return }
+    b.crowd.wx[i] = 0.0
+    b.crowd.wy[i] = 0.0
+}
+
+/// Moves a hero, but never into a wall.
+priv fn Battle.carry(mut b: Battle, h: u64, way: Spot, metres: f32) {
+    let .Some(i) = b.leader(h) else { return }
+    if !(b.outcome is .Fighting) { return }
+    let old = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+    let to = b.ground.settle(old, along(old, way, metres), b.bodies.r[i])
+    b.bodies.x[i] = to.x
+    b.bodies.y[i] = to.y
+    b.bodies.fx[i] = way.x
+    b.bodies.fy[i] = way.y
+}
+
+priv fn leap_time(from: Spot, to: Spot) -> f32 { fmax(between(from, to) / LEAP_PACE, 0.4) }
+
+/// `c` as a leap from one spot to another. It shows where he will land.
+fn leap_to(c: Craft, from: Spot, to: Spot) -> Craft { Craft { from, at: to, dir: towards(from, to), wait: leap_time(from, to), ..c } }
+
+priv fn Battle.leap_on(mut b: Battle, mut c: Craft, here: Spot) -> bool {
+    b.grip(c.by, true)
+    if c.wait > 0.0 {
+        b.carry(c.by, towards(here, c.at), between(here, c.at) * DT / (c.wait + DT))
+        c.part = clampf(1.0 - c.wait / leap_time(c.from, c.at), 0.0, 1.0)
+        b.leaders[c.by].lift = 4.8 * c.part * (1.0 - c.part)
+        return true
+    }
+    b.burst(here, c.radius, true, c.hit)
+    c.left -= 1
+    if c.left == 0 { return false }
+    // On to the next pack, or the same one if there is no other.
+    let range = b.plan.heroes[c.by].range
+    let next = b.prey(here, range)
+    if b.grid.thickest(true, here, range, here, c.radius * 1.5) is .Some(cell) && b.ground.sees(here, centre(cell)) { next = .Some(centre(cell)) }
+    let .Some(it) = next else { return false }
+    c = leap_to(c, here, it)
+    true
+}
+
+/// Out, a while on the spot, and perhaps back to its thrower, cutting on the way.
+priv fn Battle.spin_axe(mut b: Battle, mut c: Craft, here: Spot) -> bool {
+    match c.stage {
+        .Going => {
+            let step = AXE_PACE * DT
+            if between(c.at, c.to) > step {
+                c.at = along(c.at, towards(c.at, c.to), step)
+            } else {
+                c.at = c.to
+                c.stage = .Set
+                c.wait = 0.0
+            }
+        }
+        .Set => {
+            c.part = clampf(1.0 - c.wait / TURN, 0.0, 1.0)
+            if !c.due(TURN) { return true }
+            if c.left > 0 {
+                c.left -= 1
+                let _ = b.sweep(c.at, c.radius, true, Hit { from: c.at, force: c.hit.force * 0.3, ..c.hit }, 100000, MAX_BODIES)
+            } else if c.last { c.stage = .Ending } else { return false }
+        }
+        _ => {
+            if b.leader(c.by) is .None || between(c.at, here) < 0.3 { return false }
+            c.dir = towards(c.at, here)
+            c.at = along(c.at, c.dir, AXE_PACE * DT)
+            b.mow(c.at, c.radius, c.tag, Hit { from: along(c.at, c.dir, -1.0), ..c.hit })
+        }
+    }
+    true
+}
+
+/// Leaves the net of `d` where it fell, for as long as it holds.
+fn Battle.spread_net(mut b: Battle, d: Drop) {
+    b.start(Craft { act: .Net, look: d.look, by: 0, stage: .Set, until: fmax(d.hit.stun, 0.1), at: d.to, radius: d.radius, hit: d.hit })
+}
+
+/// Seconds for an arm of water to rise, to lie where it fell, and for the whole blow.
+const RISE: f32 = 0.5
+const LIE: f32 = 0.65
+const BLOW: f32 = 0.85
+
+/// Up to `n` arms rise from the walls nearest to `pack`, on different sides of it. False if there is no wall.
+fn Battle.raise_arms(mut b: Battle, own: Craft, pack: Spot, n: u64, blows: u32) -> bool {
+    let taken: [bool; 16] = [false; 16]
+    for k in 0..n {
+        let best: f32 = 8.0
+        let side: u64 = 16
+        for r in 0..16u64 {
+            if taken[r] { continue }
+            let far = between(pack, b.reach_out(pack, b.rays[r * 4], best))
+            if far + 0.2 >= best { continue }
+            best = far + 0.2
+            side = r
+        }
+        if side == 16 { return k > 0 }
+        for s in 0..5u64 { taken[(side + 14 + s) % 16] = true }
+        let way = b.rays[side * 4]
+        let root = along(pack, way, best)
+        b.start(Craft {
+            act: .Arm, until: EVER, age: k.to_f32() * -0.15, at: root, to: pack, dir: Spot { x: -way.x, y: -way.y },
+            reach: best, left: blows, hit: Hit { from: root, ..own.hit }, ..own
+        })
+    }
+    true
+}
+
+priv fn Battle.swing_arm(mut b: Battle, mut c: Craft) -> bool {
+    if c.age < RISE {
+        c.stage = .Going
+        c.part = c.age / RISE
+        return true
+    }
+    if c.stage is .Going {
+        c.stage = .Strike
+        c.left -= 1
+        // The wave carries them on, away from the wall it came from.
+        let _ = b.sweep(c.to, c.radius, true, c.hit, 100000, MAX_BODIES)
+        b.show(.Blast { x: c.to.x, y: c.to.y, radius: c.radius })
+    }
+    c.part = clampf((c.age - RISE) / (LIE - RISE), 0.0, 1.0)
+    if c.age >= LIE {
+        c.stage = .Ending
+        c.part = clampf((c.age - LIE) / (BLOW - LIE), 0.0, 1.0)
+    }
+    if c.age < BLOW { return true }
+    c.age = 0.0
+    c.left > 0
+}

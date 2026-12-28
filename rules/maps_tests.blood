@@ -94,3 +94,29 @@ test "every level of a run is somewhere else than the one before, and no two map
     for level in 1..60u32 { assert map_for(level) != map_for(level + 1) && map_for(level) < MAPS }
     for a in 0..MAPS { for b in 0..a { assert map_rows(a) != map_rows(b) && map_name(a) != map_name(b) } }
 }
+
+test "every tower stands on rock with the road in reach, down from the middle, and well apart from the others" {
+    for ix in 0..MAPS {
+        let c = cells(ix)
+        for slot in 0..3u32 {
+            let at = tower_spot(ix, slot)
+            assert at.1 >= 6.5 && at.1 <= 17.0
+            // The nearest road, by the edge of its cell.
+            let near: f32 = 99.0
+            for i in 0..c.len() {
+                if c[i] == HASH { continue }
+                let left = (i % MAP_W).to_f32() * 0.5
+                let top = (i / MAP_W).to_f32() * 0.5
+                let dx = at.0 - std.f32.clamp(at.0, left, left + 0.5)
+                let dy = at.1 - std.f32.clamp(at.1, top, top + 0.5)
+                near = std.f32.min(near, std.f32.sqrt(dx * dx + dy * dy))
+            }
+            // Rock all round its foot, and road for the shortest reach of a tower.
+            std.test.assert_eq("spot $slot of ${map_name(ix)}", near >= 0.5 && near < 2.4, true)
+            for other in 0..slot {
+                let o = tower_spot(ix, other)
+                assert std.f32.sqrt((at.0 - o.0) * (at.0 - o.0) + (at.1 - o.1) * (at.1 - o.1)) >= 2.0
+            }
+        }
+    }
+}

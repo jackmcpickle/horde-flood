@@ -1,0 +1,72 @@
+/// The life of a phone, without one: a clock that the test drives and files in memory.
+namespace ios
+
+priv const FOLDER: str = "/var/mobile/save"
+
+/// Opens the game on an iPhone SE, with nothing drawn: the first picture takes seconds in a test build.
+priv fn begin() -> Phone needs { std.sys.Fs, std.sys.Clock } {
+    let p = Phone.open(FOLDER)
+    p.w = 375.0
+    p.h = 667.0
+    let shell = ui.FakeShell {}
+    p.surface.window = ui.Scene.new<game.Msg>(375.0, 667.0)
+    let _ = p.surface.window.step_with(p.app, mut shell, ui.OutlineText {}, game.draw)
+    p
+}
+
+test "leaving saves at once, and coming back is paid for the time away" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let p = begin()
+        p.app.player.profile.killed(.Orc, 5000.0)
+        let slot = game.Deed.BuyLevels { slot: 0, lot: .Max }
+        let _ = game.on(mut p.app, .Did(slot), ui.Cmds.new<game.Msg>())
+        // Half a second since the last frame, so that there is an income to be paid by.
+        std.sys.Clock.TestControl.advance(std.time.millis(500))
+        p.leave()
+        let level: u32 = p.app.player.profile.army()[0].level
+        assert level > 5
+        // The system ended the game in the meantime, so it starts from the file.
+        std.sys.Clock.TestControl.advance(std.time.millis(7_200_000))
+        let q = Phone.open(FOLDER)
+        assert q.app.player.profile.army()[0].level == level && q.app.player.profile.offline_cash() > 0.0
+    }
+}
+
+test "a save that can't be read is never written over" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Fs.make_dir_all("/var/mobile")?
+        std.sys.Fs.write(FOLDER, [1])?
+        let p = Phone.open(FOLDER)
+        p.leave()
+        assert p.app.save_trouble.contains("nothing will be saved") && std.sys.Fs.read(FOLDER)? == [1]
+    }
+}
+
+test "two fingers zoom where they are, and only on the field" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let p = begin()
+        p.pinch(187.5, 600.0, 2.0)
+        assert p.app.field.camera.zoom == 1.0
+        for wild in [0.0f32, -1.0, std.f32.NAN] { p.pinch(187.5, 100.0, wild) }
+        assert p.app.field.camera.zoom == 1.0
+        let width = game.field_width(375.0, 667.0, .Army)
+        let (px, py) = game.pixel_at(150.0 - (375.0 - width) / 2.0, 100.0, width)
+        let before = p.app.field.camera.to_world(px, py)
+        p.pinch(150.0, 100.0, 1.6)
+        let after = p.app.field.camera.to_world(px, py)
+        assert std.f32.abs(p.app.field.camera.zoom - 1.6) < 0.001
+        assert std.f32.abs(after.0 - before.0) < 0.01 && std.f32.abs(after.1 - before.1) < 0.01
+    }
+}
+
+test "a pinch does nothing under a card" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let p = begin()
+        p.app.asked = .Some(.Prestige)
+        p.surface.window.invalidate()
+        let shell = ui.FakeShell {}
+        let _ = p.surface.window.step_with(p.app, mut shell, ui.OutlineText {}, game.draw)
+        p.pinch(187.5, 100.0, 2.0)
+        assert p.app.field.camera.zoom == 1.0
+    }
+}

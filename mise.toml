@@ -54,6 +54,18 @@ depends = ["check", "lint:blood", "lint:shell", "spell", "secrets"]
 description = "Release build of the game: build/horde-flood"
 run = "mkdir -p build && blood build --release game.main -o build/horde-flood"
 
+[tasks."ios:build"]
+description = "Build the iPhone app for the device, unsigned, and check the bundle"
+run = "sh ios/build.sh"
+
+[tasks."ios:check"]
+description = "Play the iPhone app's own code on this Mac and hold its pictures against the Mac game's"
+run = "sh ios/harness/harness.sh"
+
+[tasks."ios:install"]
+description = "Sign the app with your Apple account and install it on your iPhone; see README.md"
+run = "sh ios/install.sh"
+
 [tasks.docker]
 description = "Check, test and lint on Linux, in a container"
 run = "sh tools/docker.sh"

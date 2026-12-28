@@ -20,17 +20,25 @@ pub enum Deed {
     ClaimQuest(u64)
     OpenChest
     ClaimAway
+    SummonHeroes(rules.Pull)
+    LevelHero(rules.Hero)
+    EquipHero { slot: u64, hero: rules.Hero }
+    BuyHeroSlot
+    SummonTowers(rules.Pull)
+    EquipTower { slot: u64, tower: rules.Tower }
+    BuyTowerSlot
 }
 
 /// What a deed brought that the player should hear of.
 @derive(Eq)
 pub enum Fruit {
     Nothing
-    Gems(u64)
-    Cash(f64)
+    Won { cash: f64, prize: rules.Prize }
     /// Crowns, for a run that is over.
     NewRun(u64)
     Skills(Vec<rules.Skill>)
+    Heroes(Vec<rules.Hero>)
+    Towers(Vec<rules.Tower>)
 }
 
 pub fn Deed.perform(d: Deed, mut p: rules.Profile) -> Fruit fails { rules.Refusal } {
@@ -49,11 +57,33 @@ pub fn Deed.perform(d: Deed, mut p: rules.Profile) -> Fruit fails { rules.Refusa
         .BuyStep(s) => { let _ = p.buy_step(s)? }
         .Prestige => { return .NewRun(p.prestige()?) }
         .Travel(zone) => { return .NewRun(p.travel(zone)?) }
-        .ClaimQuest(ix) => { return .Gems(p.claim_quest(ix)?) }
-        .OpenChest => { return match p.open_chest()? { .Gems(n) => .Gems(n), .Cash(x) => .Cash(x) } }
-        .ClaimAway => { return .Cash(p.claim_offline()?) }
+        .ClaimQuest(ix) => {
+            let before = purse(p)
+            let _ = p.claim_quest(ix)?
+            return .Won { cash: 0.0, prize: since(before, p) }
+        }
+        .OpenChest => {
+            let before = purse(p)
+            let cash = if p.open_chest()? is .Cash(x) { x } else { 0.0 }
+            return .Won { cash, prize: since(before, p) }
+        }
+        .ClaimAway => { return .Won { cash: p.claim_offline()?, prize: rules.Prize {} } }
+        .SummonHeroes(pull) => { return .Heroes(p.summon_heroes(pull)?) }
+        .LevelHero(h) => p.level_hero(h)?
+        .EquipHero { slot, hero } => p.equip_hero(slot, hero)?
+        .BuyHeroSlot => p.buy_hero_slot()?
+        .SummonTowers(pull) => { return .Towers(p.summon_towers(pull)?) }
+        .EquipTower { slot, tower } => p.equip_tower(slot, tower)?
+        .BuyTowerSlot => p.buy_tower_slot()?
     }
     .Nothing
+}
+
+priv fn purse(p: rules.Profile) -> rules.Prize { rules.Prize { gems: p.gems(), medals: p.medals(), tokens: p.tokens() } }
+
+/// What a deed that only pays has added to the purse.
+priv fn since(before: rules.Prize, p: rules.Profile) -> rules.Prize {
+    rules.Prize { gems: p.gems() - before.gems, medals: p.medals() - before.medals, tokens: p.tokens() - before.tokens }
 }
 
 /// Performs a deed whose fruit nobody waits for. Returns why it was refused, if it was.
@@ -118,6 +148,36 @@ pub fn Deed.refusal(d: Deed, p: rules.Profile) -> Option<rules.Refusal> {
         }
         .OpenChest => match p.chest() { .Ready => .None, .Waiting(_) => .Some(.ChestNotReady), .Gone => .Some(.NoChestsToday) }
         .ClaimAway => short_of(p.offline_cash() <= 0.0, .NothingToClaim)
+        .SummonHeroes(pull) => {
+            if p.heroes_closed() is .Some(r) { return .Some(r) }
+            short_of(p.hero_price(pull) > p.gems(), .NotEnoughGems)
+        }
+        .LevelHero(h) => {
+            if p.heroes_closed() is .Some(r) { return .Some(r) }
+            let .Some(card) = p.hero(h) else { return .Some(.HeroUnknown) }
+            if card.level >= rules.MAX_HERO_LEVEL { return .Some(.Maxed) }
+            if card.level >= rules.level_cap(card.stars()) { .Some(.StarNeeded) } else { short_of(rules.medal_price(card.level) > p.medals(), .NotEnoughMedals) }
+        }
+        .EquipHero { slot, hero } => {
+            if p.heroes_closed() is .Some(r) { return .Some(r) }
+            if p.hero(hero) is .None { .Some(.HeroUnknown) } else { short_of(slot >= p.hero_slots().len(), .SlotClosed) }
+        }
+        .BuyHeroSlot => {
+            if p.heroes_closed() is .Some(r) { return .Some(r) }
+            if p.hero_slot_price() is .Some(price) { short_of(price > p.gems(), .NotEnoughGems) } else { .Some(.AllSlotsOpen) }
+        }
+        .SummonTowers(pull) => {
+            if p.towers_closed() is .Some(r) { return .Some(r) }
+            short_of(p.tower_price(pull) > p.tokens(), .NotEnoughTokens)
+        }
+        .EquipTower { slot, tower } => {
+            if p.towers_closed() is .Some(r) { return .Some(r) }
+            if p.tower(tower) is .None { .Some(.TowerUnknown) } else { short_of(slot >= p.tower_slots().len(), .SlotClosed) }
+        }
+        .BuyTowerSlot => {
+            if p.towers_closed() is .Some(r) { return .Some(r) }
+            if p.tower_slot_price() is .Some(price) { short_of(price > p.gems(), .NotEnoughGems) } else { .Some(.AllSlotsOpen) }
+        }
     }
 }
 

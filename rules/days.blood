@@ -61,7 +61,8 @@ pub fn Profile.claim_offline(mut p: Profile) -> f64 fails { Refusal } {
     cash
 }
 
-/// Claims a finished quest and returns its gems. The last of the day pays the day's bonus too.
+/// Claims a finished quest and returns its gems. The last of the day pays the day's bonus too, and
+/// `day_extra` besides.
 pub fn Profile.claim_quest(mut p: Profile, ix: u64) -> u64 fails { Refusal } {
     if ix >= DAILY { fail .NoSuchQuest }
     if p.quests[ix].progress is .Claimed { fail .QuestClaimed }
@@ -71,6 +72,7 @@ pub fn Profile.claim_quest(mut p: Profile, ix: u64) -> u64 fails { Refusal } {
     for q in p.quests { if !(q.progress is .Claimed) { left += 1 } }
     let gems = if left == 0 { QUEST_GEMS + DAY_GEMS } else { QUEST_GEMS }
     add_gems(mut p, gems)
+    if left == 0 { award(mut p, p.day_extra()) }
     gems
 }
 
@@ -91,11 +93,13 @@ pub fn Profile.chest(p: Profile) -> Chest {
     if p.chest_wait > 0.0 { .Waiting(p.chest_wait) } else { .Ready }
 }
 
+/// Opens the chest and returns what is in it. It pays `chest_extra` besides.
 pub fn Profile.open_chest(mut p: Profile) -> Loot fails { Refusal } {
     match p.chest() { .Ready => {}, .Waiting(_) => { fail .ChestNotReady }, .Gone => { fail .NoChestsToday } }
     p.chests += 1
     p.chest_wait = CHEST_SECONDS
     tally(mut p, .ChestsOpened, 1.0)
+    award(mut p, p.chest_extra())
     let rng = draw_luck(mut p)
     let cash = p.rate * 30.0 * 14.0
     // Without an income yet the cash would be nothing, so the chest holds gems.

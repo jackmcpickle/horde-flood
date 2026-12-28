@@ -8,16 +8,18 @@ priv enum Slip {
     None
     /// A refused purchase takes the cash anyway.
     Credit
-    /// A refused purchase still costs a gem.
-    RefusalCosts
+    /// A refused purchase still costs a gem, or a medal.
+    RefusalCosts, RefusalCostsMedal
     /// A purchase forgets to take its price.
     FreeLevels
     /// Offline cash never counts for the crowns.
     CashFromNowhere
     /// A prestige takes crowns, a skill or an upgrade with it.
-    LosesCrowns, LosesSkill, LosesUpgrade
+    LosesCrowns, LosesSkill, LosesUpgrade, LosesHeroes, LosesTowers
     /// An upgrade replaces attack speed instead of adding to it.
     SlowsArmy
+    /// A summoned tower takes the place of a hero.
+    TowerCostsHero
 }
 
 @derive(Copy, Eq)
@@ -25,7 +27,7 @@ priv enum Did { Spent, Restarted, Lived }
 
 /// One random thing a player, a battle or the clock can do.
 priv fn act(mut p: Profile, mut t: std.Tape) -> Did fails { Refusal } {
-    match t.pick(23) {
+    match t.pick(30) {
         0 | 1 => { let _ = p.buy_levels(t.pick(4), .One)? }
         2 => { let _ = p.buy_levels(t.pick(4), .Ten)? }
         3 => { let _ = p.buy_levels(t.pick(4), .Max)? }
@@ -64,6 +66,11 @@ priv fn act(mut p: Profile, mut t: std.Tape) -> Did fails { Refusal } {
             p.pass(t.pick(100).to_f64() / 10.0, p.seen + t.pick(30000))
             return .Lived
         }
+        22 => { let _ = p.summon_heroes(if t.bool() { .One } else { .Ten })? }
+        23 => { let _ = p.summon_towers(if t.bool() { .One } else { .Ten })? }
+        24 => { p.level_hero(HEROES[t.pick(15)])? }
+        25 => { if t.bool() { p.equip_hero(t.pick(3), HEROES[t.pick(15)])? } else { p.equip_tower(t.pick(3), TOWERS[t.pick(15)])? } }
+        26 => { if t.bool() { p.buy_hero_slot()? } else { p.buy_tower_slot()? } }
         _ => {
             for _ in 0..t.pick(12) { let _ = p.level_cleared() }
             if t.pick(4) == 0 { p.base_lost() }
@@ -74,12 +81,15 @@ priv fn act(mut p: Profile, mut t: std.Tape) -> Did fails { Refusal } {
     .Spent
 }
 
-/// A player with some crowns and gems, and random luck.
+/// A player with some of every treasure, and random luck. Half of them have cleared zone 1.
 priv fn someone(mut t: std.Tape) -> Profile {
     let p = Profile.new(t.pick(1000), NOON)
-    p.set_flags(Flags { taps: true })
+    p.set_flags(Flags { taps: true, champions: true })
+    if t.bool() { win(mut p, 20) }
     p.crowns = t.pick(5000)
     p.gems = t.pick(3000)
+    p.medals = t.pick(500)
+    p.tokens = t.pick(3000)
     p
 }
 
@@ -91,6 +101,13 @@ priv fn strength(p: Profile) -> Vec<f64> {
         let cast = (try p.spell(s)).ok()
         out.push(if cast is .Some(c) { c.damage.to_f64() + c.seconds.to_f64() } else { 0.0 })
     }
+    let (damage, health) = (p.army_damage(), p.army_health())
+    for h in HEROES {
+        let c = h.champion(p.hero(h) ?? HeroCard {}, damage, health)
+        let n = if p.hero(h) is .Some(_) { 1.0f32 } else { 0.0 }
+        for x in [c.stats.hp, c.stats.damage, 1.0 / c.stats.interval, 1.0 / c.cooldown, c.power, c.radius, c.aura] { out.push((x * n).to_f64()) }
+    }
+    for w in TOWERS { out.push(if p.tower(w) is .Some(c) { w.turret(c, 0, damage).power.to_f64() } else { 0.0 }) }
     for slot in 0..p.army().len() {
         let s = p.soldier_stats(slot)
         out.push(p.bodies(slot))
@@ -112,11 +129,15 @@ priv fn kept(before: Profile, after: Profile) -> bool {
     after.crowns >= before.crowns && after.gems == before.gems && after.skills == before.skills && after.slots == before.slots
         && after.summons == before.summons && after.ranks == before.ranks && after.revealed == before.revealed
         && after.paths == before.paths && after.cleared == before.cleared && after.chests == before.chests
+        && after.medals == before.medals && after.tokens == before.tokens && after.honoured == before.honoured
+        && after.heroes == before.heroes && after.hero_slots == before.hero_slots && after.hero_summons == before.hero_summons
+        && after.towers == before.towers && after.tower_slots == before.tower_slots && after.tower_summons == before.tower_summons
 }
 
 priv fn slip_on_refusal(mut p: Profile, slip: Slip) {
     if slip is .Credit { p.cash -= 10.0 }
     if slip is .RefusalCosts && p.gems > 0 { p.gems -= 1 }
+    if slip is .RefusalCostsMedal && p.medals > 0 { p.medals -= 1 }
 }
 
 priv fn slip_on_action(mut p: Profile, before: Profile, did: Did, slip: Slip) {
@@ -126,6 +147,9 @@ priv fn slip_on_action(mut p: Profile, before: Profile, did: Did, slip: Slip) {
         .LosesCrowns => { if did is .Restarted { p.crowns = before.crowns / 2 } }
         .LosesSkill => { if did is .Restarted { p.skills = [.Unknown; 15] } }
         .LosesUpgrade => { if did is .Restarted { p.ranks[2] = 0 } }
+        .LosesHeroes => { if did is .Restarted { p.heroes = [.None; 15] } }
+        .LosesTowers => { if did is .Restarted { p.towers = [.None; 15] } }
+        .TowerCostsHero => { if p.towers != before.towers { p.heroes = [.None; 15] } }
         .SlowsArmy => { if p.path(.Warrior) != before.path(.Warrior) { p.ranks[Upgrade.AttackSpeed.ix()] = 0 } }
         _ => {}
     }
@@ -138,7 +162,7 @@ priv fn lawful(p: Profile, before: Profile, did: Did) -> bool {
     match did {
         .Restarted => kept(before, p)
         // Something was paid, and nothing got weaker for it.
-        .Spent => no_weaker(strength(before), strength(p)) && p.cash <= before.cash && p.crowns <= before.crowns
+        .Spent => no_weaker(strength(before), strength(p)) && p.cash <= before.cash && p.crowns <= before.crowns && p.medals <= before.medals && p.tokens <= before.tokens
         .Lived => p.crowns == before.crowns
     }
 }
@@ -186,6 +210,28 @@ test "levels are paid for in full" {
     verify.property(seed: 12, trials: 200, name: "paid") { mut t => levels_are_paid(mut t, .None) }
 }
 
+/// Hero levels and summons must be paid for in full, each from its own purse. `free` plants the mistake.
+priv fn heroes_are_paid(mut t: std.Tape, free: bool) -> bool {
+    let p = commander()
+    p.medals = t.pick(200)
+    p.tokens = t.pick(1200)
+    p.gems = t.pick(1200)
+    let before = p.clone()
+    let h = if t.bool() { Hero.Wick } else { Hero.Umbo }
+    let level = if p.hero(h) is .Some(c) { c.level } else { 0 }
+    let raised = (try p.level_hero(h)).is_ok()
+    if free { p.medals = before.medals }
+    let heroes = (try p.summon_heroes(.Ten)).is_ok()
+    let towers = (try p.summon_towers(.One)).is_ok()
+    before.medals - p.medals == (if raised { medal_price(level) } else { 0 }) && raised == (before.medals >= medal_price(level))
+        && before.gems - p.gems == (if heroes { 900 } else { 0 }) && heroes == (before.gems >= 900)
+        && before.tokens - p.tokens == (if towers { 100 } else { 0 }) && towers == (before.tokens >= 100)
+}
+
+test "hero levels and summons are paid for in full" {
+    verify.property(seed: 15, trials: 100, name: "hero paid") { mut t => heroes_are_paid(mut t, false) }
+}
+
 /// Levels that a cash pile buys in one press, and one press at a time.
 @derive(Copy, Eq, Show)
 priv struct Pile { slot: u64, level: u32, cash: f64 }
@@ -214,6 +260,20 @@ test "max buys exactly the levels that buying one at a time would" {
     )
 }
 
+/// The bonus of everything owned, by the text of the balance document.
+priv fn slow_bonus(p: Profile) -> f64 {
+    let all: f64 = 1.0
+    for i in 0..15u64 {
+        let rarity = (i / 3).to_f64()
+        if p.heroes[i] is .Some(c) {
+            let x = 3.0 * rarity + c.stars().to_f64() / 5.0 + 3.0 * (c.level - 1).to_f64() / 49.0
+            all *= std.f64.pow(1.0 + 0.2166 * std.f64.pow(1.2, x), 0.8)
+        }
+        if p.towers[i] is .Some(c) { all *= 1.0 + 0.17 * std.f64.pow(1.68, rarity) + 0.038 * c.stars().to_f64() }
+    }
+    all
+}
+
 /// Every upgrade worked out from the text of the balance document, one body at a time.
 priv fn slow_damage(p: Profile) -> f64 {
     let sum: f64 = 0.0
@@ -225,33 +285,41 @@ priv fn slow_damage(p: Profile) -> f64 {
         for l in 2..=p.army[slot].level { if l % 25 == 0 { star *= 1.3 } }
         sum += kind.stats().damage.to_f64() * step * star * slot_power(slot) * p.value(.DamageMultiplier)
     }
-    sum
+    sum * slow_bonus(p)
 }
 
-/// `forgetful` plants a mistake: the army's stars are left out of the sum.
-priv fn damage_adds_up(mut t: std.Tape, forgetful: bool) -> bool {
+/// What `damage_adds_up` is made to get wrong.
+@derive(Copy, Eq)
+priv enum Lapse { None, NoStars, BonusTwice }
+
+priv fn damage_adds_up(mut t: std.Tape, lapse: Lapse) -> bool {
     let p = someone(mut t)
     for _ in 0..t.pick(60) { let _ = try act(mut p, mut t) }
     let slow = slow_damage(p)
     let tap = slow * 0.4 * p.value(.HeavyHand)
-    if forgetful { for i in 0..p.army.len() { p.army[i].level = std.num.min(p.army[i].level, STAR_LEVELS - 1) } }
-    near(p.army_damage(), slow, 1.0e-5) && near(p.tap().damage.to_f64(), tap, 1.0e-5)
+    if lapse is .NoStars { for i in 0..p.army.len() { p.army[i].level = std.num.min(p.army[i].level, STAR_LEVELS - 1) } }
+    let got = p.army_damage() * (if lapse is .BonusTwice { p.owned_power() } else { 1.0 })
+    near(got, slow, 1.0e-5) && near(p.tap().damage.to_f64(), tap, 1.0e-5)
 }
 
 test "Army Damage agrees with adding it up by hand" {
-    verify.property(seed: 14, trials: 60, name: "army damage") { mut t => damage_adds_up(mut t, false) }
+    verify.property(seed: 14, trials: 60, name: "army damage") { mut t => damage_adds_up(mut t, .None) }
 }
 
 test "every law catches the mistakes planted for it" {
-    let slips: [Slip; 7] = [.Credit, .RefusalCosts, .CashFromNowhere, .LosesCrowns, .LosesSkill, .LosesUpgrade, .SlowsArmy]
+    let slips: [Slip; 11] = [.Credit, .RefusalCosts, .CashFromNowhere, .LosesCrowns, .LosesSkill, .LosesUpgrade, .SlowsArmy, .RefusalCostsMedal, .LosesHeroes, .LosesTowers, .TowerCostsHero]
     for slip in slips {
         let proof = verify.check(.{ seed: 11, trials: 300, shrink_replays: 0, name: "life" }) { mut t => life(mut t, slip) }
         verify.breaks("$slip", proof, .{}).assert_caught()
     }
     let free = verify.check(.{ seed: 12, trials: 200, shrink_replays: 0, name: "paid" }) { mut t => levels_are_paid(mut t, .FreeLevels) }
     verify.breaks("FreeLevels", free, .{}).assert_caught()
-    let starless = verify.check(.{ seed: 14, trials: 60, shrink_replays: 0, name: "army damage" }) { mut t => damage_adds_up(mut t, true) }
+    let starless = verify.check(.{ seed: 14, trials: 60, shrink_replays: 0, name: "army damage" }) { mut t => damage_adds_up(mut t, .NoStars) }
     verify.breaks("stars forgotten", starless, .{}).assert_caught()
+    let twice = verify.check(.{ seed: 14, trials: 60, shrink_replays: 0, name: "army damage" }) { mut t => damage_adds_up(mut t, .BonusTwice) }
+    verify.breaks("the owned bonus counted twice", twice, .{}).assert_caught()
+    let gift = verify.check(.{ seed: 15, trials: 100, shrink_replays: 0, name: "hero paid" }) { mut t => heroes_are_paid(mut t, true) }
+    verify.breaks("free hero levels", gift, .{}).assert_caught()
     let short = verify.check_compare<Pile, u32>(
         .{ name: "max", seed: 13, trials: 300, shrink_replays: 0 }
         { mut t: std.Tape => some_pile(mut t) }

@@ -148,6 +148,13 @@ test "only a change asks for a new picture" {
     assert f.stale && std.f32.abs(f.unpainted - 0.2) < 0.001
 }
 
+test "a field that gave its memory back asks for a new picture" {
+    let f = Field.new(Player.new(1, 0).profile.plan(1))
+    f.stale = false
+    f.forget()
+    assert f.stale && f.painter.is_empty()
+}
+
 test "frame costs are summed up in milliseconds" {
     let costs = [n * 1_000_000 for n in 1..=100u64]
     assert summary(mut costs) == "100 frames: median 50.00 ms, 95% under 95.00 ms, worst 100.00 ms"
@@ -160,7 +167,10 @@ test "checks without a person are asked for by name" {
         std.sys.Env.TestControl.set("HORDE_SIZE", "320x600")
         std.sys.Env.TestControl.set("HORDE_TAB", "map")
         std.sys.Env.TestControl.set("HORDE_ZOOM", "4")
+        std.sys.Env.TestControl.set("HORDE_SAVE", "/from")
+        std.sys.Env.TestControl.set("HORDE_KEEP", "/to")
         let e = errand() ?? Errand {}
+        assert e.save == .Some("/from") && e.keep == .Some("/to")
         assert e.shot is .None && e.seconds == 5 && e.w == 320.0 && e.h == 600.0 && e.tab is .Map && e.zoom == .Some(4.0) && !e.sample
     }
 }
@@ -191,7 +201,7 @@ test "closing the window saves, and pays for the time since the last frame" {
         a.field.stale = false
         assert sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
         live(mut sh, mut a, .Some(FOLDER))
-        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len()
+        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len() + rules.HEROES.len() + rules.TOWERS.len()
         assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
     }
 }

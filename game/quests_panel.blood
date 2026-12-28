@@ -4,8 +4,9 @@ namespace game
 pub fn quests_rows(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
     v.row("chest", slab(mut v)) { mut v =>
+        let extra = prize(p.chest_extra())
         let (main, story) = match p.chest() {
-            .Ready => ("Open", "Gems, or a pile of cash")
+            .Ready => ("Open", if extra.is_empty() { "Gems, or a pile of cash" } else { "Gems or cash, $extra" })
             .Waiting(left) => (rules.fmt_time(std.f64.ceil(left)), "The next one is on its way")
             .Gone => ("Done", rules.Refusal.NoChestsToday.text())
         }
@@ -14,7 +15,7 @@ pub fn quests_rows(a: App, mut v: ui.View<Msg>, w: f32) {
     }
     let quests = p.quests()
     for i in 0..quests.len { v.row_ix(i, slab(mut v)) { mut v => quest(a, mut v, i, quests[i], w) } }
-    note(mut v, "all", "Claim all ${rules.DAILY} for ${gems(rules.DAY_GEMS)} more. New quests come every day.")
+    note(mut v, "all", "Claim all ${rules.DAILY} for ${prize(rules.Prize { gems: rules.DAY_GEMS, ..p.day_extra() })}. New quests come every day.")
 }
 
 priv fn quest(a: App, mut v: ui.View<Msg>, i: u64, q: rules.Quest, w: f32) {

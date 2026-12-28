@@ -7,7 +7,7 @@ namespace sim
 pub const PAD: u64 = 4
 
 /// 1 for the lanes of a last, partly filled load that belong to the run.
-const PART: [[f32; 4]; 4] = [[1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 0.0]]
+const PART: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 0.0]]
 
 /// The runs of `Grid.order` that hold everybody near one cell.
 @derive(Copy)
@@ -29,7 +29,7 @@ fn Crowd.press(mut c: Crowd, g: Grid) {
 }
 
 priv fn around(g: Grid, x: u64, y: u64) -> Runs {
-    let r = Runs { from: [0, 0, 0, 0, 0, 0], to: [0, 0, 0, 0, 0, 0], n: 0 }
+    let r = Runs { from: [0; 6], to: [0; 6], n: 0 }
     let left = if x == 0 { 0 } else { x - 1 }
     let right = std.num.min(x + 2, COLS)
     for side in 0..2u64 {
@@ -77,7 +77,7 @@ priv fn Crowd.press_one(mut c: Crowd, k: u64, runs: Runs) {
             let lap = over(pr + std.simd.f32x4.load_slice(c.r, j) - d, none)
             let at = over(tiny - d2, none)
             if to - j < 4 {
-                let part = std.simd.f32x4.from_array(PART[to - j])
+                let part = std.simd.f32x4.from_array(PART[to - j - 1])
                 lap = lap * part
                 at = at * part
             }

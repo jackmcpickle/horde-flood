@@ -111,13 +111,14 @@ pub fn summoner_after(made: u64) -> SummonerLevel {
     at
 }
 
-/// The skill for `luck` (0 to 99, which picks the rarity) and `which` (0 to 2) at a summoner level.
-pub fn drawn(level: u32, luck: u64, which: u64) -> Skill {
+/// The place in a table of three each per rarity, such as `SKILLS`, for `luck` (0 to 99, which picks the
+/// rarity) and `which` (0 to 2) at a summoner level.
+pub fn drawn(level: u32, luck: u64, which: u64) -> u64 {
     let left = luck
     for r in 0..RARITIES.len() {
         let chance = SUMMONER[(level - 1).to_u64()].chance[r]
-        if left < chance { return SKILLS[r * PER_RARITY + which] }
+        if left < chance { return r * PER_RARITY + which }
         left -= chance
     }
-    SKILLS[which]
+    which
 }
