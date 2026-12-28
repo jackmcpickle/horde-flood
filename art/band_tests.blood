@@ -1,0 +1,144 @@
+/// Bands, pools and crescents against plain ways of drawing them: every pixel looked at, one at a time.
+namespace art
+
+@derive(Copy, Eq, Show)
+struct Stroke { ax: f32, ay: f32, bx: f32, by: f32, wa: f32, wb: f32, soft: bool, alpha: f32, cover: f32 }
+
+fn eighth(mut t: std.Tape, lo: i64, hi: i64) -> f32 { t.int_span(lo, hi).to_f32() / 8.0 }
+
+fn any_stroke(mut t: std.Tape) -> Stroke {
+    Stroke {
+        ax: eighth(mut t, -80, 280), ay: eighth(mut t, -80, 200), bx: eighth(mut t, -80, 280), by: eighth(mut t, -80, 200)
+        wa: eighth(mut t, 0, 40), wb: eighth(mut t, 0, 40), soft: t.bool(), alpha: eighth(mut t, 0, 8), cover: eighth(mut t, 0, 8)
+    }
+}
+
+fn inner_clip() -> Clip { Clip { at: 0, stride: TW, x0: 2, y0: 1, x1: TW - 1, y1: TH } }
+
+fn stroke_drawn(s: Stroke) -> Vec<u8> {
+    let v = board()
+    let _ = band(mut v, inner_clip(), s.ax, s.ay, s.bx, s.by, s.wa, s.wb, if s.soft { .Soft } else { .Hard }, 0x40a0ff, s.alpha, s.cover)
+    v
+}
+
+/// Light of strength `a` on one pixel, from the definition.
+fn plain_glow(mut v: Vec<u8>, x: i64, y: i64, ink: [f32; 3], a: f32, cover: f32) {
+    for i in 0..3u64 {
+        let at = (y * TW + x).to_u64() * 4 + i
+        let keep = 256 - (a * cover * 256.0).to_u32()
+        v[at] = std.num.min(v[at].to_u32() * keep / 256 + (ink[i] * a).to_u32(), 255).to_u8()
+    }
+}
+
+fn stroke_plain(s: Stroke, bug: Bug) -> Vec<u8> {
+    let v = board()
+    if s.alpha <= 0.004 { return v }
+    let (ex, ey) = (s.bx - s.ax, s.by - s.ay)
+    for y in 1..TH { for x in 2..(if bug == .Edge { TW } else { TW - 1 }) {
+        let (px, py) = (x.to_f32() + 0.5 - s.ax, y.to_f32() + 0.5 - s.ay)
+        let t = unit((px * ex + py * ey) * (1.0 / (ex * ex + ey * ey).max(0.001)))
+        let (qx, qy) = (px - ex * t, py - ey * t)
+        let d2 = qx * qx + qy * qy
+        // The planted mistake: one width all along.
+        let w = if bug == .Late { s.wa } else { s.wa + (s.wb - s.wa) * t }
+        let a = if s.soft {
+            let u = (1.0 - d2 / (w * w).max(0.25)).max(0.0)
+            u * u
+        } else { unit(w + 0.5 - d2.sqrt()) }
+        plain_glow(mut v, x, y, [64.0, 160.0, 255.0], a * s.alpha, s.cover)
+    } }
+    v
+}
+
+@derive(Copy, Eq, Show)
+struct Arc { x: f32, y: f32, r: f32, width: f32, turn: u64, wide: f32, alpha: f32, cover: f32 }
+
+fn any_arc(mut t: std.Tape) -> Arc {
+    Arc {
+        x: eighth(mut t, -80, 280), y: eighth(mut t, -80, 200), r: eighth(mut t, 0, 160), width: t.uint_span(1, 10).to_f32() / 10.0
+        turn: t.pick(16), wide: eighth(mut t, -4, 7), alpha: eighth(mut t, 0, 8), cover: eighth(mut t, 0, 8)
+    }
+}
+
+fn arc_drawn(c: Arc) -> Vec<u8> {
+    let v = board()
+    let (s, k) = std.f32.sin_cos(c.turn.to_f32() * 0.3927)
+    let _ = crescent(mut v, inner_clip(), c.x, c.y, c.r, c.width, k, s, c.wide, 0x40a0ff, c.alpha, c.cover)
+    v
+}
+
+fn arc_plain(c: Arc, bug: Bug) -> Vec<u8> {
+    let v = board()
+    if c.r <= 1.0 || c.alpha <= 0.004 { return v }
+    let (s, k) = std.f32.sin_cos(c.turn.to_f32() * 0.3927)
+    for y in 1..TH { for x in 2..(if bug == .Edge { TW } else { TW - 1 }) {
+        let (dx, dy) = (x.to_f32() + 0.5 - c.x, y.to_f32() + 0.5 - c.y)
+        let d2 = dx * dx + dy * dy
+        let u = (1.0 - d2 / (c.r * c.r)).max(0.0)
+        // The planted mistake: a whole ring.
+        let part = if bug == .Late { 1.0 } else { unit(((dx * k + dy * s) / d2.sqrt().max(0.5) - c.wide) / (1.0 - c.wide) * 1.6) }
+        plain_glow(mut v, x, y, [64.0, 160.0, 255.0], ring_at(u, c.width) * part * c.alpha, c.cover)
+    } }
+    v
+}
+
+fn pool_drawn(c: Arc) -> Vec<u8> {
+    let v = board()
+    let _ = pool(mut v, inner_clip(), c.x, c.y, c.r, 0x40a0ff, c.alpha)
+    v
+}
+
+fn pool_plain(c: Arc, bug: Bug) -> Vec<u8> {
+    let v = board()
+    if c.r <= 0.5 || c.alpha <= 0.004 { return v }
+    let ink = pool_ink(0x40a0ff, c.alpha)
+    for y in 1..TH { for x in 2..(if bug == .Edge { TW } else { TW - 1 }) {
+        let dy = y.to_f32() + 0.5 - c.y
+        let half2 = c.r * c.r - dy * dy
+        if half2 <= 0.0 { continue }
+        // A pixel is in when its middle is.
+        let (from, to) = ((c.x - half2.sqrt() + 0.5).floor(), (c.x + half2.sqrt() + 0.5).floor() + (if bug == .Late { 1.0 } else { 0.0 }))
+        if x.to_f32() < from || x.to_f32() >= to { continue }
+        let at = (y * TW + x).to_u64() * 4
+        let now = over(ink, word(v, at))
+        put(mut v, at, now)
+    } }
+    v
+}
+
+test "a band four pixels at a time, past what it cannot touch, is the band of every pixel" (seed: u64) {
+    verify.compare<Stroke, Vec<u8>>(.{ name: "band", seed, trials: 60 }, { mut t: std.Tape => any_stroke(mut t) },
+        { s: Stroke => stroke_drawn(s) }, { s: Stroke => stroke_plain(s, .None) })
+}
+
+test "so is a crescent, and so is a pool" (seed: u64) {
+    verify.compare<Arc, Vec<u8>>(.{ name: "crescent", seed, trials: 60 }, { mut t: std.Tape => any_arc(mut t) },
+        { c: Arc => arc_drawn(c) }, { c: Arc => arc_plain(c, .None) })
+    verify.compare<Arc, Vec<u8>>(.{ name: "pool", seed, trials: 60 }, { mut t: std.Tape => any_arc(mut t) },
+        { c: Arc => pool_drawn(c) }, { c: Arc => pool_plain(c, .None) })
+}
+
+test "these comparisons notice a slipped edge and a wrong shape" {
+    for bug in [Bug.Edge, Bug.Late] {
+        let band = verify.check_compare<Stroke, Vec<u8>>(.{ name: "band", seed: 1, trials: 200 },
+            { mut t: std.Tape => any_stroke(mut t) }, { s: Stroke => stroke_plain(s, bug) }, { s: Stroke => stroke_drawn(s) })
+        verify.breaks("band", band, .{}).assert_caught()
+        let arc = verify.check_compare<Arc, Vec<u8>>(.{ name: "crescent", seed: 1, trials: 200 },
+            { mut t: std.Tape => any_arc(mut t) }, { c: Arc => arc_plain(c, bug) }, { c: Arc => arc_drawn(c) })
+        verify.breaks("crescent", arc, .{}).assert_caught()
+        let pool = verify.check_compare<Arc, Vec<u8>>(.{ name: "pool", seed: 1, trials: 200 },
+            { mut t: std.Tape => any_arc(mut t) }, { c: Arc => pool_plain(c, bug) }, { c: Arc => pool_drawn(c) })
+        verify.breaks("pool", pool, .{}).assert_caught()
+    }
+}
+
+test "a place or a size that is no number draws nothing" {
+    for v in [std.f32.NAN, std.f32.INFINITY, std.f32.NEG_INFINITY, 1.0e30] {
+        let px = board()
+        let _ = band(mut px, inner_clip(), v, 3.0, v, 9.0, 2.0, 2.0, .Soft, 0xffffff, 1.0, 1.0)
+        let _ = band(mut px, inner_clip(), 5.0, 3.0, 9.0, 9.0, std.f32.NAN, 2.0, .Hard, 0xffffff, std.f32.NAN, 1.0)
+        let _ = pool(mut px, inner_clip(), 5.0, v, 4.0, 0xffffff, 1.0)
+        let _ = crescent(mut px, inner_clip(), v, 5.0, 4.0, 0.5, 1.0, 0.0, 0.0, 0xffffff, 1.0, 1.0)
+        assert px == board()
+    }
+}

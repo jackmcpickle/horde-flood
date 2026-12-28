@@ -1,0 +1,172 @@
+/// Heroes and towers on the field: the bodies among the bodies, a ring at a hero's feet and a pip over his head,
+/// and what lies on the ground under the fight. What they send is in `crafts.blood` and `volleys.blood`.
+namespace art
+
+/// Marks of heroes, towers and what they have at work shown at once: more than a battle has.
+const GUESTS: u64 = 1024
+/// Pixels of light that all of them may add in one paint; what is solid is drawn even so.
+const GUEST_GLOW: u64 = 240000
+/// Seconds that a hero holds the pose of his ability.
+const POSE_LIFE: f32 = 0.5
+
+/// Light and trouble on a body at mark `m`.
+fn Painter.body_tint(p: Painter, m: sim.Mark, tick: u32, flashing: bool) -> Tint {
+    let t = p.field.light_at((m.x * UNIT).max(0.0), (m.y * UNIT).max(0.0))
+    if m.strong { t = t.strong(p.gleam(m.x + m.y)) }
+    if m.burning { t = t.burning(scramble(tick) & 63) }
+    if m.raging { t = t.raging() }
+    if m.frozen { t = t.frozen() } else if m.stunned { t = t.stunned() }
+    if m.ghost { t = t.ghost() }
+    if !flashing { return t }
+    let white = p.effects.flash_at(m.x, m.y)
+    if white > 0 { t.towards(0xffffff, white) } else { t }
+}
+
+/// A glint that runs over the field like light over water: whether it is at `place` now.
+fn Painter.gleam(p: Painter, place: f32) -> bool {
+    let at = p.effects.clock * 0.8 - place * 0.23
+    at - at.floor() < 0.09
+}
+
+fn Painter.hero_at(mut p: Painter, h: rules.Hero, m: sim.Mark, x: f32, y: f32, l: Lens, t: Tint) {
+    let lift = std.f32.clamp(m.lift, 0.0, 8.0) * l.scale
+    if lift > 1.0 { p.shade(m, HERO + h.ix(), l) }
+    let (px, py) = ((x + 0.5).floor().to_i64(), (y - lift * 0.3 + 0.5).floor().to_i64())
+    let age = p.effects.poses[h.ix()]
+    let (kind, walk) = if m.stage == .Strike {
+        // Four turns a second, as `sim` has it; and a charge or a leap runs on.
+        let turn = p.effects.clock * 4.0
+        (ACT + h.ix(), turn - turn.floor())
+    } else if age < POSE_LIFE { (ACT + h.ix(), age / POSE_LIFE) } else { (HERO + h.ix(), m.stride) }
+    p.near.figure(mut p.pixels, whole_clip(), kind, m.facing, walk, m.strike, px, py, t)
+}
+
+fn Painter.tower_at(mut p: Painter, k: rules.Tower, m: sim.Mark, x: f32, y: f32, light: Tint) {
+    let (px, py) = ((x + 0.5).floor().to_i64(), (y + 0.5).floor().to_i64())
+    // Lamps of their own: the rock about them is black.
+    let t = Tint { mr: (light.mr + 256) / 2, mg: (light.mg + 256) / 2, mb: (light.mb + 256) / 2, ..light }
+    p.near.figure(mut p.pixels, whole_clip(), BASE + k.ix(), 0.0, 0.0, 0.0, px, py, t)
+    // Thirty-two facings, half of them in a second set.
+    let turn = std.f32.clamp(m.facing * std.f32.INV_PI * 0.5, -1.0e6, 1.0e6)
+    let step = ((turn - turn.floor()) * 32.0 + 0.5).to_u64() % 32
+    let facing = (step / 2).to_f32() * std.f32.TAU / 16.0
+    let strike = m.strike
+    if strike > 0.0 && k == .Gatling {
+        let round = p.effects.clock * 9.0
+        strike = 0.02 + (round - round.floor()) * 0.97
+    }
+    p.near.figure(mut p.pixels, whole_clip(), (if step % 2 == 0 { HEAD } else { HALF }) + k.ix(), facing, m.stride, strike, px, py, t)
+}
+
+/// Light of a guest, within their budget.
+fn Painter.shine(mut p: Painter, x: f32, y: f32, r: f32, fall: Fall, color: u32, alpha: f32, cover: f32) {
+    if p.lit < GUEST_GLOW { p.lit += disc(mut p.pixels, whole_clip(), x, y, r, fall, color, alpha, cover) }
+}
+
+fn Painter.ray(mut p: Painter, ax: f32, ay: f32, bx: f32, by: f32, wa: f32, wb: f32, color: u32, alpha: f32, cover: f32) {
+    if p.lit < GUEST_GLOW { p.lit += band(mut p.pixels, whole_clip(), ax, ay, bx, by, wa, wb, .Soft, color, alpha, cover) }
+}
+
+/// A flat tint on the ground. It takes a tenth of the time that other light does.
+fn Painter.tinge(mut p: Painter, x: f32, y: f32, r: f32, color: u32, alpha: f32) {
+    p.lit += pool(mut p.pixels, whole_clip(), x, y, r, color, alpha) / 10
+}
+
+/// Something solid, such as a rope: always drawn.
+fn Painter.rope(mut p: Painter, ax: f32, ay: f32, bx: f32, by: f32, wa: f32, wb: f32, color: u32, alpha: f32) {
+    p.lit += band(mut p.pixels, whole_clip(), ax, ay, bx, by, wa, wb, .Hard, color, alpha, 1.0)
+}
+
+/// What a blade at `angle` leaves behind on a circle.
+fn Painter.slash(mut p: Painter, x: f32, y: f32, r: f32, width: f32, angle: f32, wide: f32, color: u32, alpha: f32) {
+    if p.lit >= GUEST_GLOW { return }
+    let (s, c) = std.f32.sin_cos(angle)
+    p.lit += crescent(mut p.pixels, whole_clip(), x, y, r, width, c, s, wide, color, alpha, 0.6)
+}
+
+/// Whether anything of a guest at (`x`, `y`) can be in the picture.
+fn in_sight(m: sim.Mark, x: f32, y: f32, l: Lens) -> bool {
+    // Beams and lashes are at most 5 long, circles at most 3 wide; a number that is none fails too.
+    let far = (std.f32.clamp(m.radius.max(m.reach), 0.0, 8.0) + 1.0) * l.scale
+    x > -far && y > -far && x < 600.0 + far && y < 800.0 + far
+}
+
+/// Under the bodies: rings at heroes' feet, auras, where a leap will end, and the hole of the Rift.
+fn Painter.guests_below(mut p: Painter, l: Lens) {
+    p.lit = 0
+    for i in 0..p.guests.len() {
+        let m = p.guests[i]
+        let (x, y) = l.at(m.x, m.y)
+        if !in_sight(m, x, y, l) { continue }
+        match m.look {
+            .Hero(h) => {
+                let color = hero_color(h)
+                p.shine(x, y, 0.52 * l.scale, .Ball, color, 0.42, 0.2)
+                p.shine(x, y, 0.47 * l.scale, .Ring { width: 0.22 }, color, 0.85, 0.7)
+            }
+            .Craft(h) => match h {
+                .Anselm | .Umbo => p.aura(m, h, x, y, l)
+                .Merrin => { if m.radius > 0.5 { p.aura(m, h, x, y, l) } }
+                .Cairn => {
+                    let r = std.f32.clamp(m.radius, 0.2, 6.0) * l.scale
+                    p.tinge(x, y, r * 0.95, 0x05060a, 0.12 + m.strike * 0.25)
+                    p.shine(x, y, r * (1.5 - m.strike * 0.5), .Ring { width: 0.1 }, hero_color(h), 0.35 + m.strike * 0.45, 0.4)
+                }
+                _ => {}
+            }
+            .Volley(.Rift) => p.rift(m, x, y, l)
+            _ => {}
+        }
+    }
+}
+
+/// How far a thing is there: it opens, stands, and fades.
+fn present(m: sim.Mark) -> f32 { match m.stage { .Going => m.strike, .Ending => 1.0 - m.strike, _ => 1.0 } }
+
+/// Stronger ground: a thin ring, the faintest tint, and a breath on every beat.
+fn Painter.aura(mut p: Painter, m: sim.Mark, h: rules.Hero, x: f32, y: f32, l: Lens) {
+    let here = present(m)
+    let beat = if m.stage == .Set { (1.0 - m.strike) * (1.0 - m.strike) } else { 0.0 }
+    let radius = std.f32.clamp(m.radius, 0.2, 6.0)
+    let r = radius * l.scale * (0.55 + here * 0.45)
+    let color = hero_color(h)
+    p.tinge(x, y, r * 0.99, color, (0.07 + beat * 0.07) * here)
+    // As thick on the ground whatever its size.
+    p.shine(x, y, r * (1.0 + beat * 0.02), .Ring { width: 0.16 / radius }, color, (0.45 + beat * 0.5) * here, 0.35)
+    if h == .Umbo && m.stage == .Set {
+        // Each beat runs out from the drum.
+        p.shine(x, y, r * (0.15 + m.strike * 0.85), .Ring { width: 0.12 / radius }, 0xe0b0ff, 0.5 * (1.0 - m.strike), 0.3)
+    }
+    if h == .Merrin { return }
+    let n: u32 = if h == .Umbo { 12 } else { 8 }
+    for i in 0..n {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / n.to_f32() + (if h == .Umbo { 0.0 } else { p.effects.clock * 0.25 }))
+        let inner: f32 = if i % 2 == 0 { 0.8 } else { 0.88 }
+        p.ray(x + c * r * inner, y + s * r * inner, x + c * r * 0.95, y + s * r * 0.95, 0.05 * l.scale, 0.05 * l.scale, color, (0.5 + beat * 0.4) * here, 0.4)
+    }
+}
+
+/// A hole that drinks light and pulls streaks round into it.
+fn Painter.rift(mut p: Painter, m: sim.Mark, x: f32, y: f32, l: Lens) {
+    let open = present(m)
+    let r = std.f32.clamp(m.radius, 0.2, 6.0) * l.scale
+    p.tinge(x, y, r * 0.98 * open, 0x5a1a78, 0.13 * open)
+    p.shine(x, y, r * open, .Ring { width: 0.07 }, 0xd050c0, 0.4 * open, 0.3)
+    for i in 0..10u32 {
+        let run = p.effects.clock * 0.9 + chance(i + 3)
+        let t = run - run.floor()
+        let (px, py) = (0.0f32, 0.0f32)
+        for k in 0..4u32 {
+            let far = r * (1.0 - t * 0.8 + k.to_f32() * 0.07) * open
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 0.6283 + t * 2.6 - k.to_f32() * 0.13)
+            let (qx, qy) = (x + c * far, y + s * far)
+            if k > 0 { p.ray(px, py, qx, qy, 0.06 * l.scale, 0.05 * l.scale, 0xff8ae0, (0.75 - k.to_f32() * 0.18) * t * open, 0.2) }
+            px = qx
+            py = qy
+        }
+    }
+    p.shine(x, y, 0.95 * l.scale * open, .Ball, 0xc83cb0, 0.8, 0.5)
+    p.shine(x, y, 0.62 * l.scale * open, .Ball, 0x05010a, 1.0, 1.0)
+    p.shine(x, y, 0.5 * l.scale * open, .Ball, 0x05010a, 1.0, 1.0)
+    p.shine(x, y, 0.55 * l.scale * open, .Ring { width: 0.3 }, 0xffa0e8, 0.8, 0.4)
+}

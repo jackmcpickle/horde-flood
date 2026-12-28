@@ -8,13 +8,15 @@ pub struct Pose {
     strike: f32 = 0.0
     /// Draw what only shows close up: faces, straps, rivets, fingers.
     fine: bool = false
+    /// A hero in the pose of his ability; `walk` then runs through it.
+    act: bool = false
 }
 
 /// -1 to 1: how far the left boot is ahead.
-pub fn Pose.step(p: Pose) -> f32 { if p.strike > 0.0 { 0.45 } else { std.f32.sin(p.walk * std.f32.TAU) } }
+pub fn Pose.step(p: Pose) -> f32 { if p.strike > 0.0 || p.act { 0.45 } else { std.f32.sin(p.walk * std.f32.TAU) } }
 
 /// The turn of the shoulders, against the boots.
-pub fn Pose.sway(p: Pose) -> f32 { if p.strike > 0.0 { (0.5 - p.strike) * 0.5 } else { p.step() * -0.16 } }
+pub fn Pose.sway(p: Pose) -> f32 { if p.strike > 0.0 { (0.5 - p.strike) * 0.5 } else if p.act { 0.0 } else { p.step() * -0.16 } }
 
 /// Straight lines through `at`: pairs of time and value, in order of time.
 fn along(at: [f32], t: f32) -> f32 {

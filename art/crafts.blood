@@ -1,0 +1,207 @@
+/// What the heroes' abilities send, over the bodies. `sim.Look` has the table of what each stage means.
+namespace art
+
+/// Over the bodies: everything that flies or strikes, and the pips.
+fn Painter.guests_above(mut p: Painter, l: Lens) {
+    for i in 0..p.guests.len() {
+        let m = p.guests[i]
+        let (x, y) = l.at(m.x, m.y)
+        if !in_sight(m, x, y, l) { continue }
+        match m.look {
+            .Hero(_) => {
+                let bob = std.f32.sin(p.effects.clock * 3.0) * 0.03
+                let up = (0.62 + bob + std.f32.clamp(m.lift, 0.0, 8.0) * 0.3) * l.scale
+                p.near.figure(mut p.pixels, whole_clip(), PIP, 0.0, 0.0, 0.0, x.to_i64(), (y - up).to_i64(), Tint {})
+            }
+            .Tower(t) => p.tower_line(t, m, x, y, l)
+            .Craft(h) => if m.stage == .Plain { p.send(HERO_SHOT + h.ix(), m, x, y, m.facing, p.spin(1.0, i), 256, l) } else { p.craft(h, m, x, y, l, i) }
+            .Volley(t) => p.volley(t, m, x, y, l, i)
+            _ => {}
+        }
+    }
+}
+
+/// 0 to 1, `rate` times a second, out of step for each `i`.
+fn Painter.spin(p: Painter, rate: f32, i: u64) -> f32 {
+    let t = p.effects.clock * rate + (i & 7).to_f32() * 0.125
+    t - t.floor()
+}
+
+/// One picture on its way, with the shadow under it.
+fn Painter.send(mut p: Painter, kind: u64, m: sim.Mark, x: f32, y: f32, facing: f32, turn: f32, fade: u32, l: Lens) {
+    let lift = std.f32.clamp(m.lift, 0.0, 8.0) * l.scale
+    if lift > 1.0 { p.shade(m, kind, l) }
+    p.near.figure(mut p.pixels, whole_clip(), kind, facing, turn, 0.0, x.to_i64(), (y - lift * 0.2).to_i64(), Tint { fade, ..Tint {} })
+}
+
+fn Painter.craft(mut p: Painter, h: rules.Hero, m: sim.Mark, x: f32, y: f32, l: Lens, i: u64) {
+    let kind = CRAFT + h.ix()
+    let z = l.scale
+    let r = std.f32.clamp(m.radius, 0.0, 6.0) * z
+    match h {
+        .Wick | .Fuse | .Linnet => p.send(kind, m, x, y, m.facing, 0.0, 256, l)
+        .Dunmore => p.send(kind, m, x, y, m.facing, p.spin(2.5, i), 256, l)
+        .Tamsin => {
+            // Three waves of force, one behind the other.
+            let far = std.f32.clamp(m.reach, 0.3, 6.0) * z
+            for k in 0..3u32 {
+                let out = far * (0.55 + m.strike * 0.75 - k.to_f32() * 0.2)
+                p.slash(x, y, out, 0.3, m.facing, 0.55, if k == 0 { 0xfff0d0 } else { 0xff8a70 }, (1.0 - m.strike) * (0.95 - k.to_f32() * 0.25))
+            }
+        }
+        .Isolde => {
+            let turn = p.effects.clock * 25.0
+            p.shine(x, y, r + 0.2 * z, .Ring { width: 0.24 }, 0xff8ac8, 0.3, 0.3)
+            p.slash(x, y, r + 0.24 * z, 0.3, turn, 0.1, 0xfff0fa, 0.95)
+            p.slash(x, y, r + 0.24 * z, 0.3, turn + std.f32.PI, 0.1, 0xffb0dc, 0.95)
+        }
+        .Merrin => {
+            if m.radius <= 0.5 {
+                p.send(HERO_SHOT + h.ix(), m, x, y, m.facing, 0.0, 256, l)
+                return
+            }
+            // It comes from afar, circles, and flies off.
+            let far = r * (match m.stage { .Going => 1.0 + (1.0 - m.strike) * 1.5, .Ending => 1.0 + m.strike * 1.5, _ => 1.0 })
+            let (s, c) = std.f32.sin_cos(m.facing)
+            let (hx, hy) = (x + c * far, y + s * far)
+            let at = sim.Mark { x: (hx + l.ox) / z, y: (hy + l.oy) / z, ..m }
+            p.send(kind, at, hx, hy, m.facing + std.f32.HALF_PI, p.spin(1.6, 0), 80 + (present(m) * 176.0).to_u32(), l)
+        }
+        .Pell => if m.stage == .Going { p.send(kind, m, x, y, 0.0, p.spin(1.0, i), 256, l) } else { p.spread_net(m, x, y, r, z) }
+        .Umbo => {
+            let fade = (present(m) * 256.0).to_u32()
+            if m.stage == .Going { p.effects.douse(m.x, m.y, 0x8a48e0) }
+            p.send(kind, m, x, y, 0.0, 0.0, fade, l)
+            if m.stage == .Set { p.shine(x, y, 0.36 * z, .Ball, 0xfff0d0, 0.6 * (1.0 - m.strike) * (1.0 - m.strike), 0.3) }
+        }
+        .Cinder => p.fire_whip(m, x, y, r, l)
+        .Ragna => {
+            if m.stage == .Set {
+                let turn = p.effects.clock * 25.0
+                p.shine(x, y, r, .Ring { width: 0.35 }, 0x9cc8f4, 0.3, 0.3)
+                p.slash(x, y, r * 1.05, 0.45, turn - 0.5, 0.0, 0xf0f8ff, 0.9)
+            }
+            p.send(kind, sim.Mark { lift: 0.25, ..m }, x, y, p.effects.clock * 25.0, 0.0, 256, l)
+        }
+        .Asha => p.snake(m, x, y, l, i)
+        .Nerys => p.wave_arm(m, x, y, l)
+        // What these leave lies on the ground.
+        .Anselm | .Cairn => {}
+    }
+}
+
+/// Cords over those who are caught. Its corners lie still; when it tears it fades.
+fn Painter.spread_net(mut p: Painter, m: sim.Mark, x: f32, y: f32, r: f32, z: f32) {
+    let ink: f32 = if m.stage == .Ending { unit((1.0 - m.strike) * 10.0) * 0.8 } else { 0.85 }
+    let torn: f32 = if m.stage == .Ending { 1.12 } else { 1.0 }
+    let w = 0.02 * z
+    let q = r * torn
+    // A slanted mesh; when it tears every other cord is gone.
+    let (s, c) = std.f32.sin_cos(0.6)
+    for i in 0..9u32 {
+        if m.stage == .Ending && i % 2 == 1 { continue }
+        let k = i.to_f32() * 0.22 - 0.88
+        let half = (1.0 - k * k).sqrt() * 0.96
+        p.rope(x + (c * k - s * half) * q, y + (s * k + c * half) * q, x + (c * k + s * half) * q, y + (s * k - c * half) * q, w, w, 0xd2c090, ink)
+        p.rope(x + (s * k - c * half) * q, y + (-c * k - s * half) * q, x + (s * k + c * half) * q, y + (-c * k + s * half) * q, w, w, 0xf0e2bc, ink)
+    }
+    for i in 0..12u32 {
+        let (s0, c0) = std.f32.sin_cos(i.to_f32() * 0.5236)
+        let (s1, c1) = std.f32.sin_cos(i.to_f32() * 0.5236 + 0.5236)
+        p.rope(x + c0 * q, y + s0 * q, x + c1 * q, y + s1 * q, w * 1.5, w * 1.5, 0xf0e2bc, ink)
+        p.rope(x + c0 * q, y + s0 * q, x + c0 * q, y + s0 * q, 0.06 * z, 0.06 * z, 0x20242e, ink)
+        p.rope(x + c0 * q, y + s0 * q, x + c0 * q, y + s0 * q, 0.042 * z, 0.042 * z, 0x7c889c, ink)
+    }
+}
+
+/// Fire on a string: it sweeps across, its tip behind its grip. Without reach it is the group, dragged and slammed.
+fn Painter.fire_whip(mut p: Painter, m: sim.Mark, x: f32, y: f32, r: f32, l: Lens) {
+    let z = l.scale
+    if m.reach <= 0.0 {
+        if m.stage == .Going { p.shine(x, y, r * (1.15 - m.strike * 0.6), .Ring { width: 0.2 }, 0xff8a24, 0.8, 0.4) }
+        else {
+            p.shine(x, y, r * 0.8, .Ball, 0xffb040, 0.8, 0.4)
+            p.shine(x, y, r * 1.1, .Ring { width: 0.25 }, 0xfff0b0, 0.8, 0.4)
+        }
+        return
+    }
+    let way: f32 = if m.stage == .Ending { -1.0 } else { 1.0 }
+    let grip = m.facing + way * (m.strike * 2.6 - 1.1)
+    let far = std.f32.clamp(m.reach, 0.3, 6.0) * z
+    let fade = unit((1.0 - m.strike) * 4.0)
+    p.slash(x, y, far, 0.3, grip - way * 0.9, 0.5, 0xff6a1c, 0.55 * fade)
+    let (px, py) = (x, y)
+    for k in 1..9u32 {
+        let s = k.to_f32() / 8.0
+        let (sn, c) = std.f32.sin_cos(grip - way * s * s * 0.9)
+        let (qx, qy) = (x + c * far * s, y + sn * far * s)
+        p.ray(px, py, qx, qy, (0.2 - s * 0.07) * z, (0.2 - s * 0.07) * z, 0xff6a1c, 0.75 * fade, 0.3)
+        p.rope(px, py, qx, qy, (0.05 - s * 0.03) * z, (0.05 - s * 0.03) * z, 0xffe48a, fade)
+        px = qx
+        py = qy
+    }
+    p.shine(px, py, 0.32 * z, .Ball, 0xfff0b0, fade, 0.4)
+}
+
+/// `sim` lets a snake swing a quarter of a unit to each side of its line, two and a half radians to a unit.
+fn swerve(far: f32) -> f32 { std.f32.sin(far * 2.5) * 0.25 }
+
+/// The body follows the head along the very path it took.
+fn Painter.snake(mut p: Painter, m: sim.Mark, x: f32, y: f32, l: Lens, i: u64) {
+    let z = l.scale
+    let far = m.strike * 5.5
+    // How much of the head's direction is the swerve, so that the line itself is left.
+    let lean = std.f32.cos(far * 2.5) * 0.625
+    let (s, c) = std.f32.sin_cos(m.facing - lean / (1.0 + 0.28 * lean * lean))
+    let (px, py) = (x, y)
+    for k in 1..13u32 {
+        let back = k.to_f32() * 0.13
+        if back > far { break }
+        let off = swerve(far - back) - swerve(far)
+        let (qx, qy) = (x + (-c * back - s * off) * z, y + (-s * back + c * off) * z)
+        let w = (0.115 - k.to_f32() * 0.007) * z
+        p.ray(px, py, qx, qy, w * 2.4, w * 2.4, 0x7cf040, 0.4, 0.1)
+        p.rope(px, py, qx, qy, w, w - 0.007 * z, if k % 2 == 0 { 0xc8f888 } else { 0xecffc4 }, 0.95)
+        px = qx
+        py = qy
+    }
+    p.send(CRAFT + rules.Hero.Asha.ix(), m, x, y, m.facing, p.spin(2.0, i), 256, l)
+}
+
+/// Water stands up out of the wall, falls across the road, and drains away.
+fn Painter.wave_arm(mut p: Painter, m: sim.Mark, x: f32, y: f32, l: Lens) {
+    let z = l.scale
+    let (s, c) = std.f32.sin_cos(m.facing)
+    let reach = std.f32.clamp(m.reach, 0.3, 9.0)
+    let (long, up, ink): (f32, f32, f32) = match m.stage {
+        // Seen from above, a raised arm is short and near.
+        .Going => (0.25 + reach * 0.3 * m.strike, 0.55 * m.strike, unit(m.strike * 3.0))
+        .Ending => (reach, 0.0, 1.0 - m.strike)
+        _ => (reach, 0.0, 1.0)
+    }
+    let (tx, ty) = (x + c * long * z, y + s * long * z - up * z)
+    p.shine(x, y, 0.62 * z, .Ball, 0xc8f0ff, 0.7 * ink, 0.6)
+    p.rope(x, y, tx, ty, 0.36 * z, 0.27 * z, 0x123c78, 0.8 * ink)
+    p.rope(x, y, tx, ty, 0.33 * z, 0.24 * z, 0x2f86e0, ink)
+    // Foam along one side, light along the other, both running with the water.
+    for k in 0..5u32 {
+        let run = p.effects.clock * 1.5 + k.to_f32() * 0.2
+        let t = run - run.floor()
+        let side: f32 = if k % 2 == 0 { 0.13 } else { -0.15 }
+        let (ax, ay) = (x + (tx - x) * t * 0.8 - s * side * z, y + (ty - y) * t * 0.8 + c * side * z)
+        p.rope(ax, ay, ax + (tx - x) * 0.14, ay + (ty - y) * 0.14, 0.035 * z, 0.02 * z, 0xc8f0ff, 0.85 * ink)
+    }
+    let at = sim.Mark { lift: 0.0, ..m }
+    p.send(CRAFT + rules.Hero.Nerys.ix(), at, tx, ty, m.facing, 0.0, (ink * 256.0).to_u32(), l)
+    if m.stage == .Strike { p.effects.douse(m.x + c * reach, m.y + s * reach, 0x3c98e8) }
+    if m.stage == .Strike || (m.stage == .Ending && m.strike < 0.5) {
+        let t = if m.stage == .Strike { m.strike * 0.6 } else { 0.6 + m.strike * 0.8 }
+        let r = std.f32.clamp(m.radius, 0.3, 6.0) * z
+        p.shine(tx, ty, r * (0.5 + t * 0.6), .Ring { width: 0.25 }, 0xe0f8ff, 0.9 * (1.0 - t), 0.5)
+        for k in 0..9u32 {
+            let (sn, cs) = std.f32.sin_cos(k.to_f32() * 0.698)
+            let out = r * (0.55 + t * 0.6)
+            p.shine(tx + cs * out, ty + sn * out, 0.13 * z, .Ball, 0xf0fcff, 1.0 - t, 0.8)
+        }
+    }
+}

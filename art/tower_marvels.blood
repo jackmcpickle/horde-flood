@@ -1,0 +1,216 @@
+/// The turning parts of the legendary and mythic towers: lightning, glass, a dragon, a hole in the world, a fist.
+namespace art
+
+/// Copper rings round a spike; sparks gather at its tip.
+fn storm_coil(mut p: Pen, m: Pose) {
+    let hot = if m.strike > 0.0 { m.strike } else { m.walk * 0.25 }
+    for i in 0..3u64 {
+        let r = 0.6 - i.to_f32() * 0.15
+        p.gloss = 0.8
+        p.dot(0.0, 0.0, r, if i % 2 == 0 { 0xe8964a } else { 0xb86a30 })
+        p.gloss = 0.0
+        p.paint()
+        p.dot(0.0, 0.0, r - 0.08, 0x3a2e60)
+        p.solid()
+    }
+    // Three prongs lean in towards the spike.
+    for i in 0..3u64 {
+        p.turn(0.0, 0.0, i.to_f32() * 2.0944)
+        p.bar(0.95, 0.0, 0.42, 0.0, 0.11, 0.05, 0xc8a0ff)
+        p.dot(0.95, 0.0, 0.13, 0x6c4cb0)
+    }
+    p.home()
+    p.coat = .Haze
+    p.dot(0.0, 0.0, 0.5 + hot * 0.65, 0x7a8cff)
+    p.solid()
+    p.gloss = 1.0
+    p.dot(0.0, 0.0, 0.2, 0xe4ecff)
+    p.gloss = 0.0
+    p.paint()
+    for i in 0..(if hot > 0.3 { 5u32 } else { 2 }) {
+        let n = i + (hot * 40.0).to_u32() * 8
+        let (s, c) = std.f32.sin_cos(chance(n) * std.f32.TAU)
+        let (s1, c1) = std.f32.sin_cos(chance(n) * std.f32.TAU + 0.45)
+        p.rod(c * 0.12, s * 0.12, c1 * 0.4, s1 * 0.4, 0.035, 0xf4f8ff)
+        p.rod(c1 * 0.4, s1 * 0.4, c * 0.8, s * 0.8, 0.025, 0xb8d0ff)
+    }
+    p.solid()
+}
+
+/// A ball of lightning, `r` wide. Bolts crawl over it with `turn`.
+pub fn storm_ball(mut p: Pen, r: f32, turn: f32) {
+    p.coat = .Haze
+    p.dot(0.0, 0.0, r * 2.0, 0x4a7cff)
+    p.solid()
+    p.gloss = 1.0
+    p.dot(0.0, 0.0, r, 0x5a9cff)
+    p.gloss = 0.0
+    p.paint()
+    p.dot(-r * 0.1, -r * 0.1, r * 0.62, 0xb4dcff)
+    for i in 0..5u64 {
+        let a = turn * std.f32.TAU + i.to_f32() * 1.2566
+        let (s, c) = std.f32.sin_cos(a)
+        let (s1, c1) = std.f32.sin_cos(a + 0.5)
+        p.rod(c * r * 0.2, s * r * 0.2, c1 * r * 0.65, s1 * r * 0.65, r * 0.08, 0xffffff)
+        p.rod(c1 * r * 0.65, s1 * r * 0.65, c * r * 1.2, s * r * 1.2, r * 0.06, 0xe8f4ff)
+    }
+    p.solid()
+}
+
+/// Four golden claws, open to the front, round a ball that grows with the charge.
+fn storm_orb(mut p: Pen, m: Pose) {
+    p.rod(-0.75, 0.0, -0.3, 0.0, 0.16, 0x5a64b0)
+    let size = if m.strike > 0.0 { 0.24 + m.strike * 0.2 } else { 0.08 + m.walk * 0.16 }
+    storm_ball(mut p, size, m.walk + m.strike)
+    p.gloss = 0.8
+    for side in [-1.0f32, 1.0] {
+        p.bar(-0.5, side * 0.1, -0.35, side * 0.55, 0.13, 0.12, 0xf0b83c)
+        p.bar(-0.35, side * 0.55, 0.25, side * 0.7, 0.12, 0.1, 0xf0b83c)
+        p.bar(0.25, side * 0.7, 0.72, side * 0.42, 0.1, 0.03, 0xffdc80)
+        p.dot(-0.35, side * 0.55, 0.15, 0x8a5cf0)
+    }
+    p.gloss = 0.0
+}
+
+/// A great lens in a brass ring on a fork. The beam itself is drawn on the field.
+fn burning_glass(mut p: Pen, m: Pose) {
+    p.rod(-0.85, 0.0, -0.4, 0.0, 0.13, 0xc08a30)
+    p.dot(-0.8, 0.0, 0.2, 0x8a5cf0)
+    for side in [-1.0f32, 1.0] { p.bar(-0.45, 0.0, 0.1, side * 0.72, 0.11, 0.1, 0xd8a03c) }
+    let on = m.strike > 0.0
+    if on {
+        p.coat = .Haze
+        p.dot(0.15, 0.0, 1.15, 0xffb040)
+        p.solid()
+    }
+    // Tipped towards the enemy, so a little narrow.
+    p.gloss = 0.8
+    p.bar(0.12, -0.08, 0.12, 0.08, 0.6, 0.6, 0xf0c460)
+    p.gloss = 1.2
+    p.bar(0.14, -0.08, 0.14, 0.08, 0.47, 0.47, if on { 0xffe89c } else { 0x8ad8f0 })
+    p.gloss = 0.0
+    p.paint()
+    p.bar(0.0, -0.3, -0.05, -0.02, 0.09, 0.06, 0xffffff)
+    p.dot(0.3, 0.26, 0.06, 0xffffff)
+    if on { p.dot(0.2, 0.0, 0.26, 0xffffff) }
+    if m.fine {
+        for i in 0..10u64 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 0.6283)
+            p.dot(0.12 + c * 0.54, s * 0.62, 0.035, 0x8a5c18)
+        }
+    }
+    p.solid()
+}
+
+/// It sleeps with folded wings, wakes as its fire gathers, and rears up to breathe.
+fn dragon_perch(mut p: Pen, m: Pose) {
+    let up = if m.strike > 0.0 { along([0.0, 0.2, 0.25, 1.0, 0.8, 1.0, 1.0, 0.3], m.strike) } else { m.walk * 0.2 }
+    // The tail curls round the crag.
+    for i in 0..6u64 {
+        let (s0, c0) = std.f32.sin_cos(2.6 + i.to_f32() * 0.42)
+        let (s1, c1) = std.f32.sin_cos(3.02 + i.to_f32() * 0.42)
+        let w = 0.19 - i.to_f32() * 0.026
+        p.bar(c0 * 0.82, s0 * 0.82, c1 * 0.82, s1 * 0.82, w, w - 0.026, 0x8c1c30)
+    }
+    for side in [-1.0f32, 1.0] {
+        let (tx, ty) = (-0.75 + up * 0.5, side * (0.72 + up * 0.75))
+        p.quad([0.12, side * 0.18, tx + 0.3, ty, tx - 0.35, ty * 0.92, -0.6, side * 0.12], 0xc83040)
+        p.quad([0.0, side * 0.15, tx - 0.35, ty * 0.92, tx - 0.42, ty * 0.45, -0.62, side * 0.1], 0xa02238)
+        p.paint()
+        p.rod(0.05, side * 0.2, tx - 0.3, ty * 0.9, 0.028, 0xffb060)
+        p.rod(-0.1, side * 0.2, tx - 0.38, ty * 0.5, 0.028, 0xffb060)
+        p.solid()
+        p.bar(0.15, side * 0.2, tx + 0.3, ty, 0.09, 0.05, 0xffc040)
+        p.dot(tx + 0.32, ty, 0.06, 0xfff0c0)
+    }
+    p.bar(-0.55, 0.0, 0.2, 0.0, 0.26, 0.32, 0xa8203a)
+    // Neck and head reach out as it breathes.
+    let hx = 0.62 + up * 0.32
+    p.bar(0.2, 0.0, hx, 0.0, 0.24, 0.18, 0xc02c42)
+    p.paint()
+    for i in 0..5u64 { p.dot(-0.5 + i.to_f32() * 0.24, 0.0, 0.075, 0xffc040) }
+    p.solid()
+    for side in [-1.0f32, 1.0] { p.bar(hx - 0.02, side * 0.14, hx - 0.42, side * 0.34, 0.08, 0.02, 0xffe0a0) }
+    p.bar(hx, 0.0, hx + 0.32, 0.0, 0.22, 0.14, 0xd83c4c)
+    p.paint()
+    p.dot(hx + 0.08, -0.13, 0.055, 0xffee60)
+    p.dot(hx + 0.08, 0.13, 0.055, 0xffee60)
+    if m.fine {
+        p.dot(hx + 0.38, -0.05, 0.025, 0x3a0c14)
+        p.dot(hx + 0.38, 0.05, 0.025, 0x3a0c14)
+        p.dot(hx + 0.1, -0.13, 0.025, 0x3a0c14)
+        p.dot(hx + 0.1, 0.13, 0.025, 0x3a0c14)
+    }
+    p.solid()
+    if m.walk > 0.5 || m.strike > 0.0 {
+        p.coat = .Haze
+        p.dot(hx + 0.42, 0.0, 0.25 + up * 0.35, 0xffa030)
+        p.solid()
+    }
+}
+
+/// Black shards hang round a hole, and draw apart when it sends one out.
+fn rift_gate(mut p: Pen, m: Pose) {
+    let k = if m.strike > 0.0 { 1.0f32 } else { m.walk * 0.6 }
+    p.coat = .Haze
+    p.dot(0.0, 0.0, 0.95, 0xa8309c)
+    p.dot(0.0, 0.0, 0.55 + k * 0.2, 0xff70c8)
+    p.paint()
+    p.dot(0.0, 0.0, 0.3 + k * 0.14, 0x080410)
+    let spin = (m.walk + m.strike * 4.0) * std.f32.TAU
+    for i in 0..3u64 {
+        let (s, c) = std.f32.sin_cos(spin + i.to_f32() * 2.0944)
+        let (s1, c1) = std.f32.sin_cos(spin + i.to_f32() * 2.0944 - 0.8)
+        p.rod(c * 0.36, s * 0.36, c1 * 0.62, s1 * 0.62, 0.05, 0xffc8f0)
+    }
+    p.solid()
+    for i in 0..6u64 {
+        p.turn(0.0, 0.0, i.to_f32() * 1.0472 + 0.3)
+        let far = 0.72 + k * 0.16
+        p.gloss = 0.9
+        p.quad([far - 0.26, 0.0, far, -0.17, far + 0.32, 0.0, far, 0.17], if i % 2 == 0 { 0x46345e } else { 0x34264a })
+        p.gloss = 0.0
+        p.paint()
+        p.rod(far - 0.14, 0.0, far + 0.18, 0.0, 0.03, 0xff70c8)
+        p.solid()
+    }
+    p.home()
+}
+
+/// Four fingers and a thumb of stone, closed, knuckles along +x. It also strikes alone. `s` is its size.
+pub fn fist(mut p: Pen, x: f32, s: f32, fine: bool) {
+    p.block(x - 0.62 * s, -0.36 * s, x - 0.2 * s, 0.36 * s, 0xa8947c)
+    p.quad([x - 0.4 * s, -0.5 * s, x + 0.25 * s, -0.54 * s, x + 0.25 * s, 0.54 * s, x - 0.4 * s, 0.5 * s], 0xc8b498)
+    for i in 0..4u64 {
+        let y = (i.to_f32() - 1.5) * 0.27 * s
+        p.bar(x + 0.12 * s, y, x + 0.4 * s, y, 0.15 * s, 0.14 * s, 0xd8c6a8)
+    }
+    p.bar(x - 0.15 * s, 0.56 * s, x + 0.28 * s, 0.42 * s, 0.15 * s, 0.13 * s, 0xc0aa8c)
+    p.paint()
+    // A sign cut into the back of the hand, alight.
+    p.rod(x - 0.28 * s, -0.16 * s, x - 0.02 * s, 0.0, 0.05 * s, 0xffb030)
+    p.rod(x - 0.02 * s, 0.0, x - 0.28 * s, 0.16 * s, 0.05 * s, 0xffb030)
+    p.rod(x - 0.56 * s, -0.3 * s, x - 0.56 * s, 0.3 * s, 0.06 * s, 0xffc040)
+    if fine {
+        p.rod(x - 0.1 * s, -0.4 * s, x + 0.1 * s, -0.25 * s, 0.018 * s, 0x7a6a54)
+        p.rod(x - 0.05 * s, 0.3 * s, x + 0.08 * s, 0.2 * s, 0.018 * s, 0x7a6a54)
+        for i in 0..4u64 { p.rod(x + 0.3 * s, (i.to_f32() - 1.5) * 0.27 * s - 0.08 * s, x + 0.3 * s, (i.to_f32() - 1.5) * 0.27 * s + 0.08 * s, 0.016 * s, 0x8a785e) }
+    }
+    p.solid()
+}
+
+/// The fist rests on its dais until it is sent out; then only its light is left.
+fn stone_fist(mut p: Pen, m: Pose) {
+    if m.strike == 0.0 {
+        fist(mut p, 0.05, 1.25, m.fine)
+        return
+    }
+    p.coat = .Haze
+    p.dot(0.0, 0.0, 0.95, 0xffb040)
+    p.paint()
+    for i in 0..4u64 {
+        let (s, c) = std.f32.sin_cos(m.strike * 6.0 + i.to_f32() * 1.5708)
+        p.rod(c * 0.3, s * 0.3, c * 0.55, s * 0.55, 0.06, 0xfff0b0)
+    }
+    p.solid()
+}

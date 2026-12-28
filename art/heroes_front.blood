@@ -1,0 +1,332 @@
+/// The heroes who fight at the front: Tamsin, Isolde, Anselm, Ragna and Cairn. All heroes share the soldiers'
+/// build, twice as big and richer in shape, so that each is known by outline and colour from afar.
+namespace art
+
+const CRIMSON: u32 = 0xc42f3c
+const HAIR: u32 = 0x2c2230
+
+pub fn hero(mut p: Pen, kind: rules.Hero, m: Pose) {
+    match kind {
+        .Tamsin => tamsin(mut p, m)
+        .Wick => wick(mut p, m)
+        .Dunmore => dunmore(mut p, m)
+        .Isolde => isolde(mut p, m)
+        .Merrin => merrin(mut p, m)
+        .Pell => pell(mut p, m)
+        .Anselm => anselm(mut p, m)
+        .Fuse => fuse(mut p, m)
+        .Cinder => cinder(mut p, m)
+        .Ragna => ragna(mut p, m)
+        .Linnet => linnet(mut p, m)
+        .Umbo => umbo(mut p, m)
+        .Cairn => cairn(mut p, m)
+        .Asha => asha(mut p, m)
+        .Nerys => nerys(mut p, m)
+    }
+}
+
+/// The strong colour of a hero, for the ring at his feet and the light of his deeds.
+pub fn hero_color(kind: rules.Hero) -> u32 {
+    match kind {
+        .Tamsin => 0xff5a52, .Wick => 0xffc04a, .Dunmore => 0xff8a3a, .Isolde => 0xff5ab4, .Merrin => 0x5fe0d0
+        .Pell => 0xffe04a, .Anselm => 0xffb030, .Fuse => 0xff4a30, .Cinder => 0xff7a20, .Ragna => 0xb8dcff
+        .Linnet => 0xf0a050, .Umbo => 0xb878ff, .Cairn => 0x58e8ff, .Asha => 0xb8ff70, .Nerys => 0x4aa8ff
+    }
+}
+
+/// Cloth from the shoulders back, `w` wide there and wider at the hem, which swings with the walk.
+fn cape(mut p: Pen, m: Pose, w: f32, long: f32, color: u32, hem: u32) {
+    let s = m.step() * 0.1
+    p.quad([0.0, -w, 0.0, w, -long, w * 1.3 + s, -long, -w * 1.3 + s], color)
+    p.paint()
+    p.rod(-long + 0.07, -w * 1.22 + s, -long + 0.07, w * 1.22 + s, 0.07, hem)
+    if m.fine { for i in 0..3u64 {
+        let y = (i.to_f32() - 1.0) * w * 0.6
+        p.rod(-0.35, y, -long + 0.2, y * 1.3 + s, 0.03, 0x501420)
+    } }
+    p.solid()
+}
+
+/// A scarlet wall of a shield, as wide as two men, and a flanged mace.
+fn tamsin(mut p: Pen, m: Pose) {
+    let push = if m.act { 0.35 + std.f32.sin(m.walk * std.f32.PI) * 0.35 } else { m.thrust() * 0.15 }
+    boots(mut p, m, 0.46, 0x6e4038)
+    cape(mut p, m, 0.5, 1.05, 0x8e2632, GOLD)
+    chest(mut p, m, 0.6, 0.54, STEEL)
+    trail(mut p, m, 1.5, 0xffe8c0)
+    p.home()
+    arm(mut p, m, 0.05, 0.75, 0.45, 0.95, 0.25, STEEL, LEATHER)
+    p.turn(0.45, 0.95, if m.act { 1.9 } else { m.swing(0.45) })
+    p.rod(-0.2, 0.0, 0.8, 0.0, 0.09, LEATHER)
+    p.block(0.72, -0.34, 1.22, 0.34, DARK_STEEL)
+    p.gloss = 0.8
+    p.dot(0.97, 0.0, 0.25, GOLD)
+    p.gloss = 0.0
+    p.home()
+    arm(mut p, m, 0.1, -0.7, 0.6 + push, -0.35, 0.24, STEEL, LEATHER)
+    // Three boards of the shield, the outer two bent back.
+    let x = 0.9 + push
+    let y: f32 = if m.act { 0.0 } else { -0.22 }
+    for side in [-1.0f32, 1.0] {
+        p.quad([x - 0.2, y + side * 0.5, x + 0.24, y + side * 0.5, x + 0.0, y + side * 1.22, x - 0.4, y + side * 1.12], CRIMSON)
+        p.paint()
+        p.rod(x - 0.02, y + side * 1.13, x - 0.36, y + side * 1.06, 0.07, GOLD)
+        p.solid()
+    }
+    p.block(x - 0.22, y - 0.56, x + 0.3, y + 0.56, 0xdc3a44)
+    p.paint()
+    p.rod(x + 0.24, y - 0.52, x + 0.24, y + 0.52, 0.07, GOLD)
+    p.rod(x - 0.16, y - 0.52, x - 0.16, y + 0.52, 0.05, GOLD)
+    p.gloss = 0.9
+    p.dot(x + 0.04, y, 0.24, 0xffe08a)
+    p.gloss = 0.0
+    if m.fine {
+        for i in 0..4u64 { p.dot(x + 0.05, y + (i.to_f32() - 1.5) * 0.3, 0.05, 0x7c1a24) }
+        p.dot(x + 0.04, y, 0.1, CRIMSON)
+    }
+    p.solid()
+    helmet(mut p, m, 0xe2eaf6)
+    p.gloss = 0.0
+    // A crest from brow to neck.
+    p.bar(0.2, 0.0, -0.5, 0.0, 0.1, 0.17, CRIMSON)
+    if m.fine {
+        p.paint()
+        for i in 0..5u64 { p.rod(0.1 - i.to_f32() * 0.14, -0.11, 0.05 - i.to_f32() * 0.14, 0.11, 0.022, 0x7c1a24) }
+        p.solid()
+    }
+}
+
+/// One curved sabre along +x from the hand at 0.
+fn sabre(mut p: Pen, m: Pose) {
+    p.gloss = 0.9
+    p.bar(0.1, 0.0, 0.8, -0.08, 0.13, 0.16, 0xf4f8ff)
+    p.bar(0.8, -0.08, 1.45, 0.16, 0.16, 0.03, 0xf4f8ff)
+    p.gloss = 0.0
+    p.rod(0.06, -0.2, 0.06, 0.2, 0.08, GOLD)
+    if m.fine {
+        p.paint()
+        p.rod(0.2, 0.02, 0.85, 0.0, 0.025, 0x8fa2ba)
+        p.solid()
+    }
+}
+
+/// Rose silk in petals, a long black tail of hair, and two sabres; she spins.
+fn isolde(mut p: Pen, m: Pose) {
+    let round = if m.act { m.walk * std.f32.TAU } else { 0.0 }
+    boots(mut p, m, 0.32, HAIR)
+    // The skirt flies out when she turns.
+    let flare: f32 = if m.act { 0.95 } else { 0.62 }
+    for i in 0..7u64 {
+        p.turn(0.0, 0.0, round + 0.9 + i.to_f32() * 0.75 + m.step() * 0.12)
+        p.bar(0.2, 0.0, flare, 0.0, 0.3, 0.2, if i % 2 == 0 { 0xf0489c } else { 0xc42c7c })
+        if m.fine {
+            p.paint()
+            p.dot(flare, 0.0, 0.06, 0xffd8ec)
+            p.solid()
+        }
+    }
+    p.turn(0.0, 0.0, if m.act { round } else { m.sway() })
+    p.rod(0.0, -0.4, 0.0, 0.4, 0.4, 0xfff0f6)
+    p.paint()
+    p.rod(0.12, -0.35, -0.2, 0.35, 0.09, GOLD)
+    p.solid()
+    if m.act {
+        for side in [-1.0f32, 1.0] {
+            p.turn(0.0, 0.0, round + side * 1.5708)
+            p.bar(0.4, 0.0, 0.95, 0.0, 0.2, 0.16, SKIN)
+            let (s, c) = std.f32.sin_cos(round + side * 1.5708)
+            p.turn(c * 1.0, s * 1.0, round + side * 1.5708)
+            sabre(mut p, m)
+        }
+    } else {
+        trail(mut p, m, 1.7, 0xffd0ec)
+        p.home()
+        arm(mut p, m, 0.05, -0.5, 0.35, -0.9, 0.17, 0xfff0f6, SKIN)
+        arm(mut p, m, 0.05, 0.5, 0.5, 0.8, 0.17, 0xfff0f6, SKIN)
+        p.turn(0.35, -0.9, -0.75 - m.thrust() * 0.5)
+        sabre(mut p, m)
+        p.turn(0.5, 0.8, m.swing(0.55))
+        sabre(mut p, m)
+    }
+    // The tail of hair trails behind the turn.
+    p.turn(0.0, 0.0, round)
+    let s = m.step() * 0.14
+    p.bar(-0.2, 0.0, -0.75, s, 0.24, 0.17, HAIR)
+    p.bar(-0.75, s, -1.3, -s * 1.4, 0.17, 0.05, HAIR)
+    p.gloss = 0.7
+    p.dot(0.0, 0.0, 0.38, HAIR)
+    p.gloss = 0.0
+    p.paint()
+    p.rod(-0.28, -0.18, -0.28, 0.18, 0.08, 0xff6ab0)
+    p.dot(0.22, 0.0, 0.2, SKIN)
+    p.solid()
+    if m.fine && !m.act { eyes(mut p, 0.3, 0.09, 0.05, 0xffffff) }
+}
+
+/// Saffron robes, a shaven head, great wooden beads, and a hammer with a head like an anvil.
+fn anselm(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.4, 0x8a5a34)
+    p.turn(0.0, 0.0, m.sway())
+    p.bar(-0.5, 0.0, 0.05, 0.0, 0.6, 0.62, 0xf29a24)
+    p.rod(0.0, -0.5, 0.0, 0.5, 0.5, 0xf7a834)
+    p.paint()
+    p.rod(-0.7, -0.35, 0.35, 0.5, 0.13, 0xb8501c)
+    if m.fine {
+        p.rod(-0.95, -0.2, -0.5, -0.15, 0.03, 0xb8501c)
+        p.rod(-0.95, 0.15, -0.5, 0.1, 0.03, 0xb8501c)
+    }
+    p.solid()
+    trail(mut p, m, 1.8, 0xffe0a0)
+    p.home()
+    // In his pose the hammer has come down in front of him.
+    let angle = if m.act { 0.0 } else { m.swing(0.5) }
+    let (hx, hy) = if m.act { (0.75f32, 0.1f32) } else { (0.55f32, 0.6f32) }
+    if m.act {
+        p.coat = .Haze
+        p.alpha = 1.0 - m.walk * 0.7
+        p.dot(2.1, 0.1, 0.9 + m.walk * 0.7, 0xffd060)
+        p.solid()
+    }
+    arm(mut p, m, 0.05, -0.65, hx - 0.05, hy - 0.45, 0.22, 0xf7a834, SKIN)
+    arm(mut p, m, 0.05, 0.65, hx, hy, 0.22, 0xf7a834, SKIN)
+    p.turn(hx, hy, angle)
+    p.rod(-0.75, 0.0, 1.3, 0.0, 0.1, 0x7c4a28)
+    p.gloss = 0.7
+    p.block(0.98, -0.62, 1.66, 0.62, 0xb9c4d6)
+    p.gloss = 0.0
+    p.paint()
+    p.rod(1.32, -0.6, 1.32, 0.6, 0.11, GOLD)
+    p.rod(1.06, -0.52, 1.58, -0.52, 0.05, 0x7c8aa0)
+    p.rod(1.06, 0.52, 1.58, 0.52, 0.05, 0x7c8aa0)
+    if m.fine {
+        p.dot(1.32, 0.0, 0.16, 0xfff0b0)
+        p.dot(1.32, 0.0, 0.08, 0xb8501c)
+        for i in 0..4u64 { p.rod(-0.6 + i.to_f32() * 0.12, -0.08, -0.55 + i.to_f32() * 0.12, 0.08, 0.025, 0xe8c890) }
+    }
+    p.solid()
+    p.home()
+    for i in 0..9u64 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.698)
+        p.dot(c * 0.5, s * 0.5, 0.12, if i % 3 == 0 { 0xd8482c } else { 0x7a4424 })
+    }
+    p.gloss = 0.9
+    p.dot(0.02, 0.0, 0.38, SKIN)
+    p.gloss = 0.0
+    if m.fine {
+        eyes(mut p, 0.27, 0.12, 0.06, 0xffffff)
+        p.paint()
+        for i in 0..3u64 { p.dot(0.06, (i.to_f32() - 1.0) * 0.12, 0.035, 0xb8501c) }
+        p.solid()
+    }
+}
+
+/// A broad bearded axe along +x from the hand at 0; `flip` says to which side its edge looks. It also flies alone.
+pub fn war_axe(mut p: Pen, m: Pose, flip: f32) {
+    p.rod(-0.35, 0.0, 1.15, 0.0, 0.09, 0x8a5a34)
+    p.gloss = 0.9
+    p.quad([0.62, flip * 0.05, 1.18, flip * 0.05, 1.42, flip * 0.72, 0.38, flip * 0.62], 0xdcecff)
+    p.gloss = 0.0
+    p.paint()
+    p.rod(0.46, flip * 0.56, 1.34, flip * 0.65, 0.06, 0xffffff)
+    p.dot(0.9, 0.0, 0.14, 0x3a8ce0)
+    if m.fine {
+        p.rod(0.75, flip * 0.2, 1.08, flip * 0.32, 0.03, 0x6f9ccc)
+        p.rod(1.08, flip * 0.2, 0.75, flip * 0.32, 0.03, 0x6f9ccc)
+        p.rod(-0.3, 0.0, -0.05, 0.0, 0.1, 0x3a8ce0)
+    }
+    p.solid()
+}
+
+/// A mantle of white fur, two fair braids, and an axe in each hand.
+fn ragna(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.46, 0x6c5a4c)
+    for side in [-1.0f32, 1.0] {
+        let s = m.step() * 0.08
+        p.bar(-0.2, side * 0.2, -0.75, side * 0.34 + s, 0.17, 0.15, 0xffd060)
+        p.bar(-0.75, side * 0.34 + s, -1.2, side * 0.3 - s, 0.15, 0.1, 0xf0b83c)
+        p.dot(-0.8, side * 0.34 + s, 0.13, 0x3a8ce0)
+    }
+    chest(mut p, m, 0.5, 0.52, 0x4a6c98)
+    trail(mut p, m, 1.6, 0xe0f0ff)
+    p.home()
+    let t = m.thrust()
+    let far: f32 = if m.act { 0.95 } else { 0.55 }
+    arm(mut p, m, 0.05, -0.72, far, -0.95 + (if m.act { 0.5 } else { 0.0 }), 0.24, SKIN, SKIN)
+    arm(mut p, m, 0.05, 0.72, far, 0.95 - (if m.act { 0.5 } else { 0.0 }), 0.24, SKIN, SKIN)
+    if !m.act {
+        p.turn(0.55, -0.95, -0.35 - t * 0.3)
+        war_axe(mut p, m, -1.0)
+        p.turn(0.55, 0.95, m.swing(0.35))
+        war_axe(mut p, m, 1.0)
+    }
+    p.home()
+    // Fur in tufts round the shoulders.
+    for i in 0..9u64 {
+        let (s, c) = std.f32.sin_cos(1.3 + i.to_f32() * 0.46)
+        p.dot(c * 0.42 - 0.05, s * 0.72, 0.29, if i % 2 == 0 { 0xf4f6fa } else { 0xd2dbe8 })
+    }
+    if m.fine {
+        p.paint()
+        for i in 0..8u64 {
+            let (s, c) = std.f32.sin_cos(1.5 + i.to_f32() * 0.46)
+            p.rod(c * 0.5 - 0.05, s * 0.8, c * 0.66 - 0.05, s * 0.98, 0.025, 0x9aa8bc)
+        }
+        p.solid()
+    }
+    p.gloss = 0.5
+    p.dot(0.02, 0.0, 0.4, 0xffd060)
+    p.gloss = 0.0
+    p.paint()
+    p.rod(0.02, -0.36, 0.02, 0.36, 0.08, 0x3a8ce0)
+    p.dot(0.26, 0.0, 0.17, SKIN)
+    p.solid()
+    if m.fine { eyes(mut p, 0.32, 0.09, 0.05, 0xffffff) }
+}
+
+/// A heap of boulders that walks, with cold light in its cracks.
+fn cairn(mut p: Pen, m: Pose) {
+    let s = m.step() * 0.5
+    let t = m.thrust()
+    p.dot(s, -0.5, 0.36, 0x5e6068)
+    p.dot(-s, 0.5, 0.36, 0x5e6068)
+    p.turn(0.0, 0.0, m.sway())
+    p.bar(-0.3, -0.25, -0.25, 0.3, 0.72, 0.68, 0x8b8f98)
+    for side in [-1.0f32, 1.0] { p.bar(-0.05, side * 0.8, 0.12, side * 0.86, 0.5, 0.42, 0xa2a6ae) }
+    p.paint()
+    // Glowing cracks, and a little moss turned gold.
+    p.rod(-0.75, -0.2, -0.35, 0.05, 0.07, 0x58e8ff)
+    p.rod(-0.35, 0.05, -0.5, 0.45, 0.06, 0x58e8ff)
+    p.rod(-0.05, -0.95, 0.2, -0.7, 0.05, 0x58e8ff)
+    p.rod(-0.1, 0.72, 0.2, 0.95, 0.05, 0x58e8ff)
+    if m.fine {
+        p.rod(-0.74, -0.2, -0.36, 0.05, 0.03, 0xf0ffff)
+        p.rod(-0.35, 0.06, -0.49, 0.43, 0.025, 0xf0ffff)
+        p.dot(-0.62, 0.62, 0.13, 0xd8b050)
+        p.dot(-0.5, 0.75, 0.09, 0xc89a3c)
+        p.dot(-0.7, -0.55, 0.11, 0xd8b050)
+        p.rod(-0.1, -0.4, 0.12, -0.3, 0.025, 0x4c4f58)
+    }
+    p.solid()
+    p.home()
+    for side in [-1.0f32, 1.0] {
+        // Both fists together in the leap; the right one leads a blow.
+        let x = if m.act { 1.1f32 } else { 0.75 - s * side * 0.35 + t * (if side > 0.0 { 0.65 } else { 0.15 }) }
+        let y = side * (if m.act { 0.42f32 } else { 0.78 })
+        p.bar(0.15, side * 0.9, x, y, 0.27, 0.24, 0x787c86)
+        p.quad([x - 0.32, y - 0.42, x + 0.4, y - 0.34, x + 0.46, y + 0.34, x - 0.32, y + 0.42], 0xaeb2ba)
+        p.paint()
+        p.rod(x - 0.1, y - 0.2, x + 0.2, y + 0.12, 0.05, 0x58e8ff)
+        if m.fine {
+            p.rod(x + 0.34, y - 0.12, x + 0.42, y - 0.12, 0.03, 0x4c4f58)
+            p.rod(x + 0.34, y + 0.1, x + 0.42, y + 0.1, 0.03, 0x4c4f58)
+        }
+        p.solid()
+    }
+    p.quad([-0.1, -0.3, 0.42, -0.24, 0.46, 0.24, -0.1, 0.3], 0xc2c6cc)
+    p.coat = .Haze
+    p.dot(0.34, 0.0, 0.32, 0x58e8ff)
+    p.paint()
+    p.dot(0.34, -0.12, 0.08, 0xe8ffff)
+    p.dot(0.34, 0.12, 0.08, 0xe8ffff)
+    p.solid()
+}

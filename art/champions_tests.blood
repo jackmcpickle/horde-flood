@@ -1,0 +1,218 @@
+/// Heroes, towers, and all that they send: can a player see each, tell them apart, and still see the fight?
+namespace art
+
+test "every hero and every tower differs from every other, whichever way they face" {
+    let n = Near.empty()
+    let alike: Vec<str> = []
+    for first in [HERO, HEAD] { for facing in [0.0f32, 1.57, 3.9] {
+        let all: Vec<Vec<u8>> = []
+        for k in 0..15u64 { all.push(portrait(mut n, first + k, facing, 0.0, 0.0, Tint {})) }
+        for i in 0..15u64 { for j in i + 1..15 { if apart(all[i], all[j]) < 150 { alike.push("${first + i} and ${first + j}") } } }
+    } }
+    assert alike.is_empty()
+}
+
+/// Pixels of a portrait that are not the bare slate.
+fn covered(v: Vec<u8>) -> u64 {
+    let n: u64 = 0
+    for i in 0..v.len() / 4 { if v[i * 4] != 60 || v[i * 4 + 1] != 66 || v[i * 4 + 2] != 82 { n += 1 } }
+    n
+}
+
+test "a hero is far bigger than any soldier, and is seen to walk, strike and use his ability" {
+    let n = Near.empty()
+    let wrong: Vec<str> = []
+    let widest: u64 = 0
+    for k in 0..10u64 { widest = std.num.max(widest, covered(portrait(mut n, k, 0.0, 0.0, 0.0, Tint {}))) }
+    for k in HERO..ACT {
+        let still = portrait(mut n, k, 0.0, 0.0, 0.0, Tint {})
+        if covered(still) < widest * 5 / 4 { wrong.push("hero $k is small") }
+        if apart(still, portrait(mut n, k, 0.0, 0.3, 0.0, Tint {})) <= 12 { wrong.push("hero $k glides") }
+        if apart(still, portrait(mut n, k, 0.0, 0.0, 0.5, Tint {})) <= 20 { wrong.push("hero $k strikes unseen") }
+        if apart(still, portrait(mut n, k + 15, 0.0, 0.5, 0.0, Tint {})) <= 60 { wrong.push("hero $k has no pose") }
+    }
+    assert wrong.is_empty()
+}
+
+test "a tower is seen to load and to fire" {
+    let n = Near.empty()
+    let wrong: Vec<str> = []
+    for k in HEAD..HALF {
+        let bare = portrait(mut n, k, 0.0, 0.0, 0.0, Tint {})
+        // The archers have always an arrow ready, and the ball only hangs there.
+        let quick = k == HEAD + rules.Tower.Archers.ix() || k == HEAD + rules.Tower.Gatling.ix() || k == HEAD + rules.Tower.SwingingBall.ix()
+        let still = k == HEAD + rules.Tower.StoneFist.ix() || k == HEAD + rules.Tower.BurningGlass.ix()
+        if !quick && !still && apart(bare, portrait(mut n, k, 0.0, 0.8, 0.0, Tint {})) < 15 { wrong.push("tower $k loads unseen") }
+        if apart(portrait(mut n, k, 0.0, 0.8, 0.0, Tint {}), portrait(mut n, k, 0.0, 0.0, 0.3, Tint {})) < 25 { wrong.push("tower $k fires unseen") }
+    }
+    assert wrong.is_empty()
+}
+
+/// Every stage of every craft and volley that the table at `sim.Look` lists.
+fn works() -> Vec<sim.Mark> {
+    let out: Vec<sim.Mark> = []
+    let at = sim.Mark { strike: 0.4, radius: 1.2, facing: 0.0, ..mark(.Craft(.Wick), 7.5, 10.0) }
+    for h in [rules.Hero.Wick, .Fuse, .Linnet, .Dunmore, .Pell, .Ragna, .Cairn, .Asha, .Anselm, .Umbo, .Cinder] { out.push(sim.Mark { look: .Craft(h), stage: .Going, ..at }) }
+    for h in [rules.Hero.Isolde, .Merrin, .Pell, .Anselm, .Umbo, .Ragna] { out.push(sim.Mark { look: .Craft(h), stage: .Set, ..at }) }
+    for h in [rules.Hero.Merrin, .Pell, .Anselm, .Umbo, .Ragna] { out.push(sim.Mark { look: .Craft(h), stage: .Ending, ..at }) }
+    // A dart is a thing in the air; the hawk has its circle.
+    out.push(sim.Mark { look: .Craft(.Merrin), stage: .Going, ..at })
+    out.push(sim.Mark { look: .Craft(.Merrin), stage: .Going, radius: 0.1, lift: 1.0, ..at })
+    out.push(sim.Mark { look: .Craft(.Cinder), stage: .Strike, ..at })
+    for s in [sim.Stage.Going, .Strike, .Ending] { out.push(sim.Mark { look: .Craft(.Nerys), stage: s, reach: 2.0, ..at }) }
+    // `sim` gives the bash the stage it begins with.
+    for s in [sim.Stage.Going, .Strike] { out.push(sim.Mark { look: .Craft(.Tamsin), stage: s, reach: 1.0, ..at }) }
+    for s in [sim.Stage.Strike, .Ending] { out.push(sim.Mark { look: .Craft(.Cinder), stage: s, reach: 2.0, ..at }) }
+    for h in rules.HEROES { if !(h.row().role is .Front) { out.push(sim.Mark { look: .Craft(h), radius: 0.0, ..at }) } }
+    for t in rules.TOWERS { if t != .SwingingBall && t != .StormOrb { out.push(sim.Mark { look: .Volley(t), stage: .Going, ..at }) } }
+    for t in [rules.Tower.SwingingBall, .StormOrb, .BurningGlass, .Rift] { out.push(sim.Mark { look: .Volley(t), stage: .Set, ..at }) }
+    for t in [rules.Tower.StormCoil, .DragonPerch, .StoneFist] { out.push(sim.Mark { look: .Volley(t), stage: .Strike, reach: 3.0, ..at }) }
+    for t in [rules.Tower.DragonPerch, .Rift, .StoneFist] { out.push(sim.Mark { look: .Volley(t), stage: .Ending, reach: 3.0, ..at }) }
+    out
+}
+
+test "everything that heroes and towers send can be seen at every stage, near and far" {
+    let p = fresh()
+    let unseen: Vec<str> = []
+    let rows = canyon()
+    for zoom in [1.0f32, 2.0] {
+        p.look(View { zoom, ..View {} })
+        // Close up the ground takes a while to be sharp.
+        for _ in 0..(if zoom > 1.0 { 40u64 } else { 1 }) { p.draw(rows, [], [], 0.0) }
+        let calm = p.pixels.clone()
+        for m in works() {
+            p.draw(rows, [m], [], 0.0)
+            if gap(p.pixels, calm, 0, HEIGHT) < 1200 { unseen.push("${m.look} ${m.stage} at $zoom") }
+        }
+    }
+    assert unseen.is_empty()
+}
+
+test "a chain and a beam reach from the tower to the end of its reach" {
+    let p = fresh()
+    let rows = canyon()
+    for t in [rules.Tower.SwingingBall, .BurningGlass] {
+        let tower = sim.Mark { facing: std.f32.HALF_PI, strike: 0.5, ..mark(.Tower(t), 7.5, 10.0) }
+        p.draw(rows, [tower], [], 0.0)
+        let without = p.pixels.clone()
+        p.draw(rows, [sim.Mark { reach: 2.0, ..tower }], [], 0.0)
+        // From 10 to 12 units down the field; nothing beyond its end.
+        assert gap(p.pixels, without, 455, 475) > 1000 && gap(p.pixels, without, 495, HEIGHT) == 0
+    }
+}
+
+test "an aura lies under the fight: a body in it looks as it did" {
+    let p = fresh()
+    let rows = canyon()
+    let orc = mark(.Foe(.Brute), 7.5, 9.0)
+    p.draw(rows, [orc], [], 0.0)
+    let alone = p.pixels.clone()
+    for h in [rules.Hero.Merrin, .Anselm, .Umbo] {
+        let aura = sim.Mark { radius: 2.0, stage: .Set, strike: 0.1, facing: 0.0, ..mark(.Craft(h), 7.5, 10.0) }
+        p.draw(rows, [aura, orc], [], 0.0)
+        // The middle of the brute's back.
+        for d in 0..3u64 {
+            let at = ((358 + d) * WIDTH + 300) * 4
+            assert p.pixels[at] == alone[at] && p.pixels[at + 1] == alone[at + 1]
+        }
+        assert gap(p.pixels, alone, 0, HEIGHT) > 20000
+    }
+}
+
+test "a hero is easy to find, a strengthened soldier shows it, and one deed is not mistaken for another" {
+    let p = fresh()
+    let rows = canyon()
+    p.draw(rows, [], [], 0.0)
+    let empty = p.pixels.clone()
+    let hero = mark(.Hero(.Wick), 7.5, 10.0)
+    p.draw(rows, [hero], [], 0.0)
+    let plain = p.pixels.clone()
+    // The pip stands clear above him, further than his bow reaches.
+    assert gap(plain, empty, 368, 378) > 500
+    let soldier = mark(.Soldier(.Warrior), 7.5, 10.0)
+    p.draw(rows, [soldier], [], 0.0)
+    let weak = p.pixels.clone()
+    p.draw(rows, [sim.Mark { strong: true, ..soldier }], [], 0.0)
+    assert gap(p.pixels, weak, 0, HEIGHT) > 500
+    let shown: Vec<Vec<u8>> = []
+    for e in [sim.Event.HeroActs { kind: .Wick, x: 7.5, y: 10.0 }, .HeroFallen { kind: .Wick, x: 7.5, y: 10.0 }, .TowerFires { kind: .Cannon, x: 7.5, y: 10.0 }] {
+        p.effects.clear()
+        p.effects.clock = 0.0
+        p.draw(rows, [hero], [e], 0.0)
+        assert gap(p.pixels, plain, 0, HEIGHT) > 2000
+        shown.push(p.pixels.clone())
+    }
+    assert gap(shown[0], shown[1], 0, HEIGHT) > 4000 && gap(shown[0], shown[2], 0, HEIGHT) > 4000
+    // The pose passes.
+    p.effects.clear()
+    p.draw(rows, [hero], [.HeroActs { kind: .Wick, x: 7.5, y: 10.0 }], 0.0)
+    p.draw(rows, [hero], [], 1.0)
+    p.effects.clock = 0.0
+    p.draw(rows, [hero], [], 0.0)
+    assert p.pixels == plain
+}
+
+/// Blue less red, summed over a square round the middle.
+fn blueness(px: Vec<u8>) -> i64 {
+    let n: i64 = 0
+    for y in 370..430u64 { for x in 270..330u64 { n += px[(y * WIDTH + x) * 4 + 2].to_i64() - px[(y * WIDTH + x) * 4].to_i64() } }
+    n
+}
+
+test "a wave that strikes throws up water, not fire" {
+    let p = fresh()
+    let rows = canyon()
+    let arm = sim.Mark { stage: .Strike, facing: 0.0, reach: 2.0, radius: 1.1, strike: 0.1, ..mark(.Craft(.Nerys), 5.5, 10.0) }
+    p.draw(rows, [], [.Blast { x: 7.5, y: 10.0, radius: 1.1 }], 0.0)
+    let fire = blueness(p.pixels)
+    p.effects.clear()
+    p.draw(rows, [arm], [.Blast { x: 7.5, y: 10.0, radius: 1.1 }], 0.0)
+    assert fire < 0 && blueness(p.pixels) > 0
+}
+
+test "with heroes and towers at work, painting takes nothing from the heap" {
+    let p = fresh()
+    let rows = canyon()
+    let marks = crowd(100)
+    marks.append_copy(works())
+    for k in 0..3u64 {
+        marks.push(sim.Mark { stage: .Strike, lift: 0.5, ..mark(.Hero(rules.HEROES[k * 5]), 6.0 + k.to_f32(), 12.0) })
+        marks.push(mark(.Tower(rules.TOWERS[k * 5]), 6.0 + k.to_f32(), 5.0))
+    }
+    let events: [sim.Event; 3] = [.HeroFallen { kind: .Asha, x: 7.0, y: 9.0 }, .HeroActs { kind: .Asha, x: 7.0, y: 9.0 }, .TowerFires { kind: .Rift, x: 7.0, y: 9.0 }]
+    for zoom in [1.0f32, 3.0] {
+        p.look(View { zoom, ..View {} })
+        for _ in 0..3 { p.draw(rows, marks, events, 0.016) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..3 { p.draw(rows, marks, events, 0.016) }
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "heroes and towers nowhere at all leave no trace" {
+    let p = fresh()
+    let rows = canyon()
+    p.draw(rows, [], [], 0.0)
+    let empty = p.pixels.clone()
+    let marks: Vec<sim.Mark> = []
+    for v in [std.f32.NAN, std.f32.INFINITY, std.f32.NEG_INFINITY, 1.0e30, -30.0] {
+        for look in [sim.Look.Hero(.Asha), .Tower(.Rift), .Craft(.Umbo), .Volley(.StoneFist)] { marks.push(sim.Mark { stage: .Set, radius: 1.0, ..mark(look, 7.5, v) }) }
+    }
+    p.draw(rows, marks, [.HeroFallen { kind: .Asha, x: std.f32.NAN, y: 3.0 }], 0.0)
+    p.effects.clear()
+    p.draw(rows, marks, [], 0.0)
+    assert p.pixels == empty
+}
+
+test "when the 1x atlas is full, guests make way and the crowd stays" {
+    let (pen, baker) = (Pen.new(), Baker.new())
+    let a = Atlas.new(BAKE_MAX * 4 + 40000, 4000)
+    a.make(0, mut pen, mut baker)
+    a.kept_bytes = a.store.bytes.len()
+    a.kept_strips = a.store.strips.len()
+    let crowd = a.store.bytes.clone()
+    let guest = HERO * FACINGS * (a.walks + a.strikes)
+    for k in 0..40u64 { a.make(guest + k * 7, mut pen, mut baker) }
+    assert a.ready(0) && !a.ready(guest) && a.ready(guest + 39 * 7)
+    assert a.store.bytes.view_of()[0..crowd.len()] == crowd.view_of()
+}

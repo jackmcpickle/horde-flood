@@ -31,11 +31,17 @@ pub fn Tint.towards(t: Tint, color: u32, part: u32) -> Tint {
 /// On fire: orange, more or less from moment to moment with `flicker` (0 to 63).
 pub fn Tint.burning(t: Tint, flicker: u32) -> Tint { t.towards(0xff7a1c, 100 + flicker) }
 
-/// Stunned: washed with pale blue.
-pub fn Tint.stunned(t: Tint) -> Tint { t.towards(0x7ad8ff, 115) }
+/// Stunned: cold and blue, with its lines still dark.
+pub fn Tint.stunned(t: Tint) -> Tint { t.through(116, 236, 256).towards(0x70e4ff, 74) }
 
-/// Frozen stiff: nearly white with frost.
-pub fn Tint.frozen(t: Tint) -> Tint { t.towards(0xc4efff, 135) }
+/// Frozen stiff: pale with frost, its lines still there.
+pub fn Tint.frozen(t: Tint) -> Tint { t.through(196, 226, 236).towards(0xc4f0ff, 74) }
+
+/// Stronger than usual: a little gold, and a glint now and then.
+pub fn Tint.strong(t: Tint, glint: bool) -> Tint { t.towards(0xffe9a0, if glint { 72 } else { 24 }) }
+
+/// Seen through coloured glass: each channel of the sprite keeps so much, out of 256.
+fn Tint.through(t: Tint, r: u32, g: u32, b: u32) -> Tint { Tint { mr: t.mr * r >> 8, mg: t.mg * g >> 8, mb: t.mb * b >> 8, ..t } }
 
 /// Fighting on after death: pale violet, and seen through.
 pub fn Tint.ghost(t: Tint) -> Tint { Tint { fade: 150, ..t.towards(0xc0b4ff, 150) } }
@@ -217,6 +223,8 @@ pub fn disc(mut dst: Vec<u8>, clip: Clip, x: f32, y: f32, r: f32, fall: Fall, co
     let width = match fall { .Ball => 1.0, .Ring { width } => width }
     let hole = (r * (1.0 - width)).max(0.0)
     let done: u64 = 0
+    let ink = Ink { r: cr, g: cg, b: cb, cover }
+    let inner = 1.0 - (1.0 - width) * (1.0 - width)
     for yi in y0..std.num.max(y1, y0) {
         let dy = yi.to_f32() + 0.5 - y
         let left2 = r * r - dy * dy
@@ -224,29 +232,38 @@ pub fn disc(mut dst: Vec<u8>, clip: Clip, x: f32, y: f32, r: f32, fall: Fall, co
         let half = left2.sqrt()
         let x0 = std.num.max((x - half).floor().to_i64(), clip.x0)
         let x1 = std.num.min((x + half).to_i64() + 1, clip.x1)
-        let gap2 = hole * hole - dy * dy
-        let gap = if gap2 > 1.0 { gap2.sqrt() - 1.0 } else { -1.0 }
+        if x0 >= x1 { continue }
         let line = clip.at + yi * clip.stride
-        let xi = x0
-        while xi < x1 {
-            let dx = xi.to_f32() + 0.5 - x
-            if gap > 0.0 && dx > -gap && dx < gap {
-                xi = std.num.max((x + gap).to_i64(), xi + 1)
-                continue
+        // Nothing of a ring shows inside its hole.
+        let gap2 = hole * hole - dy * dy
+        let gap = if gap2 > 1.0 { gap2.sqrt() - 1.0 } else { 0.0 }
+        let (g0, g1) = if gap > 1.0 { (std.num.clamp((x - gap).to_i64(), x0, x1), std.num.clamp((x + gap).floor().to_i64(), x0, x1)) } else { (x1, x1) }
+        for side in 0..2u32 {
+            let (xi, stop) = if side == 0 { (x0, g0) } else { (std.num.max(g1, g0), x1) }
+            while xi + 4 <= stop {
+                let dx = four(xi) - all(x)
+                let u = all(1.0) - (dx * dx + all(dy * dy)) * all(inv)
+                let v = std.simd.f32x4.max(u, all(0.0))
+                let a = match fall {
+                    .Ball => v * v
+                    .Ring { .. } => {
+                        let t = std.simd.f32x4.min(v / all(inner), all(1.0))
+                        all(6.75) * t * (all(1.0) - t) * (all(1.0) - t)
+                    }
+                } * all(alpha)
+                ink.glow4(mut out, (line + xi).to_u64() * 4, a)
+                xi += 4
+                done += 4
             }
-            let u = 1.0 - (dx * dx + dy * dy) * inv
-            xi += 1
-            if u <= 0.0 { continue }
-            let a = (match fall {
-                .Ball => u * u
-                .Ring { width } => ring_at(u, width)
-            }) * alpha
-            let keep = 256 - (a * cover * 256.0).to_u32()
-            let d = (line + xi - 1).to_u64() * 4
-            out[d] = std.num.min((out[d].to_u32() * keep >> 8) + (cr * a).to_u32(), 255).to_u8()
-            out[d + 1] = std.num.min((out[d + 1].to_u32() * keep >> 8) + (cg * a).to_u32(), 255).to_u8()
-            out[d + 2] = std.num.min((out[d + 2].to_u32() * keep >> 8) + (cb * a).to_u32(), 255).to_u8()
-            done += 1
+            while xi < stop {
+                let dx = xi.to_f32() + 0.5 - x
+                let u = 1.0 - (dx * dx + dy * dy) * inv
+                xi += 1
+                if u <= 0.0 { continue }
+                let a = (match fall { .Ball => u * u, .Ring { width } => ring_at(u, width) }) * alpha
+                ink.glow(mut out, (line + xi - 1).to_u64() * 4, a)
+                done += 1
+            }
         }
     }
     done
@@ -257,6 +274,34 @@ pub fn disc(mut dst: Vec<u8>, clip: Clip, x: f32, y: f32, r: f32, fall: Fall, co
     let inner = 1.0 - (1.0 - width) * (1.0 - width)
     let t = u / inner
     if t >= 1.0 { 0.0 } else { 6.75 * t * (1.0 - t) * (1.0 - t) }
+}
+
+/// The middles of four pixels in a row, from pixel `xi`.
+@inline(always) fn four(xi: i64) -> simd<f32, 4> { all(xi.to_f32()) + std.simd.f32x4.from_array([0.5, 1.5, 2.5, 3.5]) }
+
+/// Coloured light: 0 to 255 in each channel, and how much of the ground it hides at full strength.
+@derive(Copy)
+struct Ink { r: f32, g: f32, b: f32, cover: f32 }
+
+/// Lays light of strength `a` over one pixel.
+@inline @overflow(wrap)
+fn Ink.glow(k: Ink, mut out: [u8], d: u64, a: f32) {
+    let keep = 256 - (a * k.cover * 256.0).to_u32()
+    out[d] = std.num.min((out[d].to_u32() * keep >> 8) + (k.r * a).to_u32(), 255).to_u8()
+    out[d + 1] = std.num.min((out[d + 1].to_u32() * keep >> 8) + (k.g * a).to_u32(), 255).to_u8()
+    out[d + 2] = std.num.min((out[d + 2].to_u32() * keep >> 8) + (k.b * a).to_u32(), 255).to_u8()
+}
+
+/// The same on four pixels.
+@inline(always) @overflow(wrap)
+fn Ink.glow4(k: Ink, mut out: [u8], d: u64, a: simd<f32, 4>) {
+    let byte = std.simd.u32x4.splat(255)
+    let q = std.simd.u32x4.load(out, d)
+    let keep = std.simd.u32x4.splat(256) - std.simd.f32x4.to_u32(a * all(k.cover) * all(256.0))
+    let r = std.simd.u32x4.min(((q & byte) * keep >> 8) + std.simd.f32x4.to_u32(all(k.r) * a), byte)
+    let g = std.simd.u32x4.min((((q >> 8) & byte) * keep >> 8) + std.simd.f32x4.to_u32(all(k.g) * a), byte)
+    let b = std.simd.u32x4.min((((q >> 16) & byte) * keep >> 8) + std.simd.f32x4.to_u32(all(k.b) * a), byte)
+    std.simd.u32x4.store(r | (g << 8) | (b << 16) | (q & std.simd.u32x4.splat(0xff000000)), mut out, d)
 }
 
 /// A straight streak of light from `a` to `b`, thin at the far end.

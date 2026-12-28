@@ -72,6 +72,15 @@ pub fn main() fails { std.sys.IoError } {
             let (best, mid) = storm(mut p, crowd)
             line.push("storm ${z}x ${ms(best)}/${ms(mid)}  ")
         }
+        // With three heroes, three towers, and all their widest work.
+        let more = crowd.clone()
+        more.append_copy(tools.guests.full_house())
+        for z in 1..5u64 {
+            p.look(art.View { x: 7.0, y: 11.5, zoom: z.to_f32() })
+            for _ in 0..90 { p.draw(tools.scene.CANYON, more, [], 0.016) }
+            let (best, mid) = steady(mut p, more)
+            line.push("guests ${z}x ${ms(best)}/${ms(mid)}  ")
+        }
         let (mid, worst) = pinch(mut p, crowd)
         std.sys.Stdio.write_out("${line}pinch ${ms(mid)}/${ms(worst)}\n")?
     }
