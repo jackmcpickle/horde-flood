@@ -1,0 +1,76 @@
+/// Time in a battle, as the player notices it: skills cool, words go away, and the next battle comes.
+namespace game
+
+/// A player with skills, in a battle where nobody comes, so that it lasts.
+priv fn quiet() -> App {
+    let a = App.new(sample_player(), 1)
+    a.player.auto = false
+    a.field.fight(rules.Plan { pour: 0.0, breakthrough: 0, ..a.player.profile.plan(1) })
+    a
+}
+
+/// Lets so many steps of the battle go by, one at a time.
+priv fn steps(mut a: App, n: u64) { for _ in 0..n { a.pass(sim.DT.to_f64() + 1e-9, SAMPLE_NOW + 20) } }
+
+/// The steps that a time of the rules takes.
+priv fn in_steps(seconds: f64) -> u64 { std.f64.ceil(seconds / sim.DT.to_f64() - 1e-4).to_u64() }
+
+/// The first filled slot, and its skill.
+priv fn armed_slot(a: App) -> (u64, rules.Skill) {
+    let slots = a.player.profile.skill_slots()
+    for i in 0..slots.len() { if slots[i] is .Some(s) { return (i, s) } }
+    (99, .ArrowRain)
+}
+
+test "a skill is refused to the last moment of its cooldown, and casts again right after" {
+    let a = quiet()
+    let (slot, skill) = armed_slot(a)
+    a.cast(slot)
+    let once = a.field.battle.casts_made
+    assert once == 1
+    let wait = in_steps(a.player.profile.cooldown(skill))
+    steps(mut a, wait - 1)
+    a.cast(slot)
+    assert a.field.battle.casts_made == once && a.notice.refused
+    steps(mut a, 1)
+    a.cast(slot)
+    assert a.field.battle.casts_made == once + 1
+}
+
+test "a skill goes on cooling between two battles, and a new battle doesn't make it ready" {
+    let a = quiet()
+    let (slot, skill) = armed_slot(a)
+    a.cast(slot)
+    let wait = in_steps(a.player.profile.cooldown(skill))
+    a.field.battle.outcome = .Lost
+    steps(mut a, wait - 1)
+    assert a.fighting()
+    a.cast(slot)
+    assert a.notice.refused && a.field.battle.casts_made == 0
+    steps(mut a, 1)
+    a.cast(slot)
+    assert a.field.battle.casts_made == 1
+}
+
+test "the next battle comes two seconds after the last, not sooner and not later" {
+    for how in [sim.Outcome.Cleared, .Lost] {
+        let a = quiet()
+        a.field.battle.outcome = how
+        // Settled in the first step; the pause begins after it.
+        steps(mut a, in_steps(rules.CLEAR_PAUSE.to_f64()))
+        assert !a.fighting()
+        // Rounding may cost one more.
+        steps(mut a, 1)
+        if !a.fighting() { steps(mut a, 1) }
+        assert a.fighting() && a.field.battle.time == 0.0
+    }
+}
+
+test "a refusal stays for two and a half seconds and then leaves" {
+    let a = quiet()
+    a.refuse("No")
+    for _ in 0..24u64 { a.pass(0.1, SAMPLE_NOW + 20) }
+    assert a.notice.text == "No"
+    for _ in 0..2u64 { a.pass(0.1, SAMPLE_NOW + 20) }
+    assert a.notice.text.is_empty()
+}
