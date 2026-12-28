@@ -32,6 +32,13 @@ test "each troop marches out at its own rate, up to 1,200 in all" {
     assert b.soldiers == 1200
 }
 
+test "a soldier who is due marches out at once" {
+    let b = still(RANGE)
+    b.due[0] = 1.0
+    b.step()
+    assert b.soldiers == 1 && b.due[0] == 0.0
+}
+
 test "killing the whole budget clears the level, and every kill pays its gold" {
     let army = all_troops(6.0)
     army.truncate(2)
