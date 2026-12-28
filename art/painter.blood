@@ -1,0 +1,16 @@
+/// The battlefield as pixels. `ui` shows the buffer as one image, replaced every frame.
+namespace art
+
+/// 40 pixels to a world unit: the 15 by 20 field exactly.
+pub const WIDTH: u64 = 600
+pub const HEIGHT: u64 = 800
+
+pub struct Painter {
+    /// Straight-alpha sRGB RGBA8, WIDTH by HEIGHT.
+    pub pixels: Vec<u8>
+}
+
+pub fn Painter.new() -> Painter { Painter { pixels: Vec.filled(WIDTH * HEIGHT * 4, 0u8) } }
+
+/// Draws the battle as it stands. `seconds` is wall time since the last call, for effects that fade.
+pub fn Painter.paint(mut _p: Painter, _b: sim.Battle, _seconds: f32) {}

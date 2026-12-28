@@ -1,0 +1,6 @@
+/// `art`: draws a battle into an RGBA buffer on the CPU. Every picture is made by code in here.
+Package {
+    name: "art"
+    caps: []
+    deps: [Dep { name: "rules" }, Dep { name: "sim" }]
+}

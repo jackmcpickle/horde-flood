@@ -1,0 +1,61 @@
+/// One battle. `Battle.step` advances it by `DT`; `marks` is all that a renderer may look at.
+namespace sim
+
+/// The fixed step. The caller runs as many steps as real time asks for.
+pub const DT: f32 = 0.033333335
+
+@derive(Copy, Eq, Show)
+pub enum Outcome { Fighting, Cleared, Lost }
+
+/// What happened in the last step, for money, sound and effects.
+@derive(Copy)
+pub enum Event {
+    Kill { kind: rules.Foe, gold: f64, x: f32, y: f32 }
+    BaseHit { damage: f32 }
+    Blast { x: f32, y: f32, radius: f32 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Look { Soldier(rules.Soldier), Foe(rules.Foe), Shot(rules.Soldier), Javelin }
+
+/// One thing to draw. World units: x right 0..15, y down 0..20 from the gates to the base.
+@derive(Copy)
+pub struct Mark {
+    look: Look
+    x: f32
+    y: f32
+    /// Radians; 0 looks right, and it grows clockwise on screen.
+    facing: f32
+    /// 0..1 through the walk cycle, and through the blow (0 when not striking).
+    stride: f32
+    strike: f32
+    stunned: bool
+    burning: bool
+}
+
+pub struct Battle {
+    pub plan: rules.Plan
+    pub outcome: Outcome = .Fighting
+    pub base_hp: f32
+    pub killed: u32 = 0
+    /// Orcs of the budget not yet dead.
+    pub left: u32
+    /// Seconds since the start.
+    pub time: f32 = 0.0
+    /// Cleared at the start of every step.
+    pub events: Vec<Event> = []
+}
+
+pub fn Battle.new(move plan: rules.Plan) -> Battle {
+    let base_hp = plan.base_hp
+    let left = plan.budget
+    Battle { plan: move plan, base_hp, left }
+}
+
+pub fn Battle.step(mut b: Battle) {
+    b.events.clear()
+    b.time += DT
+}
+
+/// Replaces `out` with everything to draw, far to near.
+pub fn Battle.marks(_b: Battle, mut out: Vec<Mark>) { out.clear() }

@@ -1,0 +1,5 @@
+/// `rules`: every number, and everything that outlives a battle: money, upgrades, prestige, saves. Pure.
+Package {
+    name: "rules"
+    caps: []
+}

@@ -1,0 +1,6 @@
+/// `sim`: one battle, as pure and deterministic Blood. Same plan and seed, same battle.
+Package {
+    name: "sim"
+    caps: []
+    deps: [Dep { name: "rules" }]
+}

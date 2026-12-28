@@ -1,0 +1,13 @@
+/// `game`: the program. Window, UI, input, clock and save file; the rules live elsewhere.
+Package {
+    name: "game"
+    entry: "game.main"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "rules" }
+        Dep { name: "sim" }
+        Dep { name: "art" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+}

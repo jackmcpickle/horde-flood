@@ -1,0 +1,4 @@
+/// Plays runs without a window. The bots arrive with the balance work.
+namespace headless
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("no bots yet\n")? }

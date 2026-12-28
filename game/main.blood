@@ -1,0 +1,4 @@
+/// The program. The window arrives with the UI work.
+namespace game
+
+pub fn main() -> u8 { 0 }

@@ -1,0 +1,87 @@
+/// The seam between the packages. `rules` turns a profile into a `Plan`, `sim` fights it, and `art`
+/// draws it. Change these types only together with everything that reads them.
+namespace rules
+
+/// The ten soldiers, in table order.
+@derive(Copy, Eq, Show)
+pub enum Soldier { Warrior, Archer, Wizard, Grenadier, Flamer, Ninja, Valkyrie, Minigunner, Shocker, Sapper }
+
+/// The seven orcs, in table order.
+@derive(Copy, Eq, Show)
+pub enum Foe { Orc, Thrower, Spear, Horned, Club, Brute, Elite }
+
+/// How a body hurts others.
+@derive(Copy, Eq, Show)
+pub enum Attack { Melee, Spin, Shot, Lob, Cone, Suicide }
+
+/// Final battle numbers of one kind of body, with every upgrade and level curve applied.
+@derive(Copy)
+pub struct Stats {
+    attack: Attack = .Melee
+    hp: f32 = 1.0
+    damage: f32 = 1.0
+    /// Seconds between blows.
+    interval: f32 = 1.0
+    /// Metres (world units) a body reaches past its own edge.
+    reach: f32 = 0.06
+    /// How far it looks for a target; a ranged soldier also shoots this far.
+    aggro: f32 = 1.6
+    /// Radius of a blast, spin or cleave; 0 hits one target.
+    splash: f32 = 0.0
+    knockback: f32 = 0.0
+    pierce: u32 = 1
+    /// Projectiles per attack.
+    shots: u32 = 1
+    /// Radians a spray or shot may stray.
+    spread: f32 = 0.0
+    shot_speed: f32 = 11.0
+    shot_life: f32 = 0.45
+    stun: f32 = 0.0
+    burns: bool = false
+    speed: f32 = 1.4
+    radius: f32 = 0.13
+    mass: f32 = 1.0
+}
+
+/// One row of the army panel, as the battle needs it.
+@derive(Copy)
+pub struct Troop {
+    kind: Soldier
+    /// Bodies a second out of the base.
+    rate: f32
+    stats: Stats
+}
+
+/// One kind of orc in this level.
+@derive(Copy)
+pub struct Band {
+    kind: Foe
+    /// Share of the pour, against the other bands' weights.
+    weight: f32
+    /// Cash per kill, with every multiplier applied.
+    gold: f64
+    /// Base health lost when one gets through.
+    base_damage: f32
+    stats: Stats
+}
+
+/// Everything a battle needs to know. A battle never reads the profile.
+pub struct Plan {
+    seed: u64
+    level: u32
+    zone: u32
+    /// Index for `rules.map_rows`.
+    map: u32
+    base_hp: f32
+    /// Orcs in the level, and how many a second pour in.
+    budget: u32
+    pour: f32
+    troops: Vec<Troop>
+    bands: Vec<Band>
+}
+
+/// A map is 30 by 40 cells of half a world unit: 15 wide, 20 tall. Row 0 is the top, where the orcs
+/// come in. `#` is wall, `.` ground, `S` a gate cell and `B` the base.
+pub const MAP_W: u64 = 30
+pub const MAP_H: u64 = 40
+pub const CELL: f32 = 0.5

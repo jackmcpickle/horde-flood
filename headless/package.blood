@@ -1,0 +1,7 @@
+/// `headless`: bots that play whole runs without a window, to balance the game.
+Package {
+    name: "headless"
+    entry: "headless.main"
+    caps: [.Stdio, .Env]
+    deps: [Dep { name: "rules" }, Dep { name: "sim" }]
+}
