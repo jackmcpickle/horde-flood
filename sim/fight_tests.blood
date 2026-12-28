@@ -207,16 +207,72 @@ test "of two orcs just as near, a soldier takes the one further up the lane" {
 test "a second grenade lands beside the first, not far from it" {
     let b = dummies(1000.0)
     b.stats[b.troop_row(3)].shots = 4
-    b.stats[b.troop_row(3)].spread = 0.0
+    b.stats[b.troop_row(3)].spread = 0.5
     let _ = put_foe(mut b, 0, 7.0, 7.6)
     let _ = put_man(mut b, 3, 7.0, 10.7)
     b.bodies.cool[1] = 0.0
     b.step()
     assert b.drops.len() == 4
-    let apart = false
-    for d in b.drops {
-        assert std.f32.abs(d.to.x - 7.0) <= 0.51 && std.f32.abs(d.to.y - 7.6) <= 0.51
-        if std.f32.abs(d.to.x - 7.0) > 0.05 { apart = true }
+    for k in 0..4u64 {
+        // The first may stray by its spread, the others half a unit more.
+        let far: f32 = if k == 0 { 0.501 } else { 1.001 }
+        let d = b.drops[k]
+        assert std.f32.abs(d.to.x - 7.0) <= far && std.f32.abs(d.to.y - 7.6) <= far
+        assert k == 0 || near2(d.to, Spot { x: 7.0, y: 7.6 }) > 0.001
     }
-    assert apart
+}
+
+test "blasts and flames reach orcs right under the gates" {
+    let b = dummies(1000.0)
+    let id = put_foe(mut b, 0, 7.0, 0.3)
+    let _ = put_man(mut b, 4, 7.0, 1.1)
+    b.bodies.cool[1] = 0.0
+    b.step()
+    assert lost(b, id, 1000.0) > 0.0
+    let before = lost(b, id, 1000.0)
+    b.burst(Spot { x: 7.0, y: 0.7 }, 0.5, true, Hit { from: MIDDLE, damage: 100.0 })
+    assert lost(b, id, 1000.0) >= before + 100.0
+}
+
+test "a weaker flame doesn't cool a hotter one" {
+    let b = dummies(1000.0)
+    let _ = put_foe(mut b, 0, 7.0, 9.0)
+    b.hurt(0, Hit { from: MIDDLE, fire: 0.5, heat: 10.0 })
+    b.hurt(0, Hit { from: MIDDLE, fire: 2.0, heat: 2.0 })
+    assert b.bodies.heat[0] == 10.0 && b.bodies.fire[0] == 2.0
+    b.bodies.fire[0] = 0.0
+    b.hurt(0, Hit { from: MIDDLE, fire: 2.0, heat: 2.0 })
+    assert b.bodies.heat[0] == 2.0
+}
+
+test "of two level orcs a spent arrow strikes the older" {
+    let b = dummies(1000.0)
+    let old = put_foe(mut b, 0, 7.1, 8.8)
+    let young = put_foe(mut b, 0, 6.9, 8.8)
+    b.grid.sort(b.bodies)
+    b.shots.push(Shot { kind: .Archer, at: Spot { x: 7.0, y: 9.0 }, vel: Spot { x: 0.0, y: -10.0 }, life: 1.0, pierce: 1, hit: Hit { from: MIDDLE, damage: 5.0 } })
+    b.fly()
+    assert lost(b, old, 1000.0) == 5.0 && lost(b, young, 1000.0) == 0.0 && b.shots.is_empty()
+}
+
+test "the air holds only so many shots and grenades, and more are left out" {
+    let b = dummies(1000.0)
+    let me = Spot { x: 7.0, y: 9.0 }
+    let s = rules.Stats { shots: 50 }
+    for _ in 0..100u64 {
+        b.shoot(.Archer, me, Spot { x: 0.0, y: -1.0 }, s, Hit { from: me })
+        for _ in 0..20u64 { b.throw(Drop { look: .Javelin, from: me, to: me, time: 1.0, radius: 0.3, hit: Hit { from: me } }) }
+    }
+    assert b.shots.len() == MAX_SHOTS && b.drops.len() == MAX_DROPS
+}
+
+test "a soldier doesn't go for an orc behind a long wall, however near it is" {
+    // The first bar of the zigzag: three rows thick, open from x 10 on.
+    let b = still(1)
+    let _ = put_foe(mut b, 0, 9.25, 4.25)
+    for (x, sees) in [(9.25f32, false), (9.75, true)] {
+        b.grid.sort(b.bodies)
+        b.grid.look(b.down.ways, false)
+        assert b.grid.target(b.bodies, false, x, 6.25, 3.0) is .Some(_) == sees
+    }
 }

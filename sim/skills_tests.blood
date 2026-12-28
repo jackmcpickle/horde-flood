@@ -1,0 +1,161 @@
+/// The numbers of each skill: where it strikes, how often, and what it leaves behind.
+namespace sim
+
+/// Every blast of the next `steps`, with the step it came in.
+priv fn blasts(mut b: Battle, steps: u64) -> Vec<(u64, f32, f32)> {
+    let out: Vec<(u64, f32, f32)> = []
+    for k in 0..steps {
+        b.step()
+        for e in b.events { if e is .Blast { x, y, .. } { out.push((k, x, y)) } }
+    }
+    move out
+}
+
+/// The most of a timer that any orc has.
+priv fn most(v: Vec<f32>) -> f32 { v.fold(0.0f32) { a, x => fmax(a, x) } }
+
+/// The middle of the pack of `packed`.
+const PACK: Spot = Spot { x: 7.0, y: 8.9 }
+
+test "an arrow rain is sixteen arrows in a second, all on the pack" {
+    let b = packed(1.0e6)
+    b.cast(spell(.ArrowRain, 10.0))
+    let hits = blasts(mut b, 60)
+    assert hits.len() == 16
+    let last = hits[15].0
+    assert hits[0].0 >= 7 && hits[0].0 <= 10 && last >= 34 && last <= 40
+    for h in hits { assert near2(Spot { x: h.1, y: h.2 }, PACK) < 1.8 * 1.8 }
+    // They pepper the pack rather than one spot.
+    assert most([std.f32.abs(h.1 - PACK.x) for h in hits]) > 0.4
+}
+
+test "an airstrike runs up the lane with the pack in the middle of its run" {
+    let b = packed(1.0e6)
+    b.cast(spell(.Airstrike, 10.0))
+    let hits = blasts(mut b, 90)
+    let first = Spot { x: hits[0].1, y: hits[0].2 }
+    let last = Spot { x: hits[6].1, y: hits[6].2 }
+    assert first.y - last.y > 4.0
+    assert near2(Spot { x: (first.x + last.x) * 0.5, y: (first.y + last.y) * 0.5 }, PACK) < 1.0
+}
+
+test "a meteor falls from high on the right and leaves the pack burning" {
+    let b = packed(1.0e6)
+    b.cast(spell(.Meteor, 100.0))
+    run(mut b, 1)
+    let d = b.drops[0]
+    assert d.from.x > d.to.x + 2.0 && d.from.y < d.to.y - 1.0 && d.lift() > 5.0
+    run(mut b, 18)
+    assert most(b.bodies.fire) > 1.8 && most(b.bodies.fire) <= 2.0 && std.f32.abs(most(b.bodies.heat) - 10.0) < 0.001
+}
+
+test "lightning stuns for a second and a half, a slab for one, static for less" {
+    for (kind, wait, least, longest) in [(rules.Skill.Lightning, 1u64, 1.4f32, 1.5f32), (.Domino, 32, 0.9, 1.0), (.Static, 1, 0.3, 0.4)] {
+        let b = packed(1.0e6)
+        b.cast(rules.Spell { force: 0.01, ..spell(kind, 1.0) })
+        for _ in 0..wait { if most(b.bodies.stun) == 0.0 { b.step() } }
+        std.test.assert_eq("$kind", most(b.bodies.stun) >= least && most(b.bodies.stun) <= longest, true)
+    }
+}
+
+test "twelve missiles leave the base one after another, 0.12 seconds apart" {
+    let b = packed(1.0e6)
+    b.cast(spell(.Missiles, 1.0))
+    run(mut b, 10)
+    assert b.drops.len() == 3
+    for d in b.drops { assert b.ground.cells[cell_at(d.from.x, d.from.y)] == BASE && near2(d.to, PACK) < 2.5 * 2.5 }
+    let hits = blasts(mut b, 80)
+    assert hits.len() == 12
+    assert hits[11].0 - hits[0].0 >= 38 && hits[11].0 - hits[0].0 <= 41
+}
+
+test "a snowball freezes for two and a half seconds and shoves nobody" {
+    let b = packed(1.0e6)
+    b.cast(spell(.Snowball, 1.0))
+    for _ in 0..20u64 { if most(b.bodies.cold) == 0.0 { b.step() } }
+    assert most(b.bodies.cold) > 2.4 && most(b.bodies.cold) <= 2.5
+    assert most(b.bodies.ky) == 0.0
+}
+
+test "static charges four places apart from each other, and zaps each second for six" {
+    let b = packed(1.0e6)
+    for k in 0..9u64 { let _ = put_foe(mut b, 0, 2.0 + (k % 3).to_f32() * 0.3, 14.0 + (k / 3).to_f32() * 0.3) }
+    b.cast(spell(.Static, 1.0))
+    b.step()
+    assert b.casts.len() == 4
+    assert near2(b.casts[0].at, b.casts[1].at) > 1.5 * 1.5
+    let zaps: u64 = 1
+    let before = harm(b, 1.0e6)
+    for _ in 0..200u64 {
+        b.step()
+        if harm(b, 1.0e6) > before { zaps += 1 }
+        before = harm(b, 1.0e6)
+    }
+    assert zaps == 6
+}
+
+test "six slabs stand up the lane from the front and topple one a second" {
+    let b = packed(1.0e6)
+    b.cast(spell(.Domino, 1.0))
+    b.step()
+    assert b.casts.len() == 6
+    let front = b.casts[0].at
+    let far: f32 = 0.0
+    for c in b.casts {
+        assert near2(c.at, front) >= far
+        far = near2(c.at, front)
+    }
+    let hits = blasts(mut b, 200)
+    assert hits.len() == 6
+    for k in 1..6u64 { assert hits[k].0 - hits[k - 1].0 >= 29 && hits[k].0 - hits[k - 1].0 <= 31 }
+}
+
+test "the dragon flies up the lane and sets it on fire for two seconds" {
+    let b = packed(1.0e6)
+    b.cast(spell(.Dragon, 10.0))
+    b.step()
+    let from = b.casts[0].at
+    assert most(b.bodies.fire) == 2.0 && most(b.bodies.heat) == 10.0
+    run(mut b, 60)
+    let gone = std.f32.sqrt(near2(b.casts[0].at, from))
+    assert gone > 3.4 && gone <= 4.5
+}
+
+test "the log rolls four units a second and knocks down whom it hits" {
+    let b = dummies(1.0e6)
+    b.cast(spell(.Log, 10.0))
+    b.step()
+    let from = b.casts[0].at
+    run(mut b, 15)
+    let gone = std.f32.sqrt(near2(b.casts[0].at, from))
+    assert gone > 1.7 && gone <= 2.01
+    // One right in its way, and one just past its end: it is 2.4 wide.
+    let at = b.casts[0].at
+    let way = b.casts[0].dir
+    let _ = put_foe(mut b, 0, at.x + way.x * 0.3, at.y + way.y * 0.3)
+    let _ = put_foe(mut b, 0, at.x + way.x * 0.3 - way.y * 1.5, at.y + way.y * 0.3 + way.x * 1.5)
+    run(mut b, 4)
+    assert b.bodies.hp[0] < 1.0e6 && b.bodies.stun[0] > 0.3 && b.bodies.hp[1] == 1.0e6
+}
+
+test "the front is the orc nearest the base, however weak" {
+    let b = dummies(100.0)
+    let _ = put_foe(mut b, 0, 7.0, 5.0)
+    let _ = put_foe(mut b, 0, 3.0, 9.0)
+    b.bodies.hp[1] = 0.5
+    assert b.front().y == 9.0
+    b.bodies.hp[1] = 0.0
+    assert b.front().y == 5.0
+}
+
+test "of two orcs just as near the finger, a tap strikes the older" {
+    let b = dummies(100.0)
+    b.plan.tap.max_hits = 1
+    let _ = put_foe(mut b, 0, 1.0, 1.0)
+    let old = put_foe(mut b, 0, 7.25, 9.0)
+    let young = put_foe(mut b, 0, 6.75, 9.0)
+    // The young one moves to the front of the list.
+    b.bodies.remove(0)
+    let _ = b.tap(7.0, 9.0)
+    assert lost(b, old, 100.0) > 0.0 && lost(b, young, 100.0) == 0.0
+}

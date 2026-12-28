@@ -144,4 +144,7 @@ test "only the median death counts, and only the last thirty" {
     assert median(b.deaths) < 0.01
     for _ in 0..16u64 { b.note_death(top) }
     assert median(b.deaths) == 1.0
+    // Whatever order they come in: one at 0.9, fifteen at 0.2, fourteen at 0.8.
+    for k in 0..30u64 { b.deaths[k] = if k == 0 { 0.9 } else if k < 16 { 0.2 } else { 0.8 } }
+    assert median(b.deaths) == 0.5
 }
