@@ -39,10 +39,10 @@ comes at. Who is good against an orc is measured by `bots advice`, not thought u
 
 - **Tap** (built, but off behind `rules.Flags.taps` until the rest is done; `HORDE_TAPS=1` turns it on) the battlefield to strike the orcs under the finger. It shows at once: a spark, a ring, a
   shove. `Battle.tap(x, y)` decides whether it counts.
-- **Zoom** from the whole field (1x) to 4x, by pinch, wheel or the +/- buttons, towards the pointer. Drag
-  to pan while zoomed; a double tap on the +/- pair's reset goes back to 1x. A drag of more than 8 points is
-  never a tap. Zoomed in, sprites are redrawn at the larger size, never stretched pixels, and the view
-  never shows anything outside the field. A battle doesn't know about the zoom.
+- **Zoom** from the whole field (1x) to 4x: by pinch on a phone, by wheel, two fingers or the + and - keys on the Mac,
+  towards the pointer. Drag to pan while zoomed. One button, there only while zoomed in, shows the whole field again. A
+  drag of more than 8 points is never a tap. Zoomed in, sprites are redrawn at the larger size, never stretched pixels,
+  and the view never shows anything outside the field. A battle doesn't know about the zoom.
 
 ## Layers
 
