@@ -27,6 +27,7 @@ options
   --no-boost      never presses the free Boost, as the lazy policy doesn't either
   --unpaid        like the reference without ads or purchases: no Boost, and crowns neither doubled nor blessed
   --warriors      buys only Warrior levels, whenever there is cash
+  --hero, --tower not runs: with one common hero, or tower, at its first level
   --chests        opens every chest
   --no-skills     casts nothing
   --bouts         runs: prints every battle
@@ -91,6 +92,8 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
                 o.habits.boost = false
                 o.habits.unpaid = true
             }
+            "--hero" => { o.habits.hero = true }
+            "--tower" => { o.habits.tower = true }
             "--warriors" => { o.habits.unit = .Some(.Warrior) }
             "--chests" => { o.habits.chests = true }
             "--no-skills" => { o.habits.skills = false }

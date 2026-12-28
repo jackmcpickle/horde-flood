@@ -20,6 +20,9 @@ pub struct Habits {
     /// Opens the chest whenever it comes.
     chests: bool = false
     shops: bool = true
+    /// Brings the first hero, and the first tower, out of a summon into the battles of `veteran`.
+    hero: bool = false
+    tower: bool = false
     /// Multiplies the health and the damage of the orcs, on top of the map's own factor.
     scale: f64 = 1.0
     /// A battle that goes on for so many seconds is as good as lost.
@@ -168,6 +171,16 @@ pub fn Bot.again(mut me: Bot) -> u64 {
     got
 }
 
+/// Gets a hero and a tower by clearing zone 1 once, which opens both, and starting again. The first summons of
+/// each are free and bring a common one.
+priv fn Bot.recruit(mut me: Bot) {
+    me.p.set_flags(rules.Flags { champions: true, ..me.p.flags() })
+    while me.p.cleared_in(1) < rules.ZONE_LEVELS { let _ = me.p.level_cleared() }
+    let _ = me.p.prestige() ?? 0
+    if me.habits.hero { for h in me.p.summon_heroes(.One) ?? [] { me.p.equip_hero(0, h) ?? () } }
+    if me.habits.tower { for t in me.p.summon_towers(.One) ?? [] { me.p.equip_tower(0, t) ?? () } }
+}
+
 /// A player who has come to `level` of `zone` with an army worth `wealth` times what the levels before pay.
 /// If a unit is asked for, the seed after `seed` that offers it first.
 pub fn veteran(seed: u64, level: u32, zone: u32, wealth: f64, habits: Habits) -> Bot {
@@ -180,6 +193,7 @@ pub fn veteran(seed: u64, level: u32, zone: u32, wealth: f64, habits: Habits) ->
     }
     while me.p.zones_open() < zone { let _ = me.p.level_cleared() }
     if zone > 1 { let _ = me.p.travel(zone) ?? 0 }
+    if habits.hero || habits.tower { me.recruit() }
     let gold: f64 = 0.0
     while me.p.level() < level {
         gold += rules.level_gold(me.p.level()) * rules.map_flow(rules.map_for(me.p.level())) * rules.zone_gold(zone)
