@@ -1,0 +1,128 @@
+/// Saves: exact round trips, and a typed error for everything else. `someone` and `act` live in laws_tests.blood.
+namespace rules
+
+/// A profile after up to 80 random actions.
+priv fn veteran(mut t: std.Tape) -> Profile {
+    let p = someone(mut t)
+    for _ in 0..t.pick(81) { let _ = try act(mut p, mut t) }
+    p
+}
+
+/// A save with this body and a checksum that fits.
+priv fn sealed(body: str) -> str { "${body}sum ${hex(checksum(body))}\n" }
+
+priv fn body_of(save: str) -> str { save[0..save.len() - TRAILER].clone() }
+
+/// The error for a new profile's save after one change, with the checksum made to fit.
+priv fn refused(from: str, to: str) -> Option<SaveError> {
+    let body = body_of(player().encode())
+    assert body.contains(from)
+    let forged = sealed(body.replace(from, to))
+    (try Profile.decode(forged)).err()
+}
+
+test "a save reads back exactly" {
+    verify.property(seed: 21, trials: 120, name: "round trip") { mut t =>
+        let p = veteran(mut t)
+        let read = try Profile.decode(p.encode())
+        read is .Ok(q) && q == p && q.encode() == p.encode()
+    }
+}
+
+test "awkward amounts of cash survive a save to the last bit" {
+    for x in [0.1f64, 1.0 / 3.0, MAX_CASH, std.f64.MIN_POSITIVE, 1.7976e299] {
+        let p = funded(x, MAX_TREASURE, MAX_TREASURE)
+        assert Profile.decode(p.encode())? == p
+    }
+}
+
+/// One random byte changed, or the end cut off.
+priv fn damaged(mut t: std.Tape, bytes: [u8]) -> Vec<u8> {
+    let out = bytes.to_vec()
+    let at = t.pick(out.len())
+    if t.pick(4) == 0 { out.truncate(at) } else { out[at] = out[at] ^ (t.pick(255) + 1).to_u8() }
+    out
+}
+
+test "a damaged save is always noticed" {
+    verify.property(seed: 22, trials: 300, name: "damage") { mut t =>
+        let save = Profile.new(t.pick(50), NOON).encode()
+        let bad = damaged(mut t, save)
+        (try Profile.decode(bad)).is_err()
+    }
+}
+
+test "even a forged save gives an error or a profile that can play" {
+    verify.property(seed: 23, trials: 400, name: "forgery") { mut t =>
+        let body = body_of(veteran(mut t).encode())
+        let bytes = damaged(mut t, body)
+        for _ in 0..t.pick(3) { if bytes.len() > 0 { bytes = damaged(mut t, bytes) } }
+        let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return true }
+        let read = try Profile.decode(sealed(text))
+        let .Ok(p) = read else { return true }
+        let plan = p.plan(1)
+        plan.troops.len() > 0 && impossible(p) == .None && (try Profile.decode(p.encode())) == .Ok(p.clone())
+    }
+}
+
+test "any bytes at all give an error" {
+    verify.property(seed: 24, trials: 200, name: "noise") { mut t => (try Profile.decode(t.bytes(200))).is_err() }
+    assert (try Profile.decode("")).err() == .Some(.NotASave)
+    assert (try Profile.decode("horde-flood 1\n")).err() == .Some(.Damaged)
+    assert (try Profile.decode(sealed("horde-flood x\n"))).err() == .Some(.Damaged)
+}
+
+test "a save from a newer version says so" {
+    assert refused("horde-flood 1", "horde-flood 2") == .Some(.Newer { version: 2 })
+    assert refused("horde-flood 1", "horde-tide 1") == .Some(.NotASave)
+}
+
+test "an older save without the newest lines keeps the starting values" {
+    let body = body_of(player().encode())
+    let from = body.find("boost ")?
+    let old = sealed("${body[0..from]}${body[body.find("seen ")?..body.len()]}")
+    assert Profile.decode(old)? == player()
+    assert refused(" 0 0\npaths", "\npaths") == .None
+}
+
+test "a save that says impossible things names the line" {
+    let cases: [(str, str, str); 27] = [
+        ("level 1\n", "level 2\n", "level"), ("level 1\n", "level 0\n", "level"), ("peak 1\n", "peak 1001\n", "peak"), ("zone 1\n", "zone 2\n", "zone")
+        ("zone 1\n", "zone 0\n", "zone"), ("cleared 0", "cleared 20", "cleared"), ("cleared 0", "cleared 19 0", "cleared")
+        ("army Warrior:1", "army Archer:1", "army"), ("army Warrior:1", "army Warrior:0", "army"), ("army Warrior:1", "army Warrior:1 Warrior:1", "army")
+        ("army Warrior:1", "army Warrior:1:1", "army"), ("army Warrior:1", "army Knight:1", "army"), ("offer fresh", "offer stale", "offer")
+        ("offer fresh", "offer full", "offer"), ("revealed 3", "revealed 2", "revealed"), ("revealed 3", "revealed 13", "revealed")
+        ("ranks 0", "ranks 8", "ranks"), ("ranks 0 0 0 0", "ranks 0 0 0 1", "ranks"), ("paths 0", "paths 19", "paths"), ("paths 0", "paths -", "paths")
+        ("skills -", "skills 0:0", "skills"), ("slots -", "slots 3", "slots"), ("slots -", "slots - - - -", "slots"), ("quests 0", "quests 1", "quests")
+        ("chests 0", "chests 11", "chests"), ("crowns 0", "crowns -1", "crowns"), ("cash 0", "cash f", "cash")
+    ]
+    for (from, to, key) in cases { assert refused(from, to) == .Some(.Invalid { key: key.clone() }) }
+    assert refused("day ", "week ") == .Some(.Invalid { key: "week" })
+    assert refused("chest_wait 0000", "chest_wait 7ff0") == .Some(.Invalid { key: "chest_wait" })
+    assert refused("boost 0000", "boost 40f0") == .Some(.Invalid { key: "boost" })
+}
+
+test "the save laws catch the mistakes planted for them" {
+    let forgets = verify.check(.{ seed: 21, trials: 120, shrink_replays: 0, name: "round trip" }) { mut t =>
+        let p = veteran(mut t)
+        let read = try Profile.decode(p.encode())
+        let .Ok(q) = read else { return false }
+        q.fresh_gold = 0.0
+        q == p
+    }
+    verify.breaks("forgets the latest kills", forgets, .{}).assert_caught()
+    let trusting = verify.check(.{ seed: 22, trials: 300, shrink_replays: 0, name: "damage" }) { mut t =>
+        let bad = damaged(mut t, body_of(Profile.new(t.pick(50), NOON).encode()))
+        let .Ok(text) = try std.text.from_utf8_slice(bad) else { return true }
+        (try Profile.decode(sealed(text))).is_err()
+    }
+    verify.breaks("ignores the checksum", trusting, .{}).assert_caught()
+    let gullible = verify.check(.{ seed: 23, trials: 400, shrink_replays: 0, name: "forgery" }) { mut t =>
+        let p = veteran(mut t)
+        // Reads one line the way `decode` does, without asking whether the whole makes sense.
+        let line = match t.pick(4) { 0 => ("level", "7"), 1 => ("zone", "3"), 2 => ("slots", "- - - -"), _ => ("revealed", "99") }
+        if (try read_line(mut p, line.0, line.1)).is_err() { return true }
+        impossible(p) == .None
+    }
+    verify.breaks("believes every line", gullible, .{}).assert_caught()
+}

@@ -63,6 +63,7 @@ test "each zone is three times as tough and pays 2.4 times as much" {
     assert near(orc_health(7, 3) / orc_health(7, 2), 3.0, 1.0e-9)
     assert near(orc_damage(7, 3) / orc_damage(7, 2), 2.3, 1.0e-9)
     assert zone_gold(1) == 1.0 && near(zone_gold(3), 5.76, 1.0e-12)
+    assert place(1) == 1 && place(10) == 10 && place(11) == 1
 }
 
 test "every level holds more gold than the one before by the promised growth" {

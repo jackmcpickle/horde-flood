@@ -1,0 +1,170 @@
+/// Time: quests, the chest, the Boost and offline cash. `player` and its friends live in actions_tests.blood.
+namespace rules
+
+test "a quest pays once it is done, and only once" {
+    let p = player()
+    quest_of(mut p, .OrcsKilled)
+    for _ in 0..999u64 { p.killed(.Orc, 1.0) }
+    assert (try p.claim_quest(1)) == .Err(.QuestUnfinished)
+    p.killed(.Elite, 1.0)
+    assert p.claim_quest(1)? == 5 && p.gems() == 5
+    assert (try p.claim_quest(1)) == .Err(.QuestClaimed) && (try p.claim_quest(5)) == .Err(.NoSuchQuest)
+    assert p.gems() == 5
+}
+
+test "all quests of a day pay 25 gems more" {
+    let p = player()
+    for i in 0..DAILY { p.quests[i].progress = .Running(p.quests[i].goal.target()) }
+    for i in 0..DAILY { assert p.claim_quest(i)? == (if i == 4 { 30 } else { 5 }) }
+    assert p.gems() == 50
+}
+
+test "a new day brings login and four other quests, and the chests back" {
+    let p = player()
+    p.chests = CHESTS_A_DAY
+    p.claim_quest(0)?
+    p.pass(1.0, NOON + DAY_SECONDS / 2 - 1)
+    assert p.chest() == .Gone && p.quests()[0].progress == .Claimed
+    p.pass(1.0, NOON + DAY_SECONDS / 2)
+    assert p.chest() is .Ready && p.quests()[0].ready() && impossible(p) == .None
+}
+
+test "every other goal gets drawn some day" {
+    let seen: [bool; 16] = [false; 16]
+    for seed in 0..60u64 { for q in Profile.new(seed, NOON).quests() { seen[goal_ix(q.goal)] = true } }
+    for s in seen { assert s }
+}
+
+test "each deed counts towards its quest" {
+    let p = funded(1.0e6, 0, 10000)
+    p.skills = [.Known { level: 1, copies: 1 }; 15]
+    quest_of(mut p, .UnitUpgrades)
+    p.buy_levels(0, .Ten)?
+    assert progress(p) == 10.0
+    quest_of(mut p, .CashSpent)
+    let price = p.buy_levels(0, .One)?.price
+    assert progress(p) == price
+    quest_of(mut p, .UnitUnlock)
+    if p.offer() is .Two { a, .. } { p.take_unit(a)? }
+    assert progress(p) == 1.0
+    quest_of(mut p, .SkillsSummoned)
+    p.summon(.Ten)?
+    assert progress(p) == 2.0
+    quest_of(mut p, .GemsSpent)
+    p.buy_skill_slot()?
+    assert progress(p) == 100.0
+    quest_of(mut p, .SkillUpgrades)
+    p.level_skill(.Log)?
+    assert progress(p) == 1.0
+    quest_of(mut p, .SkillsCast)
+    p.skill_cast()
+    assert progress(p) == 1.0
+    quest_of(mut p, .BigOrcsKilled)
+    for f in FOES { p.killed(f, 1.0) }
+    assert progress(p) == 5.0
+    quest_of(mut p, .CashEarned)
+    p.killed(.Orc, 7.0)
+    assert progress(p) == 7.0
+    quest_of(mut p, .LevelsCleared)
+    win(mut p, 2)
+    assert progress(p) == 2.0
+    quest_of(mut p, .ChestsOpened)
+    p.open_chest()?
+    assert progress(p) == 1.0
+    quest_of(mut p, .BoostActivated)
+    p.start_boost()?
+    assert progress(p) == 1.0
+    quest_of(mut p, .Playtime)
+    p.pass(2.5, NOON + 2)
+    assert progress(p) == 2.5
+    quest_of(mut p, .Prestige)
+    win(mut p, 9)
+    p.prestige()?
+    assert progress(p) == 1.0
+}
+
+test "a chest waits a minute, and there are ten a day" {
+    let p = player()
+    for i in 0..10u64 {
+        let _ = p.open_chest()?
+        assert p.chests == i.to_u32() + 1
+        if i < 9 { assert (try p.open_chest()) == .Err(.ChestNotReady) }
+        p.pass(59.0, NOON)
+        if i < 9 { assert p.chest() == .Waiting(1.0) }
+        p.pass(1.0, NOON)
+    }
+    assert (try p.open_chest()) == .Err(.NoChestsToday)
+}
+
+test "a chest holds 20 to 30 gems, or 14 times 30 seconds of income" {
+    let gems: u64 = 0
+    for seed in 0..400u64 {
+        let p = Profile.new(seed, NOON)
+        p.rate = 2.0
+        match p.open_chest()? {
+            .Gems(n) => {
+                gems += 1
+                assert n >= 20 && n <= 30 && p.gems() == n
+            }
+            .Cash(x) => { assert x == 840.0 && p.cash() == 840.0 }
+        }
+    }
+    assert gems > 90 && gems < 150
+}
+
+test "the Boost doubles the army for five minutes, up to 25" {
+    let p = player()
+    let plain = p.bodies(0)
+    p.start_boost()?
+    assert p.bodies(0) == plain * 2.0 && p.boost_left() == 300.0
+    p.pass(300.0, NOON)
+    assert p.bodies(0) == plain
+    for _ in 0..5u64 { p.start_boost()? }
+    assert p.boost_left() == 1500.0 && (try p.start_boost()) == .Err(.BoostFull)
+    p.pass(10.0, NOON)
+    p.start_boost()?
+    assert p.boost_left() == 1500.0
+}
+
+test "the gold rate settles on what the battles pay" {
+    let p = player()
+    for i in 0..1200u64 {
+        p.killed(.Orc, 5.0)
+        p.pass(0.5, NOON + i / 2)
+    }
+    assert near(p.gold_rate(), 10.0, 0.001)
+    assert p.offline_cash() == 0.0
+}
+
+test "being away pays a tenth of the income, doubled, from 3 minutes to 4 hours" {
+    let p = player()
+    p.rate = 100.0
+    p.pass(0.0, NOON + 179)
+    assert (try p.claim_offline()) == .Err(.NothingToClaim)
+    p.pass(0.0, NOON + 179 + 180)
+    assert near(p.offline_cash(), 180.0 * 20.0, 1.0e-12)
+    assert near(p.claim_offline()?, 3600.0, 1.0e-12) && near(p.cash(), 3600.0, 1.0e-12) && p.offline_cash() == 0.0
+    p.pass(0.0, NOON + 1000000)
+    assert near(p.offline_cash(), 4.0 * 3600.0 * 20.0, 1.0e-12)
+    p.claim_offline()?
+    p.ranks[Upgrade.OfflineDuration.ix()] = 16
+    p.ranks[Upgrade.OfflineIncome.ix()] = 15
+    p.pass(0.0, NOON + 2000000)
+    assert near(p.offline_cash(), 8.0 * 3600.0 * 80.0, 1.0e-12)
+}
+
+test "a clock set back earns nothing and breaks nothing" {
+    let p = player()
+    p.rate = 100.0
+    p.pass(1.0, NOON - 5000)
+    p.pass(std.f64.NAN, 0)
+    p.pass(-3.0, 0)
+    assert p.offline_cash() == 0.0 && p.boost_left() == 0.0 && impossible(p) == .None
+}
+
+test "offline cash not claimed yet still counts for a prestige" {
+    let p = player()
+    win(mut p, 9)
+    p.away = 200000.0
+    assert p.prestige()? == 66 && p.offline_cash() == 0.0
+}

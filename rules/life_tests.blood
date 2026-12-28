@@ -1,0 +1,132 @@
+/// The life of a run as a small model, explored in full, and the real `Profile` made to follow it.
+/// One step of the model is three levels, so that level 10 and level 20 both fall on a step.
+namespace rules
+
+priv const STRIDE: u32 = 3
+/// Model levels 1 to 8 are levels 1, 4, 7, 10, 13, 16, 19 and 22.
+priv const TOP: u8 = 8
+priv const ZONES: u8 = 3
+
+@derive(Copy, Eq, Hash, Show)
+priv struct Run {
+    level: u8 = 1
+    peak: u8 = 1
+    zone: u8 = 1
+    /// Strides cleared in each zone, ever.
+    best: [u8; 3] = [0, 0, 0]
+    /// Crowns due in units of 60, and all the milestone gems so far: both follow from the rest.
+    due: u8 = 0
+    gems: u32 = 0
+}
+
+@derive(Copy, Eq, Show)
+priv enum Turn { Clear, Lose, Prestige, Travel(u8) }
+
+@derive(Copy, Eq)
+priv enum Flaw { None, PeakFalls, EarlyPrestige, ClosedZones, ZonesClose, GemsAgain, NoBlessing }
+
+@derive(Copy)
+priv struct RunModel { flaw: Flaw = .None }
+
+/// Clearing level 21 in the seventh stride passes 20, which opens the next zone.
+priv fn Run.open(r: Run) -> u8 { if r.best[0] < 7 { 1 } else if r.best[1] < 7 { 2 } else if r.best[2] < 7 { 3 } else { 4 } }
+
+priv fn Run.settled(r: Run) -> Run {
+    let gems: u32 = 0
+    for b in r.best { gems += if b >= 7 { 200 } else if b >= 5 { 100 } else if b >= 4 { 50 } else if b >= 2 { 25 } else { 0 } }
+    let blessed = match r.open() { 1 => 1u8, 2 => 2, _ => 6 }
+    Run { due: if r.peak >= 4 { blessed } else { 0 }, gems, ..r }
+}
+
+priv fn RunModel.next(m: RunModel, r: Run, a: Turn) -> Option<Run> {
+    let fresh = Run { level: 1, peak: 1, ..r }
+    match a {
+        .Clear => {
+            if r.level >= TOP { return .None }
+            let n = Run { level: r.level + 1, peak: std.num.max(r.peak, r.level + 1), ..r }
+            let at = (r.zone - 1).to_u64()
+            n.best[at] = std.num.max(r.best[at], r.level)
+            .Some(n)
+        }
+        .Lose => .Some(Run { level: std.num.max(r.level, 2) - 1, ..r })
+        .Prestige => if r.peak >= 4 || m.flaw is .EarlyPrestige { .Some(fresh) } else { .None }
+        .Travel(to) => if to != r.zone && (to <= r.open() || m.flaw is .ClosedZones) { .Some(Run { zone: to, ..fresh }) } else { .None }
+    }
+}
+
+impl verify.Model<Run, Turn> for RunModel {
+    fn init(_m: Self, mut out: Vec<Run>) { out.push(Run {}) }
+    /// Refused turns are offered too, and the code has to refuse them as well.
+    fn actions(_m: Self, r: Run, mut out: Vec<Turn>) {
+        if r.level < TOP { out.push(.Clear) }
+        out.push(.Lose)
+        out.push(.Prestige)
+        for z in 1..=ZONES { out.push(.Travel(z)) }
+    }
+    fn step(m: Self, r: Run, a: Turn) -> Option<Run> { if m.next(r, a) is .Some(n) { .Some(n.settled()) } else { .None } }
+    fn check(_m: Self, r: Run, mut broken: Vec<verify.FailureId>) {
+        if r.level == 0 || r.level > r.peak { broken.push(verify.FailureId.invariant("run", .Custom("level above peak"))) }
+        if r.zone > r.open() { broken.push(verify.FailureId.invariant("run", .Custom("in a closed zone"))) }
+        // A zone stays untouched until the one before is done.
+        for i in 1..3u64 { if r.best[i] > 0 && r.best[i - 1] < 7 { broken.push(verify.FailureId.invariant("run", .Custom("zone skipped"))) } }
+    }
+}
+
+impl verify.Named<Turn> for RunModel {
+    fn action_name(_m: Self, a: Turn) -> str { match a { .Clear => "clear", .Lose => "lose", .Prestige => "prestige", .Travel(_) => "travel" } }
+}
+
+/// The real profile, and a flaw to plant in it.
+priv struct RealRun { p: Profile, flaw: Flaw }
+
+impl verify.Sut<Run, Turn> for RealRun {
+    fn reset(mut sut: Self) { sut.p = Profile.new(1, NOON) }
+    fn apply(mut sut: Self, a: Turn) fails { verify.Refused } {
+        match a {
+            .Clear => {
+                let gems: u64 = 0
+                for _ in 0..STRIDE { gems += sut.p.level_cleared().gems }
+                // Pays again for what was cleared before.
+                if sut.flaw is .GemsAgain && gems == 0 && sut.p.level == 7 { add_gems(mut sut.p, 25) }
+            }
+            .Lose => {
+                for _ in 0..STRIDE { sut.p.base_lost() }
+                if sut.flaw is .PeakFalls { sut.p.peak = sut.p.level }
+            }
+            .Prestige => {
+                if sut.flaw is .EarlyPrestige && sut.p.peak >= 7 { sut.p.peak = 10 }
+                let _ = sut.p.prestige() catch { _ => fail verify.Refused {} }
+                if sut.flaw is .ZonesClose { sut.p.cleared.truncate(sut.p.zone.to_u64()) }
+            }
+            .Travel(z) => { let _ = sut.p.travel(z.to_u32()) catch { _ => fail verify.Refused {} } }
+        }
+    }
+    fn observe(sut: Self) -> Run {
+        let p = sut.p
+        let due = if sut.flaw is .NoBlessing { std.num.min(p.crowns_due(), 60) } else { p.crowns_due() }
+        let best: [u8; 3] = [0, 0, 0]
+        for z in 1..=3u32 { best[(z - 1).to_u64()] = (p.cleared_in(z) / STRIDE).to_u8() }
+        Run { level: ((p.level() - 1) / STRIDE + 1).to_u8(), peak: ((p.peak() - 1) / STRIDE + 1).to_u8(), zone: p.zone().to_u8(), best, due: (due / 60).to_u8(), gems: p.gems().to_u32() }
+    }
+}
+
+test "a run lives by its model, in every state and by every way there" {
+    let spec = verify.spec<RunModel, Run, Turn>(RunModel {})
+    let space = spec.explore(.{ name: "run", deadlock: true })
+    let real = RealRun { p: Profile.new(1, NOON), flaw: .None }
+    spec.conform(space, mut real, .{ name: "run" })
+}
+
+test "the model of a run catches a run that breaks its rules" {
+    for flaw in [Flaw.ClosedZones] {
+        let proof = verify.spec<RunModel, Run, Turn>(RunModel { flaw }).try_explore(.{ name: "run" }).verdict
+        verify.breaks("closed zones", proof, op: .Some("run")).assert_caught()
+    }
+    let spec = verify.spec<RunModel, Run, Turn>(RunModel {})
+    let space = spec.explore(.{ name: "run" })
+    let flaws: [(Flaw, str); 5] = [(.PeakFalls, "peak falls"), (.EarlyPrestige, "early prestige"), (.ZonesClose, "zones close"), (.GemsAgain, "gems again"), (.NoBlessing, "no blessing")]
+    for (flaw, name) in flaws {
+        let real = RealRun { p: Profile.new(1, NOON), flaw }
+        verify.breaks(name, spec.try_conform(space, mut real, .{ name: "run" }), .{}).assert_caught()
+    }
+}

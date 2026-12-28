@@ -53,7 +53,7 @@ priv fn draw_quests(mut rng: std.rand.Rng) -> [Quest; 5] {
     let goals = GOALS
     let day = [Quest { goal: .Login, progress: .Running(1.0) }; 5]
     for i in 1..DAILY {
-        let j = rng.range_u64(i, GOALS.len() - 1)
+        let j = i + rng.below(GOALS.len() - i)
         let pick = goals[j]
         goals[j] = goals[i]
         goals[i] = pick
