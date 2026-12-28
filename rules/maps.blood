@@ -1,10 +1,50 @@
 /// The battlefields, drawn as text. See `MAP_W` for the legend. All of them are our own.
 namespace rules
 
-pub const MAPS: u32 = 1
+pub const MAPS: u32 = 15
 
-/// The map a level is fought on. Every level of a run is a different place.
+/// The map a level is fought on. Every level of a run is a different place, until they come round again.
+/// They are in order of difficulty: long and narrow first, wide open with many gates last.
 pub fn map_for(level: u32) -> u32 { (level - 1) % MAPS }
 
+/// What the map is called, for the map screen.
+pub fn map_name(ix: u32) -> str {
+    match ix % MAPS {
+        0 => "The Serpent"
+        1 => "Zigzag"
+        2 => "The Ladle"
+        3 => "The Funnel"
+        4 => "Old Riverbed"
+        5 => "Hourglass"
+        6 => "The Boulder"
+        7 => "Two Gates"
+        8 => "Split Canyon"
+        9 => "Stepping Stones"
+        10 => "Crossed Roads"
+        11 => "Broken Dam"
+        12 => "Lakeside"
+        13 => "Three Gates"
+        _ => "Open Range"
+    }
+}
+
 /// The rows of map `ix`, MAP_H lines of MAP_W cells joined by newlines.
-pub fn map_rows(_ix: u32) -> str { "" }
+pub fn map_rows(ix: u32) -> str {
+    match ix % MAPS {
+        0 => THE_SERPENT
+        1 => ZIGZAG
+        2 => THE_LADLE
+        3 => THE_FUNNEL
+        4 => OLD_RIVERBED
+        5 => HOURGLASS
+        6 => THE_BOULDER
+        7 => TWO_GATES
+        8 => SPLIT_CANYON
+        9 => STEPPING_STONES
+        10 => CROSSED_ROADS
+        11 => BROKEN_DAM
+        12 => LAKESIDE
+        13 => THREE_GATES
+        _ => OPEN_RANGE
+    }
+}

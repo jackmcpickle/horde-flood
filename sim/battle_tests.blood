@@ -1,0 +1,115 @@
+/// How a battle runs, as the player sees it: who comes, how it ends, what it pays.
+namespace sim
+
+test "orcs pour in at the plan's rate until the budget has come" {
+    let b = Battle.new(rules.Plan { budget: 100, pour: 20.0, troops: [], ..plan(FUNNEL, 1) })
+    run(mut b, 90)
+    assert b.poured >= 58 && b.poured <= 60
+    run(mut b, 90)
+    assert b.poured == 100
+}
+
+test "a jam at the gates makes orcs wait, not vanish" {
+    let b = Battle.new(rules.Plan { budget: 5000, pour: 2000.0, troops: [], ..plan(FUNNEL, 1) })
+    run(mut b, 60)
+    assert b.poured < 1500 && b.poured > 150
+    assert b.foes == b.poured && b.left == 5000
+}
+
+test "each troop marches out at its own rate, up to 1,200 in all" {
+    let two = all_troops(0.0)
+    two.truncate(2)
+    two[0].rate = 6.0
+    two[1].rate = 2.0
+    let b = Battle.new(rules.Plan { pour: 0.0, troops: move two, ..plan(RANGE, 1) })
+    run(mut b, 150)
+    let archers: u64 = 0
+    for r in b.bodies.row { if r == 1 { archers += 1 } }
+    assert b.soldiers >= 38 && b.soldiers <= 41 && archers >= 9 && archers <= 11
+    let rng = Rng.new(1)
+    crowd(mut b, mut rng, 1199, 0)
+    run(mut b, 30)
+    assert b.soldiers == 1200
+}
+
+test "killing the whole budget clears the level, and every kill pays its gold" {
+    let army = all_troops(6.0)
+    army.truncate(2)
+    let b = Battle.new(rules.Plan { budget: 40, pour: 40.0, troops: move army, base_hp: 1000.0, ..plan(FUNNEL, 1) })
+    let gold: f64 = 0.0
+    let kills: u32 = 0
+    for _ in 0..1500u64 {
+        if !(b.outcome is .Fighting) { break }
+        b.step()
+        for e in b.events {
+            if e is .Kill { gold: g, .. } {
+                gold += g
+                kills += 1
+            }
+        }
+    }
+    assert b.outcome is .Cleared
+    assert b.killed == kills && b.killed + b.leaked == 40 && b.left == 0
+    assert gold >= kills.to_f64()
+}
+
+test "an orc that gets through costs the base its damage; at 0 the level is lost" {
+    let b = Battle.new(rules.Plan { pour: 0.0, troops: [], base_hp: 6.0, ..plan(FUNNEL, 1) })
+    let _ = put_foe(mut b, 0, 7.5, 18.4)
+    run(mut b, 45)
+    assert b.base_hp == 5.0 && b.leaked == 1 && b.outcome is .Fighting
+    let _ = put_foe(mut b, 3, 7.5, 18.3)
+    let told = false
+    for _ in 0..60u64 {
+        b.step()
+        for e in b.events { if e is .BaseHit { damage: d } { told = told || d == 5.0 } }
+    }
+    assert told && b.base_hp == 0.0 && b.outcome is .Lost
+    let left = b.left
+    run(mut b, 30)
+    assert b.outcome is .Lost && b.left == left
+}
+
+test "an undefended lane lets every orc through to the base" {
+    // That every map can be crossed is shown in rules/maps_tests.blood; these are the hardest to walk.
+    for map in [0u32, 1, 4, 8, 14] {
+        let bands = all_bands()
+        for s in mut bands { s.stats.speed = 2.4 }
+        let b = Battle.new(rules.Plan { pour: 60.0, budget: 24, base_hp: 1000.0, troops: [], bands: move bands, ..plan(map, 2) })
+        for _ in 0..24u64 { if b.left > 0 { run(mut b, 50) } }
+        std.test.assert_eq("through ${rules.map_name(map)}", b.leaked, 24)
+        assert b.outcome is .Cleared
+    }
+}
+
+test "marks run from far to near and show everybody alive" {
+    let b = Battle.new(plan(RANGE, 3))
+    let rng = Rng.new(3)
+    crowd(mut b, mut rng, 60, 150)
+    b.cast(spell(.Static, 1.0))
+    run(mut b, 25)
+    let marks: Vec<Mark> = []
+    b.marks(mut marks)
+    let bodies: u32 = 0
+    let y: f32 = 0.0
+    for m in marks {
+        assert m.y >= y - 0.026
+        y = fmax(y, m.y)
+        if m.look is .Soldier(_) | .Foe(_) { bodies += 1 }
+    }
+    assert bodies == b.soldiers + b.foes
+}
+
+test "a warm battle takes nothing from the heap, whatever is cast" {
+    let b = siege(RANGE, 150, 500)
+    let marks: Vec<Mark> = Vec.with_capacity<Mark>(16000)
+    run(mut b, 10)
+    let before = std.perf.heap_allocs()
+    for k in 0..90u64 {
+        if k % 5 == 0 { b.cast(spell(ALL_SKILLS[k / 5 % 15], 5.0)) }
+        let _ = b.tap(7.0, 8.0)
+        b.step()
+        b.marks(mut marks)
+    }
+    std.test.assert_eq("allocations", std.perf.heap_allocs() - before, 0)
+}

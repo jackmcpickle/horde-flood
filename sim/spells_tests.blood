@@ -1,0 +1,229 @@
+/// What each skill does to the horde, and what a tap does.
+namespace sim
+
+/// A pack of 40 sturdy orcs that stand still at (7, 9), on the open range.
+priv fn packed(hp: f32) -> Battle {
+    let b = dummies(hp)
+    for k in 0..40u64 { let _ = put_foe(mut b, 0, 6.0 + (k % 8).to_f32() * 0.29, 8.3 + (k / 8).to_f32() * 0.29) }
+    move b
+}
+
+priv fn harm(b: Battle, hp: f32) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..b.bodies.n { if b.bodies.foe[i] { sum += hp - b.bodies.hp[i] } }
+    sum
+}
+
+priv fn height(b: Battle) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..b.bodies.n { sum += b.bodies.y[i] }
+    sum / b.bodies.n.to_f32()
+}
+
+test "every skill that strikes hurts the pack, and can be seen or heard doing it" {
+    let marks: Vec<Mark> = []
+    for kind in ALL_SKILLS {
+        if kind is .GhostArmy | .Rage | .Freeze { continue }
+        let b = packed(100000.0)
+        b.cast(spell(kind, 10.0))
+        let seen = false
+        let told = false
+        for k in 0..230u64 {
+            if k > 1 && b.casts.is_empty() && b.drops.is_empty() { break }
+            b.step()
+            for e in b.events {
+                if e is .Cast { kind: k } { told = told || k == kind }
+                if e is .Bolt { .. } { seen = seen || kind is .Lightning }
+            }
+            b.marks(mut marks)
+            for m in marks { if m.look is .Spell(k) { seen = seen || k == kind } }
+        }
+        std.test.assert_eq("$kind", told && seen && harm(b, 100000.0) >= 10.0, true)
+        // And it ends.
+        std.test.assert_eq("$kind is over", b.casts.len() + b.drops.len(), 0)
+    }
+}
+
+test "an airstrike drops all its bombs, one after another" {
+    let b = packed(100000.0)
+    b.cast(spell(.Airstrike, 10.0))
+    let steps_with: u64 = 0
+    for _ in 0..90u64 {
+        b.step()
+        for e in b.events { if e is .Blast { .. } { steps_with += 1 } }
+    }
+    assert steps_with == 7
+}
+
+test "meteors fall on the thickest pack first, and then elsewhere" {
+    let b = packed(100000.0)
+    for k in 0..15u64 { let _ = put_foe(mut b, 0, 11.0 + (k % 5).to_f32() * 0.29, 16.0 + (k / 5).to_f32() * 0.29) }
+    b.cast(spell(.Meteor, 10.0))
+    let at: Vec<f32> = []
+    for _ in 0..90u64 {
+        b.step()
+        for e in b.events { if e is .Blast { y, .. } { at.push(y) } }
+    }
+    assert at.len() == 4 && at[0] < 10.5
+    assert at.contains(at[0]) && [y for y in at if y > 15.0].len() > 0
+}
+
+test "the gale blows orcs back up the lane" {
+    let b = packed(1000.0)
+    let before = height(b)
+    b.cast(spell(.Gale, 1.0))
+    run(mut b, 48)
+    assert before - height(b) > 1.5
+}
+
+test "lightning stuns" {
+    let b = packed(1000.0)
+    b.cast(spell(.Lightning, 1.0))
+    run(mut b, 5)
+    let down: u64 = 0
+    for s in b.bodies.stun { if s > 0.5 { down += 1 } }
+    assert down > 20
+}
+
+test "the log strikes each orc once on its way" {
+    let b = dummies(1000.0)
+    let way = b.upstream(centre(b.ground.base[b.ground.base.len() / 4].to_u64()), 6.0).0
+    let id = put_foe(mut b, 2, way.x, way.y)
+    b.cast(spell(.Log, 100.0))
+    run(mut b, 125)
+    assert lost(b, id, 1000.0) == 100.0
+}
+
+test "freeze holds every orc, and frozen orcs take double" {
+    let b = still(RANGE)
+    let id = put_foe(mut b, 0, 7.0, 6.0)
+    b.stats[10].hp = 1000.0
+    b.bodies.hp[0] = 1000.0
+    b.cast(spell(.Freeze, 0.0))
+    run(mut b, 2)
+    let y = b.bodies.y[0]
+    let marks: Vec<Mark> = []
+    b.marks(mut marks)
+    let icy = false
+    for m in marks { if m.look is .Foe(_) { icy = m.frozen } }
+    assert icy
+    run(mut b, 100)
+    assert std.f32.abs(b.bodies.y[0] - y) < 0.1
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 7.0 }, damage: 10.0 })
+    assert lost(b, id, 1000.0) == 20.0
+    run(mut b, 90)
+    assert b.bodies.y[0] - y > 0.5
+}
+
+test "rage makes the army strike faster and harder, then wears off" {
+    let calm = packed(100000.0)
+    let mad = packed(100000.0)
+    for k in 0..6u64 {
+        let _ = put_man(mut calm, 0, 6.0 + k.to_f32() * 0.35, 10.0)
+        let _ = put_man(mut mad, 0, 6.0 + k.to_f32() * 0.35, 10.0)
+    }
+    mad.cast(spell(.Rage, 0.0))
+    run(mut calm, 170)
+    run(mut mad, 170)
+    assert harm(mad, 100000.0) > harm(calm, 100000.0) * 2.0
+    run(mut mad, 20)
+    assert mad.rage == 0.0
+}
+
+test "under the ghost army a fallen soldier rises, can't be hurt, and goes when it ends" {
+    let b = still(RANGE)
+    let id = put_man(mut b, 0, 7.0, 10.0)
+    b.cast(rules.Spell { seconds: 2.0, ..spell(.GhostArmy, 0.0) })
+    run(mut b, 2)
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 500.0 })
+    let .Some(i) = who(b, id) else { return assert false }
+    assert b.bodies.ghost[i] > 0.0 && b.soldiers == 1
+    b.hurt(i, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 500.0 })
+    assert who(b, id) is .Some(_)
+    run(mut b, 70)
+    assert b.soldiers == 0 && b.bodies.n == 0
+}
+
+test "reinforcements land two squads by the front" {
+    let b = packed(100000.0)
+    b.cast(spell(.Reinforcements, 10.0))
+    let most: u32 = 0
+    for _ in 0..60u64 {
+        b.step()
+        most = std.num.max(most, b.soldiers)
+    }
+    assert most == 12
+}
+
+test "reinforcements never land in a wall or a gate" {
+    let b = still(FUNNEL)
+    for c in 0..CELLS {
+        if b.ground.cells[c] == WALL || b.ground.cells[c] == BASE { continue }
+        b.soldiers = 0
+        while b.bodies.n > 0 { b.bodies.remove(b.bodies.n - 1) }
+        // The very corner of the cell, right by the wall if there is one.
+        let p = centre(c)
+        b.squads.push(Spot { x: p.x - 0.24, y: p.y - 0.24 })
+        b.muster()
+        assert b.soldiers == 6
+        for i in 0..b.bodies.n { assert !b.ground.shut(cell_of(b, i), false) }
+    }
+}
+
+// Taps.
+
+priv fn taps_told(b: Battle) -> u64 {
+    let n: u64 = 0
+    for e in b.events { if e is .Tap { .. } { n += 1 } }
+    n
+}
+
+test "a tap that kills pays, counts, and is told in the next step" {
+    let b = packed(10.0)
+    assert b.tap(7.0, 9.0)
+    assert b.killed == 6 && b.foes == 34 && b.left == 2000 - 6
+    b.step()
+    let gold: f64 = 0.0
+    let hits: u32 = 0
+    for e in b.events {
+        if e is .Kill { gold: g, .. } { gold += g }
+        if e is .Tap { hits: h, .. } { hits = h }
+    }
+    assert gold == 6.0 && hits == 6
+    b.step()
+    assert taps_told(b) == 0
+}
+
+test "taps count at most eight times a second, and one that finds nobody still counts" {
+    let b = packed(1000.0)
+    let counted: u64 = 0
+    let told: u64 = 0
+    for _ in 0..60u64 {
+        for _ in 0..3u64 { if b.tap(1.0, 19.0) { counted += 1 } }
+        b.step()
+        told += taps_told(b)
+    }
+    assert counted == 15 && told == 15
+    assert harm(b, 1000.0) == 0.0
+}
+
+test "a tap shoves orcs away from the finger" {
+    let b = dummies(1000.0)
+    let _ = put_foe(mut b, 0, 7.2, 9.0)
+    let _ = b.tap(7.0, 9.0)
+    run(mut b, 15)
+    assert b.bodies.x[0] > 7.3
+}
+
+test "nothing counts once the battle is over" {
+    let b = Battle.new(rules.Plan { budget: 1, pour: 0.0, troops: [], ..plan(RANGE, 1) })
+    let _ = put_foe(mut b, 0, 7.0, 9.0)
+    assert b.tap(7.0, 9.0) && b.killed == 1
+    b.step()
+    assert b.outcome is .Cleared && taps_told(b) == 1
+    run(mut b, 10)
+    assert !b.tap(7.0, 9.0)
+    b.cast(spell(.Meteor, 10.0))
+    b.step()
+    assert b.events.is_empty() && b.casts.is_empty()
+}

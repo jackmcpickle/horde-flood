@@ -1,0 +1,107 @@
+// Kernel: Crowd.press sums the pushes on one body from four neighbours at a time, with f32x4.
+// Reference: sim/twins_tests.blood#pushes_twin
+// Test: sim/twins_tests.blood#the crush pushes just as if every pair of bodies were looked at
+namespace sim
+
+/// Loads may run this far past the last body.
+pub const PAD: u64 = 4
+
+/// 1 for the lanes of a last, partly filled load that belong to the run.
+const PART: [[f32; 4]; 4] = [[1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 0.0]]
+
+/// The runs of `Grid.order` that hold everybody near one cell.
+@derive(Copy)
+priv struct Runs { from: [u64; 6], to: [u64; 6], n: u64 }
+
+/// Fills `ax` and `ay` with how far each body's neighbours push it.
+fn Crowd.press(mut c: Crowd, g: Grid) {
+    for y in 0..ROWS {
+        for x in 0..COLS {
+            let cell = y * COLS + x
+            let men = g.run(false, cell, cell + 1)
+            let foes = g.run(true, cell, cell + 1)
+            if men.0 == men.1 && foes.0 == foes.1 { continue }
+            let runs = around(g, x, y)
+            for k in men.0..men.1 { c.press_one(k, runs) }
+            for k in foes.0..foes.1 { c.press_one(k, runs) }
+        }
+    }
+}
+
+priv fn around(g: Grid, x: u64, y: u64) -> Runs {
+    let r = Runs { from: [0, 0, 0, 0, 0, 0], to: [0, 0, 0, 0, 0, 0], n: 0 }
+    let left = if x == 0 { 0 } else { x - 1 }
+    let right = std.num.min(x + 2, COLS)
+    for side in 0..2u64 {
+        for j in (if y == 0 { 0 } else { y - 1 })..std.num.min(y + 2, ROWS) {
+            let run = g.run(side == 1, j * COLS + left, j * COLS + right)
+            if run.0 == run.1 { continue }
+            r.from[r.n] = run.0
+            r.to[r.n] = run.1
+            r.n += 1
+        }
+    }
+    r
+}
+
+/// The larger of each pair of lanes. The library's own is a call, which costs more than all the rest.
+@inline(always)
+priv fn over(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<f32, 4> { std.simd.f32x4.select(a > b, a, b) }
+
+@inline(always)
+priv fn roots(v: simd<f32, 4>) -> simd<f32, 4> {
+    let xs = std.simd.f32x4.to_array(v)
+    std.simd.f32x4.from_array([std.f32.sqrt(xs[0]), std.f32.sqrt(xs[1]), std.f32.sqrt(xs[2]), std.f32.sqrt(xs[3])])
+}
+
+priv fn Crowd.press_one(mut c: Crowd, k: u64, runs: Runs) {
+    let px = std.simd.f32x4.splat(c.x[k])
+    let py = std.simd.f32x4.splat(c.y[k])
+    let pr = std.simd.f32x4.splat(c.r[k])
+    let pm = std.simd.f32x4.splat(c.m[k])
+    let none = std.simd.f32x4.splat(0.0)
+    let tiny = std.simd.f32x4.splat(0.000000000001)
+    let ax = none
+    let ay = none
+    let same = none
+    for n in 0..runs.n {
+        let j = runs.from[n]
+        let to = runs.to[n]
+        while j < to {
+            let dx = px - std.simd.f32x4.load_slice(c.x, j)
+            let dy = py - std.simd.f32x4.load_slice(c.y, j)
+            let m = std.simd.f32x4.load_slice(c.m, j)
+            let d2 = std.simd.f32x4.fma(dx, dx, dy * dy)
+            let d = roots(over(d2, tiny))
+            // Nothing for those out of touch, and nothing from itself, whose dx and dy are 0.
+            let lap = over(pr + std.simd.f32x4.load_slice(c.r, j) - d, none)
+            let at = over(tiny - d2, none)
+            if to - j < 4 {
+                let part = std.simd.f32x4.from_array(PART[to - j])
+                lap = lap * part
+                at = at * part
+            }
+            let push = lap * m / (d * (pm + m))
+            ax = std.simd.f32x4.fma(dx, push, ax)
+            ay = std.simd.f32x4.fma(dy, push, ay)
+            same = same + at
+            j += 4
+        }
+    }
+    c.ax[k] = std.simd.f32x4.reduce_add(ax)
+    c.ay[k] = std.simd.f32x4.reduce_add(ay)
+    // It is on its own spot itself. If somebody else is too, they have no direction to part in.
+    if std.simd.f32x4.reduce_add(same) > 0.0000000000015 { c.part(k, runs) }
+}
+
+/// Of two bodies on the very same spot, the later one goes right and the earlier one left.
+@cold
+priv fn Crowd.part(mut c: Crowd, k: u64, runs: Runs) {
+    for n in 0..runs.n {
+        for j in runs.from[n]..runs.to[n] {
+            if j == k || c.x[j] != c.x[k] || c.y[j] != c.y[k] { continue }
+            let push = (c.r[k] + c.r[j]) * c.m[j] / (c.m[k] + c.m[j])
+            c.ax[k] += if k > j { push } else { -push }
+        }
+    }
+}

@@ -1,0 +1,96 @@
+/// Every battlefield can be fought on.
+namespace rules
+
+/// One byte per cell.
+priv fn cells(ix: u32) -> Vec<u8> needs { std.test.Asserts } {
+    let text = map_rows(ix)
+    let lines = text.split("\n")
+    std.test.assert_eq("rows of ${map_name(ix)}", lines.len(), MAP_H)
+    let out: Vec<u8> = []
+    for line in lines {
+        std.test.assert_eq("width of ${map_name(ix)}", line.len(), MAP_W)
+        for i in 0..MAP_W { out.push(line.byte(i)) }
+    }
+    move out
+}
+
+const HASH: u8 = 35
+const DOT: u8 = 46
+const GATE_CH: u8 = 83
+const BASE_CH: u8 = 66
+
+test "every map is drawn with the legend, has gates at the top and a base at the bottom" {
+    for ix in 0..MAPS {
+        let c = cells(ix)
+        let gates: u64 = 0
+        let base: u64 = 0
+        for i in 0..c.len() {
+            assert c[i] == HASH || c[i] == DOT || c[i] == GATE_CH || c[i] == BASE_CH
+            if c[i] == GATE_CH {
+                assert i / MAP_W == 0
+                gates += 1
+            }
+            if c[i] == BASE_CH {
+                assert i / MAP_W >= MAP_H - 2
+                base += 1
+            }
+        }
+        // Room for 45 orcs a second.
+        assert gates >= 10
+        assert base >= 16
+    }
+}
+
+test "every map is enclosed: only gates and the base lie on its edge" {
+    for ix in 0..MAPS {
+        let c = cells(ix)
+        for i in 0..c.len() {
+            let x = i % MAP_W
+            let y = i / MAP_W
+            if x == 0 || x == MAP_W - 1 { assert c[i] == HASH }
+            if y == 0 { assert c[i] == HASH || c[i] == GATE_CH }
+            if y == MAP_H - 1 { assert c[i] == HASH || c[i] == BASE_CH }
+        }
+    }
+}
+
+test "every open cell reaches the base, and the widest orc fits everywhere" {
+    for ix in 0..MAPS {
+        let c = cells(ix)
+        let seen: Vec<bool> = [ch == BASE_CH for ch in c]
+        let todo: Vec<u64> = [i for i in 0..c.len() if c[i] == BASE_CH]
+        while !todo.is_empty() {
+            let i = todo[todo.len() - 1]
+            todo.truncate(todo.len() - 1)
+            let near: Vec<u64> = []
+            if i >= MAP_W { near.push(i - MAP_W) }
+            if i + MAP_W < c.len() { near.push(i + MAP_W) }
+            if i % MAP_W > 0 { near.push(i - 1) }
+            if i % MAP_W < MAP_W - 1 { near.push(i + 1) }
+            for n in near {
+                if c[n] == HASH || seen[n] { continue }
+                seen[n] = true
+                todo.push(n)
+            }
+        }
+        for i in 0..c.len() {
+            if c[i] == HASH { continue }
+            assert seen[i]
+            // Part of some open square of two by two cells.
+            let fits = false
+            for corner in 0..4u64 {
+                let left = corner % 2
+                let up = corner / 2 * MAP_W
+                if i < up + left || i - up - left + MAP_W + 1 >= c.len() || (i - up - left) % MAP_W == MAP_W - 1 { continue }
+                let a = i - up - left
+                if c[a] != HASH && c[a + 1] != HASH && c[a + MAP_W] != HASH && c[a + MAP_W + 1] != HASH { fits = true }
+            }
+            assert fits
+        }
+    }
+}
+
+test "every level of a run is somewhere else than the one before, and no two maps are alike" {
+    for level in 1..60u32 { assert map_for(level) != map_for(level + 1) && map_for(level) < MAPS }
+    for a in 0..MAPS { for b in 0..a { assert map_rows(a) != map_rows(b) && map_name(a) != map_name(b) } }
+}

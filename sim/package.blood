@@ -3,4 +3,5 @@ Package {
     name: "sim"
     caps: []
     deps: [Dep { name: "rules" }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }
