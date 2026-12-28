@@ -1,0 +1,50 @@
+/// STAND-IN for `rules.Profile`: what outlives a battle. When `rules` lands, this file shrinks to
+/// calls into it, and nothing outside it changes.
+namespace game
+
+@derive(Copy)
+pub struct Player {
+    cash: f64 = 0.0
+    level: u32 = 1
+}
+
+pub fn Player.plan(p: Player) -> rules.Plan {
+    rules.Plan {
+        seed: p.level.to_u64()
+        level: p.level
+        zone: 1
+        map: rules.map_for(p.level)
+        base_hp: 100.0
+        budget: 100
+        pour: 1.0
+        troops: []
+        bands: []
+    }
+}
+
+/// Money for one step's kills.
+pub fn Player.earn(mut p: Player, events: [sim.Event]) {
+    for e in events { if e is .Kill { gold, .. } { p.cash += gold } }
+}
+
+/// The battle is over.
+pub fn Player.settle(mut p: Player, outcome: sim.Outcome) { if outcome is .Cleared { p.level += 1 } }
+
+/// The player was away. The rules decide what that is worth.
+pub fn Player.away(mut _p: Player, _seconds: f64) {}
+
+/// The profile's own bytes; save.blood wraps them.
+pub fn Player.to_save(p: Player) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_u64_le(std.f64.to_bits(p.cash))
+    out.push_u32_le(p.level)
+    out
+}
+
+pub fn Player.from_save(bytes: [u8]) -> Option<Player> {
+    if bytes.len != 12 { return .None }
+    let cash = std.f64.from_bits(std.bytes.load_u64_le(bytes, 0))
+    let level = std.bytes.load_u32_le(bytes, 8)
+    if !(cash >= 0.0) || level == 0 { return .None }
+    .Some(Player { cash, level })
+}

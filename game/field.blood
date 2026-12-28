@@ -1,0 +1,80 @@
+/// The battlefield on screen: one battle, its painter and the camera between them. Everything the
+/// window needs of `sim` and `art` goes through here.
+///
+/// STAND-IN marks what changes when their next versions land; standin.blood then goes.
+namespace game
+
+pub struct Field {
+    priv battle: sim.Battle
+    priv painter: art.Painter
+    /// STAND-IN: becomes `art.View`.
+    lens: Lens = Lens {}
+    /// The picture no longer shows what is there.
+    priv stale: bool = true
+    /// STAND-IN: the last strike, which `Battle.tap` will show as an effect.
+    struck: Option<(f32, f32)> = .None
+}
+
+pub fn Field.new(move plan: rules.Plan) -> Field {
+    Field { battle: sim.Battle.new(move plan), painter: art.Painter.new() }
+}
+
+/// The next battle. The camera stays where the player put it.
+pub fn Field.fight(mut f: Field, move plan: rules.Plan) {
+    f.battle = sim.Battle.new(move plan)
+    f.stale = true
+}
+
+pub fn Field.step(mut f: Field) {
+    sim.Battle.step(mut f.battle)
+    f.stale = true
+}
+
+/// Paints if anything changed since the last time, and says whether it did.
+pub fn Field.paint(mut f: Field, seconds: f32) -> bool {
+    if !f.stale { return false }
+    f.stale = false
+    // STAND-IN: becomes `art.Painter.look(mut f.painter, f.lens)`.
+    paint_ground(mut f.painter.pixels, f.lens, f.struck)
+    art.Painter.paint(mut f.painter, f.battle, seconds)
+    true
+}
+
+pub fn Field.pixels(f: Field) -> [u8] { f.painter.pixels.view_of() }
+
+/// A point of a field drawn `width` points wide, as a pixel of the picture. Always on the picture.
+pub fn pixel_at(x: f32, y: f32, width: f32) -> (f32, f32) {
+    let w = art.WIDTH.to_f32()
+    let h = art.HEIGHT.to_f32()
+    let scale = w / std.f32.max(width, 1.0)
+    (std.f32.clamp(x * scale, 0.0, w), std.f32.clamp(y * scale, 0.0, h))
+}
+
+/// Strikes the world under a pixel. The battle decides whether it counts.
+pub fn Field.tap(mut f: Field, px: f32, py: f32) {
+    // STAND-IN: becomes `sim.Battle.tap(mut f.battle, x, y)`.
+    f.struck = .Some(f.lens.to_world(px, py))
+    f.stale = true
+}
+
+pub fn Field.zoom_at(mut f: Field, px: f32, py: f32, factor: f32) {
+    f.lens.zoom_at(px, py, factor)
+    f.stale = true
+}
+
+/// Moves the picture by pixels.
+pub fn Field.pan(mut f: Field, dx: f32, dy: f32) {
+    f.lens.pan(dx, dy)
+    f.stale = true
+}
+
+pub fn Field.reset(mut f: Field) {
+    f.lens = Lens {}
+    f.stale = true
+}
+
+pub fn Field.outcome(f: Field) -> sim.Outcome { f.battle.outcome }
+pub fn Field.events(f: Field) -> [sim.Event] { f.battle.events.view_of() }
+pub fn Field.orcs_left(f: Field) -> u32 { f.battle.left }
+pub fn Field.base_hp(f: Field) -> f32 { f.battle.base_hp }
+pub fn Field.base_full(f: Field) -> f32 { f.battle.plan.base_hp }
