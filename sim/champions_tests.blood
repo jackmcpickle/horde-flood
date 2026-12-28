@@ -1,0 +1,120 @@
+/// Heroes and towers with the numbers of docs/balance.md, for the other tests to field.
+namespace sim
+
+const ALL_HEROES: [rules.Hero; 15] = [
+    .Tamsin, .Wick, .Dunmore, .Isolde, .Merrin, .Pell, .Anselm, .Fuse, .Cinder, .Ragna, .Linnet, .Umbo, .Cairn, .Asha, .Nerys
+]
+const ALL_TOWERS: [rules.Tower; 15] = [
+    .Archers, .Ballista, .RockSling, .Cannon, .Mortar, .RocketRack, .Gatling, .SwingingBall, .Trebuchet, .StormCoil, .StormOrb, .BurningGlass, .DragonPerch, .Rift, .StoneFist
+]
+const FORMS: [rules.Form; 3] = [.First, .Second, .Third]
+
+/// 1.271 to the power of three times each rarity.
+const GROWN: [f32; 5] = [1.0, 2.0532, 4.2157, 8.6557, 17.772]
+
+/// Hero `k` of the table at level 1, for an army with this much damage and health in all.
+priv fn hero(k: u64, form: rules.Form, damage: f32, health: f32) -> rules.Champion {
+    let s = rules.Stats { radius: 0.26, mass: 6.4, reach: 0.1 }
+    let role = match k % 3 {
+        0 => rules.Stats { attack: .Melee, damage: 0.7, hp: 1.6, interval: 0.9, aggro: 2.2, splash: 0.35, knockback: 1.2, speed: 1.55, ..s }
+        1 => rules.Stats { attack: .Shot, damage: 1.6, hp: 0.6, interval: 1.1, aggro: 4.4, knockback: 0.8, pierce: 2, speed: 1.5, ..s }
+        _ => rules.Stats { attack: .Lob, damage: 1.0, hp: 1.0, interval: 1.4, aggro: 4.0, splash: 0.5, knockback: 3.0, speed: 1.5, ..s }
+    }
+    role.damage *= damage * 7.2 * GROWN[k / 3]
+    role.hp *= health * 7.2 * GROWN[k / 3]
+    // Cooldown, power, radius, range, seconds, knock and stun.
+    let row: [f32; 7] = match ALL_HEROES[k] {
+        .Tamsin => [6.0, 2.5, 1.05, 3.0, 5.0, 6.0, 1.6]
+        .Wick => [6.0, 3.0, 0.0, 5.0, 5.0, 4.5, 1.5]
+        .Dunmore => [7.0, 2.6, 1.1, 4.2, 5.0, 6.0, 1.5]
+        .Isolde => [7.0, 1.0, 0.75, 3.0, 5.0, 4.0, 1.4]
+        .Merrin => [10.0, 1.0, 0.0, 4.5, 7.0, 2.0, 1.5]
+        .Pell => [8.0, 1.2, 0.95, 4.0, 5.0, 2.0, 3.0]
+        .Anselm => [8.0, 2.2, 1.0, 2.5, 7.0, 5.0, 1.5]
+        .Fuse => [7.0, 2.5, 0.9, 4.8, 5.0, 5.5, 1.5]
+        .Cinder => [7.0, 1.8, 2.2, 3.0, 5.0, 2.5, 1.5]
+        .Ragna => [7.0, 1.0, 0.6, 3.6, 5.0, 2.5, 1.5]
+        .Linnet => [6.5, 2.2, 0.0, 5.5, 5.0, 3.0, 1.5]
+        .Umbo => [10.0, 1.2, 1.6, 4.0, 8.0, 4.0, 1.5]
+        .Cairn => [9.0, 3.0, 1.3, 3.8, 5.0, 7.5, 1.5]
+        .Asha => [8.0, 1.0, 0.0, 5.5, 5.0, 4.0, 1.5]
+        .Nerys => [9.0, 1.0, 1.1, 4.5, 5.0, 7.0, 1.5]
+    }
+    let aura: f32 = if !(ALL_HEROES[k] is .Merrin | .Anselm | .Umbo) { 1.0 } else { match form { .First => 2.4, .Second => 4.2, .Third => 6.3 } }
+    rules.Champion { kind: ALL_HEROES[k], form, stats: role, cooldown: row[0], power: row[1] * role.damage, radius: row[2], range: row[3], seconds: row[4], knock: row[5], stun: row[6], aura }
+}
+
+/// Tower `k` of the table without stars, for an army with this much damage in all.
+priv fn turret(k: u64, spot: u32, damage: f32) -> rules.Turret {
+    let percent: [f32; 15] = [96.0, 2160.0, 2880.0, 5320.0, 8870.0, 425.0, 320.0, 11500.0, 1080.0, 16200.0, 27400.0, 12200.0, 96600.0, 128600.0, 95600.0]
+    rules.Turret { kind: ALL_TOWERS[k], spot, power: percent[k] * 0.01 * damage }
+}
+
+/// What every ability and tower test starts from: sturdy orcs that neither walk nor strike.
+const STURDY: f32 = 10000.0
+
+priv fn target_range(move heroes: Vec<rules.Champion>, move towers: Vec<rules.Turret>) -> Battle {
+    let p = plan(RANGE, 1)
+    for f in mut p.bands { f.stats = rules.Stats { hp: STURDY, speed: 0.0, aggro: 0.0, ..f.stats } }
+    Battle.new(rules.Plan { pour: 0.0, troops: all_troops(0.0), heroes: move heroes, towers: move towers, ..p })
+}
+
+/// Hero `kind` at (7, 10) on the open range, who only stands there and uses his ability, once. A hit of it is
+/// his power, from the table, times 10.
+priv fn stage(kind: rules.Hero, form: rules.Form) -> Battle {
+    let c = hero(0, form, 1.0, 1.0)
+    for k in 0..15u64 { if ALL_HEROES[k] == kind { c = hero(k, form, 1.0, 1.0) } }
+    c.power = c.power / c.stats.damage * 10.0
+    c.cooldown = 1000.0
+    c.stats = rules.Stats { damage: 0.0, speed: 0.0, aggro: 0.0, ..c.stats }
+    let b = target_range([c], [])
+    b.step()
+    b.bodies.x[0] = 7.0
+    b.bodies.y[0] = 10.0
+    move b
+}
+
+/// A block of plain orcs, `wide` by `deep`, a third of a unit apart, with its middle at (x, y).
+priv fn block(mut b: Battle, x: f32, y: f32, wide: u64, deep: u64) -> Vec<u32> {
+    let ids: Vec<u32> = []
+    for j in 0..deep { for i in 0..wide {
+        ids.push(put_foe(mut b, 0, x + (i.to_f32() - (wide - 1).to_f32() * 0.5) * 0.33, y + (j.to_f32() - (deep - 1).to_f32() * 0.5) * 0.33))
+    } }
+    move ids
+}
+
+/// How many of `ids` have been hurt.
+priv fn struck_of(b: Battle, ids: [u32]) -> u64 {
+    let n: u64 = 0
+    for id in ids { if lost(b, id, STURDY) > 0.0 { n += 1 } }
+    n
+}
+
+/// How many of `ids` lie stunned for at least this long yet.
+priv fn down_of(b: Battle, ids: [u32], seconds: f32) -> u64 {
+    let n: u64 = 0
+    for id in ids { if who(b, id) is .Some(i) { if b.bodies.stun[i] >= seconds { n += 1 } } }
+    n
+}
+
+/// Blasts seen while the battle runs on for so many steps.
+priv fn blasts_in(mut b: Battle, steps: u64) -> u64 {
+    let n: u64 = 0
+    for _ in 0..steps {
+        b.step()
+        for e in b.events { if e is .Blast { .. } { n += 1 } }
+    }
+    n
+}
+
+/// Lets the heroes in and sets them down below the gates, so that a short battle sees them fight; and the
+/// towers are all but loaded.
+priv fn to_the_front(mut b: Battle) {
+    b.step()
+    for g in mut b.guns { g.clock = 3.0 }
+    for h in 0..b.leaders.len() {
+        let p = centre(b.ground.gates[h * 3].to_u64())
+        b.bodies.x[b.leaders[h].at] = p.x
+        b.bodies.y[b.leaders[h].at] = p.y + 1.0
+    }
+}
