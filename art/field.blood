@@ -1,0 +1,187 @@
+/// The map as the painter needs it: where the rock is at any point, and where the torches stand.
+/// Points are in grains, 64 to a 1x pixel, so the same place looks the same at every zoom.
+namespace art
+
+pub const GRAIN: i32 = 64
+/// Grains to a map cell.
+const SIDE: i32 = 1280
+
+/// One warm light, in 1x pixels.
+@derive(Copy)
+pub struct Torch { x: f32, y: f32 }
+
+pub struct Field {
+    /// The map with a border one cell wide that repeats its edge.
+    cells: Vec<u8>
+    pub torches: Vec<Torch>
+    /// Light on the ground, 256 as painted, for red, green and blue, at every eighth 1x pixel.
+    pub light: Vec<u16>
+}
+
+const ACROSS: u64 = 32
+const DOWN: u64 = 42
+const LIGHT_W: u64 = 76
+const LIGHT_H: u64 = 101
+
+/// Dusk: what the torches do not reach.
+const DUSK: [u32; 3] = [176, 184, 212]
+/// How far a torch throws its light, in 1x pixels.
+const THROW: f32 = 190.0
+
+/// Reads `rules.map_rows`. Missing cells are open ground, so half a map still draws.
+pub fn Field.read(mut f: Field, rows: str) {
+    let b: [u8] = rows
+    f.cells.clear()
+    for y in 0..DOWN {
+        for x in 0..ACROSS {
+            let cx = std.num.clamp(x, 1, rules.MAP_W) - 1
+            let cy = std.num.clamp(y, 1, rules.MAP_H) - 1
+            let at = cy * (rules.MAP_W + 1) + cx
+            f.cells.push(if at < b.len() { b[at] } else { 46 })
+        }
+    }
+    f.place_torches()
+    f.shed_light()
+}
+
+pub fn Field.new() -> Field {
+    Field {
+        cells: Vec.with_capacity<u8>(ACROSS * DOWN), torches: Vec.with_capacity<Torch>(16)
+        light: Vec.with_capacity<u16>(LIGHT_W * LIGHT_H * 3)
+    }
+}
+
+/// The map letter at a cell; the border repeats the edge.
+pub fn Field.cell(f: Field, x: i64, y: i64) -> u8 {
+    let cx = std.num.clamp(x + 1, 0, ACROSS.to_i64() - 1).to_u64()
+    let cy = std.num.clamp(y + 1, 0, DOWN.to_i64() - 1).to_u64()
+    f.cells[cy * ACROSS + cx]
+}
+
+fn Field.rock(f: Field, x: i64, y: i64) -> bool { f.cell(x, y) == 35 }
+
+/// On the rock at both sides of the last rows before the base, and along the base wall.
+fn Field.place_torches(mut f: Field) {
+    f.torches.clear()
+    let base = rules.MAP_H.to_i64() - 3
+    for y in 0..rules.MAP_H.to_i64() {
+        for x in 0..rules.MAP_W.to_i64() { if f.cell(x, y) == 66 && y < base { base = y } }
+    }
+    for y in [base - 1, base - 7, base - 13] {
+        let (left, right) = (-1i64, -1i64)
+        for x in 0..rules.MAP_W.to_i64() {
+            if !f.rock(x, y) {
+                if left < 0 { left = x }
+                right = x
+            }
+        }
+        if left < 0 { continue }
+        f.torches.push(Torch { x: left.to_f32() * 20.0 + 3.0, y: y.to_f32() * 20.0 + 10.0 })
+        f.torches.push(Torch { x: right.to_f32() * 20.0 + 17.0, y: y.to_f32() * 20.0 + 10.0 })
+    }
+}
+
+fn Field.shed_light(mut f: Field) {
+    f.light.clear()
+    for y in 0..LIGHT_H {
+        for x in 0..LIGHT_W {
+            let warm: f32 = 0.0
+            for t in f.torches {
+                let (dx, dy) = (x.to_f32() * 8.0 - t.x, y.to_f32() * 8.0 - t.y)
+                let u = 1.0 - (dx * dx + dy * dy) / (THROW * THROW)
+                if u > 0.0 { warm += u * u }
+            }
+            let w = (warm.min(1.0) * 256.0).to_u32()
+            // Torchlight takes over from the blue of dusk.
+            f.light.push(((DUSK[0] * (256 - w) + 330 * w) >> 8).to_u16())
+            f.light.push(((DUSK[1] * (256 - w) + 236 * w) >> 8).to_u16())
+            f.light.push(((DUSK[2] * (256 - w) + 140 * w) >> 8).to_u16())
+        }
+    }
+}
+
+/// The light on a body at 1x pixel (`x`, `y`): gentler than on the ground, so a unit keeps its colours.
+pub fn Field.light_at(f: Field, x: f32, y: f32) -> Tint {
+    let lx = std.num.min((x * 0.125 + 0.5).to_u64(), LIGHT_W - 1)
+    let ly = std.num.min((y * 0.125 + 0.5).to_u64(), LIGHT_H - 1)
+    let i = (ly * LIGHT_W + lx) * 3
+    Tint { mr: std.num.min(f.light[i].to_u32(), 256), mg: std.num.min(f.light[i + 1].to_u32(), 226), mb: (f.light[i + 2].to_u32() + 256) / 2 }
+}
+
+/// The light on the ground at a grain, smooth between the samples.
+@overflow(wrap)
+pub fn Field.light_on(f: Field, wx: i32, wy: i32) -> (i32, i32, i32) {
+    let (gx, gy) = (std.num.clamp(wx, 0, 38399), std.num.clamp(wy, 0, 51199))
+    let (u, v) = (gx & 511, gy & 511)
+    let i = ((gy >> 9).to_u64() * LIGHT_W + (gx >> 9).to_u64()) * 3
+    (f.mix(i, u, v), f.mix(i + 1, u, v), f.mix(i + 2, u, v))
+}
+
+@inline @overflow(wrap)
+fn Field.mix(f: Field, i: u64, u: i32, v: i32) -> i32 {
+    let j = i + LIGHT_W * 3
+    let top = f.light[i].to_i32() * (512 - u) + f.light[i + 3].to_i32() * u
+    let low = f.light[j].to_i32() * (512 - u) + f.light[j + 3].to_i32() * u
+    ((top >> 9) * (512 - v) + (low >> 9) * v) >> 9
+}
+
+/// How deep in rock a grain is: 0 open ground, 256 solid, 128 the edge. Straight between cell middles, so
+/// corners come out chamfered.
+@overflow(wrap)
+pub fn Field.depth(f: Field, wx: i32, wy: i32) -> i32 {
+    let (x, y) = (std.num.clamp(wx + SIDE / 2, 0, 39679), std.num.clamp(wy + SIDE / 2, 0, 52479))
+    let (cx, cy) = (x / SIDE, y / SIDE)
+    let (u, v) = (x - cx * SIDE, y - cy * SIDE)
+    let i = cy.to_u64() * ACROSS + cx.to_u64()
+    let (a, b) = (f.solid(i), f.solid(i + 1))
+    let (c, d) = (f.solid(i + ACROSS), f.solid(i + ACROSS + 1))
+    if a + b + c + d == 0 { return 0 }
+    ((a * (SIDE - u) + b * u) / 5 * (SIDE - v) + (c * (SIDE - u) + d * u) / 5 * v) / 1280
+}
+
+@inline fn Field.solid(f: Field, i: u64) -> i32 { if f.cells[i] == 35 { 1 } else { 0 } }
+
+/// A number from 0 to 255 that depends only on a lattice point.
+@inline @overflow(wrap)
+pub fn grit(x: i32, y: i32, seed: u32) -> i32 {
+    let h = x.to_u32() * 0x9e3779b1 ^ y.to_u32() * 0x85ebca77 ^ seed * 0xc2b2ae3d
+    h = (h ^ (h >> 15)) * 0x2c1b3c6d
+    h = h ^ (h >> 13)
+    (h >> 9 & 255).to_i32()
+}
+
+/// Smooth noise, 0 to 255, with bumps `1 << shift` grains apart.
+@overflow(wrap)
+pub fn noise(x: i32, y: i32, shift: i32, seed: u32) -> i32 {
+    let (cx, cy) = (x >> shift, y >> shift)
+    let u = ((x - (cx << shift)) << 8) >> shift
+    let v = ((y - (cy << shift)) << 8) >> shift
+    let su = u * u * (768 - 2 * u) >> 16
+    let sv = v * v * (768 - 2 * v) >> 16
+    let top = grit(cx, cy, seed) * (256 - su) + grit(cx + 1, cy, seed) * su
+    let low = grit(cx, cy + 1, seed) * (256 - su) + grit(cx + 1, cy + 1, seed) * su
+    ((top >> 8) * (256 - sv) + (low >> 8) * sv) >> 8
+}
+
+/// Broken slabs: which slab a grain is in (0 to 255) and how far it is from the crack to the next one, in
+/// grains. Slabs are about `1 << shift` grains across.
+@overflow(wrap)
+pub fn slab(x: i32, y: i32, shift: i32, seed: u32) -> (i32, i32) {
+    let (cx, cy) = (x >> shift, y >> shift)
+    let (best, next, id) = (1000000i32, 1000000i32, 0i32)
+    for j in -1..2i32 {
+        for i in -1..2i32 {
+            let px = ((cx + i) << shift) + (grit(cx + i, cy + j, seed) << shift >> 8)
+            let py = ((cy + j) << shift) + (grit(cx + i, cy + j, seed + 1) << shift >> 8)
+            // Straight-sided distance: no square root, and it gives angular slabs.
+            let (dx, dy) = (std.num.max(px - x, x - px), std.num.max(py - y, y - py))
+            let d = std.num.max(dx, dy) + std.num.min(dx, dy) / 2
+            if d < best {
+                next = best
+                best = d
+                id = grit(cx + i, cy + j, seed + 2)
+            } else if d < next { next = d }
+        }
+    }
+    (id, next - best)
+}

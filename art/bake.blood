@@ -1,0 +1,209 @@
+/// Turns a `Pen`'s shapes into pixels: distance to each edge gives smooth borders at any size, so nothing
+/// is ever scaled up. Only `+ - * /`, `sqrt` and `floor` touch the numbers, which every machine rounds alike.
+namespace art
+
+/// One row of a cel: `n` pixels (a multiple of 4) from `x`, stored from pixel `at`.
+@derive(Copy)
+pub struct Strip { x: u16, n: u16, at: u32 }
+
+/// One finished picture: `h` strips from `row`, its corner at (`ox`, `oy`) from the body's middle.
+@derive(Copy)
+pub struct Cel { ox: i32 = 0, oy: i32 = 0, row: u32 = 0, h: u32 = 0 }
+
+/// Finished pictures, packed end to end. Premultiplied RGBA.
+pub struct Store {
+    pub bytes: Vec<u8>
+    pub strips: Vec<Strip>
+}
+
+pub fn Store.with_room(bytes: u64, strips: u64) -> Store {
+    Store { bytes: Vec.with_capacity<u8>(bytes), strips: Vec.with_capacity<Strip>(strips) }
+}
+
+pub fn Store.clear(mut s: Store) {
+    s.bytes.clear()
+    s.strips.clear()
+}
+
+@derive(Copy)
+struct Px { r: f32 = 0.0, g: f32 = 0.0, b: f32 = 0.0, a: f32 = 0.0, edge: f32 = 0.0, cast: f32 = 0.0 }
+
+pub struct Baker { px: Vec<Px> }
+
+/// The largest picture a baker holds, in pixels: the Elite in mid-swing at 4x, with room to spare.
+pub const BAKE_MAX: u64 = 400 * 400
+
+pub fn Baker.new() -> Baker { Baker { px: Vec.with_capacity<Px>(BAKE_MAX) } }
+
+/// Where the light comes from: up and to the left of the screen, for every sprite and rock.
+const LIGHT_X: f32 = -0.6
+const LIGHT_Y: f32 = -0.75
+
+@derive(Copy)
+pub struct Bake {
+    /// Pixels to a body unit.
+    scale: f32
+    angle: f32 = 0.0
+    /// 1 at normal size, 4 close up: sets outline and shadow width.
+    zoom: f32 = 1.0
+    outline: u32 = 0x10121a
+    /// Width of the outline against the usual.
+    ink: f32 = 1.0
+    /// Strength of the whole picture.
+    alpha: f32 = 1.0
+}
+
+@inline fn unit(x: f32) -> f32 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+@inline fn low(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline fn high(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+
+/// Draws `parts` in order and appends the result to `store`.
+pub fn Baker.bake(mut k: Baker, parts: [Part], how: Bake, mut store: Store) -> Cel {
+    let (s, c) = std.f32.sin_cos(how.angle)
+    let (x0, y0, x1, y1) = (1.0e6f32, 1.0e6f32, -1.0e6f32, -1.0e6f32)
+    for p in parts {
+        let r = high(p.ra, p.rb)
+        let n: u64 = if p.form == .Bar { 2 } else { 4 }
+        for i in 0..n {
+            let (px, py) = (p.at[i * 2], p.at[i * 2 + 1])
+            let (x, y) = ((px * c - py * s) * how.scale, (px * s + py * c) * how.scale)
+            x0 = low(x0, x - r * how.scale)
+            y0 = low(y0, y - r * how.scale)
+            x1 = high(x1, x + r * how.scale)
+            y1 = high(y1, y + r * how.scale)
+        }
+    }
+    if parts.is_empty() { return Cel {} }
+    let pad = 3.0 + 2.5 * how.zoom
+    let (ox, oy) = ((x0 - pad).floor(), (y0 - pad).floor())
+    let w = std.num.min((x1 + pad + 2.0 * how.zoom - ox).to_u64() + 1, 400)
+    let h = std.num.min((y1 + pad + 3.0 * how.zoom - oy).to_u64() + 1, 400)
+    k.px.clear()
+    for _ in 0..w * h { k.px.push(Px {}) }
+    for p in parts { k.lay(p, how, s, c, ox, oy, w, h) }
+    k.finish(how, w, h, ox.to_i32(), oy.to_i32(), mut store)
+}
+
+/// Lays one shape over the ones before it.
+fn Baker.lay(mut k: Baker, p: Part, how: Bake, s: f32, c: f32, ox: f32, oy: f32, w: u64, h: u64) {
+    let q: [f32; 8] = p.at
+    for i in 0..4 {
+        let (x, y) = (p.at[i * 2], p.at[i * 2 + 1])
+        q[i * 2] = (x * c - y * s) * how.scale - ox
+        q[i * 2 + 1] = (x * s + y * c) * how.scale - oy
+    }
+    let n: u64 = if p.form == .Bar { 2 } else { 4 }
+    let (ra, rb) = (p.ra * how.scale, p.rb * how.scale)
+    let reach = high(ra, rb) + 1.5 + 2.5 * how.zoom
+    let (x0, y0, x1, y1) = (q[0], q[1], q[0], q[1])
+    for i in 1..n {
+        x0 = low(x0, q[i * 2])
+        y0 = low(y0, q[i * 2 + 1])
+        x1 = high(x1, q[i * 2])
+        y1 = high(y1, q[i * 2 + 1])
+    }
+    let (mx, my) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+    let span = high(high(x1 - x0, y1 - y0) * 0.5, 0.5)
+    let (bx, by) = (q[2] - q[0], q[3] - q[1])
+    let len2 = high(bx * bx + by * by, 0.0001)
+    let (cr, cg, cb) = channels(p.color)
+    let rim = (0.75 + 0.3 * how.zoom) * how.ink
+    for yi in high(y0 - reach, 0.0).to_u64()..std.num.min(high(y1 + reach + 1.0, 0.0).to_u64(), h) {
+        for xi in high(x0 - reach, 0.0).to_u64()..std.num.min(high(x1 + reach + 1.0, 0.0).to_u64(), w) {
+            let (x, y) = (xi.to_f32() + 0.5, yi.to_f32() + 0.5)
+            let (d, nx, ny) = if p.form == .Bar {
+                let (px, py) = (x - q[0], y - q[1])
+                let t = unit((px * bx + py * by) / len2)
+                let (ex, ey) = (px - bx * t, py - by * t)
+                let r = high(ra + (rb - ra) * t, 0.01)
+                ((ex * ex + ey * ey).sqrt() - r, ex / r, ey / r)
+            } else {
+                (quad_edge(q, x, y), (x - mx) / span, (y - my) / span)
+            }
+            if d > 1.0 + 2.5 * how.zoom { continue }
+            let o = k.px[yi * w + xi]
+            if p.coat == .Solid {
+                o.edge = high(o.edge, unit(0.5 - d + rim))
+                o.cast = high(o.cast, unit(1.0 - d / (2.2 * how.zoom)))
+                // A dark seam where this shape crosses the ones below.
+                let seam = 1.0 - 0.55 * unit(0.5 - d + rim * 0.8)
+                o.r *= seam
+                o.g *= seam
+                o.b *= seam
+            }
+            let cover = if p.coat == .Haze { unit(-d / high(high(ra, rb), 1.0)) } else { unit(0.5 - d) }
+            let a = cover * p.alpha
+            if a > 0.0 {
+                let lit = nx * LIGHT_X + ny * LIGHT_Y
+                let shade = if p.coat == .Haze { 1.0 } else { 1.0 + 0.34 * lit }
+                let shine = if p.gloss > 0.0 && lit > 0.35 { (lit - 0.35) * p.gloss } else { 0.0 }
+                o.r = o.r * (1.0 - a) + unit(cr * shade + shine) * a
+                o.g = o.g * (1.0 - a) + unit(cg * shade + shine) * a
+                o.b = o.b * (1.0 - a) + unit(cb * shade + shine) * a
+                o.a = o.a * (1.0 - a) + a
+            }
+            k.px[yi * w + xi] = o
+        }
+    }
+}
+
+/// Distance to a convex four-cornered shape, negative inside, whichever way round its corners go.
+fn quad_edge(q: [f32; 8], x: f32, y: f32) -> f32 {
+    let area = (q[4] - q[0]) * (q[7] - q[3]) - (q[5] - q[1]) * (q[6] - q[2])
+    let side: f32 = if area < 0.0 { -1.0 } else { 1.0 }
+    let inside = -1.0e6f32
+    let near2 = 1.0e12f32
+    for i in 0..4 {
+        let j = (i + 1) % 4
+        let (ex, ey) = (q[j * 2] - q[i * 2], q[j * 2 + 1] - q[i * 2 + 1])
+        let (px, py) = (x - q[i * 2], y - q[i * 2 + 1])
+        let len2 = ex * ex + ey * ey
+        if len2 < 0.000001 { continue }
+        inside = high(inside, side * (px * ey - py * ex) / len2.sqrt())
+        let t = unit((px * ex + py * ey) / len2)
+        let (dx, dy) = (px - ex * t, py - ey * t)
+        near2 = low(near2, dx * dx + dy * dy)
+    }
+    if inside > 0.0 { near2.sqrt() } else { inside }
+}
+
+/// Red, green and blue of 0xRRGGBB, 0 to 1.
+fn channels(color: u32) -> (f32, f32, f32) {
+    (
+        ((color >> 16) & 255).to_f32() / 255.0,
+        ((color >> 8) & 255).to_f32() / 255.0,
+        (color & 255).to_f32() / 255.0,
+    )
+}
+
+/// Shadow below, outline over it, colour on top; then packs the rows without their empty ends.
+fn Baker.finish(k: Baker, how: Bake, w: u64, h: u64, ox: i32, oy: i32, mut store: Store) -> Cel {
+    let (er, eg, eb) = channels(how.outline)
+    let ink = 255.0 * how.alpha
+    let (sx, sy) = ((1.5 * how.zoom).to_u64(), (2.2 * how.zoom).to_u64())
+    let row = store.strips.len().to_u32()
+    for y in 0..h {
+        let at = store.bytes.len()
+        let (first, last) = (w, 0u64)
+        for x in 0..w {
+            let o = k.px[y * w + x]
+            let cast = if x >= sx && y >= sy { k.px[(y - sy) * w + x - sx].cast * 0.5 } else { 0.0 }
+            let e = o.edge
+            let a = o.a + (e + cast * (1.0 - e)) * (1.0 - o.a)
+            let byte = (a * ink + 0.5).to_u8()
+            if byte == 0 && first == w { continue }
+            if first == w { first = x }
+            if byte != 0 { last = x + 1 }
+            let under = e * (1.0 - o.a) * ink
+            store.bytes.push(std.num.min((o.r * ink + er * under + 0.5).to_u8(), byte))
+            store.bytes.push(std.num.min((o.g * ink + eg * under + 0.5).to_u8(), byte))
+            store.bytes.push(std.num.min((o.b * ink + eb * under + 0.5).to_u8(), byte))
+            store.bytes.push(byte)
+        }
+        let n = if first == w { 0u64 } else { (last - first + 3) / 4 * 4 }
+        for _ in store.bytes.len()..std.num.max(at + n * 4, store.bytes.len()) { store.bytes.push(0) }
+        store.bytes.truncate(at + n * 4)
+        store.strips.push(Strip { x: (if n == 0 { 0 } else { first }).to_u16(), n: n.to_u16(), at: (at / 4).to_u32() })
+    }
+    Cel { ox, oy, row, h: h.to_u32() }
+}

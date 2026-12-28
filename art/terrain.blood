@@ -1,0 +1,124 @@
+/// The colour of the ground and the rock at any point and any zoom, from arithmetic on whole numbers.
+namespace art
+
+@inline fn within(x: i32, lo: i32, hi: i32) -> i32 { if x < lo { lo } else if x > hi { hi } else { x } }
+
+/// How deep in rock, with the edge broken up. `close` adds the grain that only shows zoomed in.
+@overflow(wrap)
+fn ragged(f: Field, x: i32, y: i32, close: bool) -> i32 {
+    let d = f.depth(x, y)
+    // Far from any edge, noise cannot change the answer.
+    if d == 0 || d == 256 { return d }
+    let rough = (noise(x, y, 10, 11) - 128) * 60 / 128 + (noise(x, y, 8, 12) - 128) * 26 / 128
+    if close { rough += (noise(x, y, 6, 13) - 128) * 10 / 128 }
+    d + rough * std.num.min(std.num.min(d, 256 - d), 64) / 64
+}
+
+/// The ground at a grain, as an opaque RGBA word. `zoom` is in 256ths.
+@overflow(wrap)
+pub fn ground(f: Field, x: i32, y: i32, zoom: i32) -> u32 {
+    let close = zoom > 400
+    let d = ragged(f, x, y, close)
+    // 256 steps of depth in 1,280 grains: 13 to a 1x pixel, so this is one screen pixel of soft edge.
+    let rock = within((d - 128) * zoom / 13 + 128, 0, 256)
+    let (r, g, b) = (0i32, 0i32, 0i32)
+    if rock < 256 {
+        let c = floor_at(f, x, y, d, close)
+        r = c.0
+        g = c.1
+        b = c.2
+    }
+    if rock > 0 {
+        let c = rock_at(f, x, y, d, close)
+        r = (r * (256 - rock) + c.0 * rock) >> 8
+        g = (g * (256 - rock) + c.1 * rock) >> 8
+        b = (b * (256 - rock) + c.2 * rock) >> 8
+    }
+    let (lr, lg, lb) = f.light_on(x, y)
+    let (cr, cg, cb) = (within(r * lr >> 8, 0, 255), within(g * lg >> 8, 0, 255), within(b * lb >> 8, 0, 255))
+    cr.to_u32() | (cg.to_u32() << 8) | (cb.to_u32() << 16) | 0xff000000
+}
+
+/// Slate: worn slabs with hairline cracks, dust, pebbles, and the shadow of the rock above and to the left.
+@overflow(wrap)
+fn floor_at(f: Field, x: i32, y: i32, d: i32, close: bool) -> (i32, i32, i32) {
+    let what = f.cell((x / SIDE).to_i64(), (y / SIDE).to_i64())
+    // Two slanted grids, so that no grid shows.
+    let (sx, sy) = (x + (y >> 1), y - (x >> 1))
+    let broad = noise(sx, sy, 13, 21) - 128
+    let dust = noise(sx, sy, 10, 22) - 128
+    let fine = noise(x - (y >> 2), y + (x >> 2), 7, 23) - 128
+    let tone = 92 + broad * 22 / 128 + dust * 9 / 128 + fine * 7 / 128
+    if close { tone += (noise(sx, sy, 5, 24) - 128) * 6 / 128 }
+    let (id, crack) = slab(x + dust * 3, y + fine, 12, 31)
+    tone += (id - 128) * 7 / 128
+    // Cracks fade in and out along their length.
+    let open = 170 - (broad + 128)
+    if crack < 150 && open > 0 { tone -= (150 - crack) * within(open, 0, 90) / 500 }
+    let (qx, qy) = (x >> 10, y >> 10)
+    let stone = grit(qx, qy, 41)
+    if stone < 26 {
+        // A pebble, lit from above and to the left.
+        let (px, py) = ((qx << 10) + 300 + stone * 14, (qy << 10) + 300 + grit(qx, qy, 42))
+        let (dx, dy) = (x - px, y - py)
+        let size = 60 + grit(qx, qy, 43) / 3
+        let far = std.num.max(dx, -dx) + std.num.max(dy, -dy)
+        if far < size { tone += 16 - (dx + dy) * 22 / size }
+        else if std.num.max(dx - 60, 60 - dx) + std.num.max(dy - 60, 60 - dy) < size { tone -= 16 }
+    }
+    let (r, g, b) = (tone * 200 >> 8, tone * 222 >> 8, tone * 270 >> 8)
+    if what == 66 {
+        let c = rampart(f, x, y, tone)
+        r = c.0
+        g = c.1
+        b = c.2
+    }
+    // The canyon wall's shadow: soft, longest down and to the right.
+    let cast = f.depth(x - 460, y - 560)
+    let near = f.depth(x - 180, y - 220)
+    let shade = 256 - within(cast * 100 >> 8, 0, 100) - within(near * 60 >> 8, 0, 60) - within(d, 0, 128) * 36 / 128
+    if what == 83 {
+        // The gates: the ground runs into the dark they come from.
+        let deep = within(256 - y * 256 / (SIDE * 2), 0, 256)
+        shade = shade * (256 - deep * 200 / 256) >> 8
+        g += 5
+    }
+    (r * shade >> 8, g * shade >> 8, b * shade >> 8)
+}
+
+/// The base: courses of pale stone behind a toothed front.
+@overflow(wrap)
+fn rampart(f: Field, x: i32, y: i32, tone: i32) -> (i32, i32, i32) {
+    let front = f.cell((x / SIDE).to_i64(), (y / SIDE).to_i64() - 1) != 66
+    let v = y % SIDE
+    if front && v < 420 && (x / 640) % 2 == 0 { return (30, 31, 38) }
+    let course = y / 640
+    let along = x + (course % 2) * 640
+    let (jx, jy) = (along % SIDE, y % 640)
+    let id = grit(along / SIDE, course, 51)
+    let t = 128 + (tone - 92) + (id - 128) * 16 / 128
+    if jx < 70 || jy < 70 { t -= 52 }
+    else if jx < 150 || jy < 150 { t += 24 }
+    else if jx > 1200 || jy > 570 { t -= 20 }
+    if front && v < 560 { t += 22 }
+    (t, t * 236 >> 8, t * 212 >> 8)
+}
+
+/// Near-black rock: a chamfer lit from the upper left, falling away to dark broken facets.
+@overflow(wrap)
+fn rock_at(f: Field, x: i32, y: i32, d: i32, close: bool) -> (i32, i32, i32) {
+    let (id, crack) = slab(x, y, 11, 61)
+    let tone = 23 + (id - 128) * 7 / 128 + (noise(x, y, 11, 63) - 128) * 5 / 128
+    if crack < 90 { tone -= (90 - crack) / 16 }
+    let deep = d - 128
+    if deep < 150 {
+        // Which way the slope faces: up is out of the rock.
+        let lit = within(d - ragged(f, x - 150, y - 190, false), -56, 56)
+        let rim = 150 - deep
+        tone += (lit + 14) * rim / 150 + (id - 128) * rim / 1500
+        if deep < 26 { tone += within(lit, 0, 56) * (26 - deep) / 34 }
+    }
+    if close { tone += (noise(x, y, 6, 62) - 128) * 5 / 128 }
+    let t = within(tone, 7, 150)
+    (t * 226 >> 8, t * 238 >> 8, t * 276 >> 8)
+}

@@ -1,0 +1,202 @@
+/// What flares up and fades: blasts, puffs, taps, the red pulse. Every list has a fixed length and the
+/// oldest entry gives way, so a wild moment costs no more than the budget.
+namespace art
+
+const PUFFS: u64 = 192
+const BLASTS: u64 = 24
+const TAPS: u64 = 8
+/// Pixels that blasts may touch in one paint; later ones lose their smoke first.
+const GLOW_BUDGET: u64 = 500000
+const BLAST_LIFE: f32 = 0.75
+const PUFF_LIFE: f32 = 0.34
+const TAP_LIFE: f32 = 0.38
+
+/// Something at world point (`x`, `y`), `age` seconds old. `size` is a blast's radius or a tap's hits.
+@derive(Copy)
+struct Flare { x: f32 = 0.0, y: f32 = 0.0, size: f32 = 0.0, age: f32 = 100.0, seed: u32 = 0 }
+
+pub struct Effects {
+    puffs: Vec<Flare>
+    blasts: Vec<Flare>
+    taps: Vec<Flare>
+    count: u32 = 0
+    pub pulse: f32 = 0.0
+    pub clock: f32 = 0.0
+    glow: u64 = 0
+}
+
+pub fn Effects.new() -> Effects {
+    Effects { puffs: Vec.filled(PUFFS, Flare {}), blasts: Vec.filled(BLASTS, Flare {}), taps: Vec.filled(TAPS, Flare {}) }
+}
+
+pub fn Effects.clear(mut e: Effects) {
+    for f in mut e.puffs { f.age = 100.0 }
+    for f in mut e.blasts { f.age = 100.0 }
+    for f in mut e.taps { f.age = 100.0 }
+    e.pulse = 0.0
+}
+
+/// Everything gets older.
+pub fn Effects.pass(mut e: Effects, seconds: f32) {
+    for f in mut e.puffs { f.age += seconds }
+    for f in mut e.blasts { f.age += seconds }
+    for f in mut e.taps { f.age += seconds }
+    e.pulse = (e.pulse - seconds * 1.7).max(0.0)
+    e.clock += seconds
+    if e.clock > 1000.0 { e.clock -= 1000.0 }
+}
+
+/// Puts a flare in place of the oldest.
+fn add(mut list: Vec<Flare>, f: Flare) {
+    let oldest: u64 = 0
+    for i in 1..list.len() { if list[i].age > list[oldest].age { oldest = i } }
+    list[oldest] = f
+}
+
+pub fn Effects.puff(mut e: Effects, x: f32, y: f32) -> u32 {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.puffs, Flare { x, y, age: 0.0, seed: scramble(e.count) })
+    scramble(e.count)
+}
+
+pub fn Effects.blast(mut e: Effects, x: f32, y: f32, radius: f32) -> u32 {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.blasts, Flare { x, y, size: radius, age: 0.0, seed: scramble(e.count) })
+    scramble(e.count)
+}
+
+pub fn Effects.tap(mut e: Effects, x: f32, y: f32, hits: u32) {
+    e.count = e.count.wrapping_add(1)
+    add(mut e.taps, Flare { x, y, size: hits.to_f32(), age: 0.0, seed: scramble(e.count) })
+}
+
+/// Anything young enough to light up the bodies near it?
+pub fn Effects.flashing(e: Effects) -> bool {
+    for f in e.blasts { if f.age < 0.12 { return true } }
+    for f in e.taps { if f.age < 0.12 && f.size > 0.0 { return true } }
+    false
+}
+
+/// How white a body at (`x`, `y`) flashes, in 256ths: it was just hit by a blast or a tap.
+pub fn Effects.flash_at(e: Effects, x: f32, y: f32) -> u32 {
+    let best: f32 = 0.0
+    for f in e.blasts { if f.age < 0.12 { best = best.max(struck(f, x, y, f.size)) } }
+    for f in e.taps { if f.age < 0.12 && f.size > 0.0 { best = best.max(struck(f, x, y, 0.5)) } }
+    (best * 200.0).to_u32()
+}
+
+fn struck(f: Flare, x: f32, y: f32, r: f32) -> f32 {
+    let (dx, dy) = (x - f.x, y - f.y)
+    if dx * dx + dy * dy > r * r { 0.0 } else { 1.0 - f.age / 0.12 * 0.6 }
+}
+
+/// Where world points fall in the buffer.
+@derive(Copy)
+pub struct Lens { scale: f32, ox: f32, oy: f32 }
+
+pub fn Lens.at(l: Lens, x: f32, y: f32) -> (f32, f32) { (x * l.scale - l.ox, y * l.scale - l.oy) }
+
+fn Effects.round(mut e: Effects, mut dst: Vec<u8>, x: f32, y: f32, r: f32, fall: Fall, color: u32, alpha: f32, cover: f32) {
+    if e.glow > GLOW_BUDGET { return }
+    e.glow += disc(mut dst, whole_clip(), x, y, r, fall, color, alpha, cover)
+}
+
+pub fn Effects.draw(mut e: Effects, mut dst: Vec<u8>, l: Lens, f: Field, mut near: Near) {
+    e.glow = 0
+    e.flames(mut dst, l, f)
+    for p in e.puffs {
+        if p.age >= PUFF_LIFE { continue }
+        let (x, y) = l.at(p.x, p.y)
+        if !(x > -100.0 && x < 700.0 && y > -100.0 && y < 900.0) { continue }
+        let t = p.age / PUFF_LIFE
+        let turn = (p.seed & 15).to_f32() * 0.3927
+        near.figure(mut dst, whole_clip(), PUFF, turn, t, 0.0, x.to_i64(), y.to_i64(), Tint {})
+    }
+    for i in 0..e.blasts.len() { e.draw_blast(mut dst, l, e.blasts[i]) }
+    for i in 0..e.taps.len() { e.draw_tap(mut dst, l, e.taps[i]) }
+    if e.pulse > 0.0 { alarm(mut dst, e.pulse) }
+}
+
+/// Torches flicker, each in its own time.
+fn Effects.flames(mut e: Effects, mut dst: Vec<u8>, l: Lens, f: Field) {
+    let z = l.scale / UNIT
+    let tick = (e.clock * 12.0).to_u32()
+    for i in 0..f.torches.len() {
+        let (x, y) = (f.torches[i].x * z - l.ox, f.torches[i].y * z - l.oy)
+        let k = chance(tick * 16 + i.to_u32())
+        e.round(mut dst, x, y, (34.0 + k * 7.0) * z, .Ball, 0xff8a30, 0.4 + k * 0.08, 0.0)
+        e.round(mut dst, x, y, 6.5 * z, .Ball, 0x30180c, 1.0, 1.0)
+        e.round(mut dst, x + (k - 0.5) * 2.0 * z, y - k * 1.6 * z, (6.0 + k * 1.5) * z, .Ball, 0xffa030, 1.0, 0.8)
+        e.round(mut dst, x + (k - 0.5) * 2.0 * z, y - k * 2.0 * z, 3.4 * z, .Ball, 0xfff2b0, 1.0, 1.0)
+    }
+}
+
+fn Effects.draw_blast(mut e: Effects, mut dst: Vec<u8>, l: Lens, b: Flare) {
+    if b.age >= BLAST_LIFE { return }
+    let (x, y) = l.at(b.x, b.y)
+    let r = std.f32.clamp(b.size, 0.1, 6.0) * l.scale
+    let t = b.age / BLAST_LIFE
+    // Smoke: lumps that drift apart and thin out, under the fire.
+    if t > 0.06 {
+        for i in 0..5u32 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 1.2566 + chance(b.seed + i) * 1.2)
+            let out = r * (0.25 + t * 0.5) * (0.6 + chance(b.seed + i + 9) * 0.6)
+            let lump = r * (0.42 + t * 0.35)
+            let grey: u32 = if i % 2 == 0 { 0x4a4644 } else { 0x37363c }
+            e.round(mut dst, x + c * out, y + s * out, lump, .Ball, grey, 0.6 * (1.0 - t), 1.0)
+        }
+    }
+    let hot = b.age / 0.3
+    if hot < 1.0 { e.round(mut dst, x, y, r * (0.55 + hot * 0.45), .Ball, 0xff7a1e, 1.0 - hot, 0.6) }
+    let white = b.age / 0.14
+    if white < 1.0 { e.round(mut dst, x, y, r * (0.7 + white * 0.3), .Ball, 0xfff3c4, 1.0 - white * white, 0.8) }
+    let wave = b.age / 0.36
+    if wave < 1.0 {
+        let out = 1.0 - (1.0 - wave) * (1.0 - wave)
+        e.round(mut dst, x, y, r * (0.35 + out * 0.85), .Ring { width: 0.26 - wave * 0.14 }, 0xffd890, 0.85 * (1.0 - wave), 0.3)
+    }
+}
+
+/// The player's own strike, sized to show around a thumb. A hit is gold and white and throws sparks; a miss
+/// is a thin cold ring and a little dust.
+fn Effects.draw_tap(mut e: Effects, mut dst: Vec<u8>, l: Lens, p: Flare) {
+    if p.age >= TAP_LIFE { return }
+    let (x, y) = l.at(p.x, p.y)
+    if !(x > -300.0 && x < 900.0 && y > -300.0 && y < 1100.0) { return }
+    let t = p.age / TAP_LIFE
+    let out = 1.0 - (1.0 - t) * (1.0 - t)
+    // On the glass, not on the ground: a thumb is no wider when the camera is close.
+    let size = 0.75 + l.scale / UNIT * 0.25
+    if p.size <= 0.0 {
+        e.round(mut dst, x, y, 20.0 * size * (0.5 + out), .Ball, 0x8a93a4, 0.4 * (1.0 - t), 0.8)
+        e.round(mut dst, x, y, (22.0 + out * 40.0) * size, .Ring { width: 0.14 }, 0xa8bcd8, 0.8 * (1.0 - t), 0.6)
+        return
+    }
+    let flash = p.age / 0.13
+    if flash < 1.0 { e.round(mut dst, x, y, 52.0 * size, .Ball, 0xfff0b8, 1.0 - flash * 0.8, 0.7) }
+    e.round(mut dst, x, y, (26.0 + out * 58.0) * size, .Ring { width: 0.3 - t * 0.14 }, 0xffc440, 1.0 - t * t, 0.75)
+    e.round(mut dst, x, y, (14.0 + out * 40.0) * size, .Ring { width: 0.2 }, 0xffffff, 0.8 * (1.0 - t), 0.6)
+    for i in 0..10u32 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 0.6283 + chance(p.seed + i) * 0.5)
+        let far = (30.0 + out * (52.0 + chance(p.seed + i + 40) * 34.0)) * size
+        let tail = far - (24.0 * (1.0 - t) + 4.0) * size
+        streak(mut dst, whole_clip(), x + c * far, y + s * far, x + c * tail, y + s * tail, 4.0 * size, 0xfff4cc, 1.0 - t * 0.7)
+    }
+}
+
+/// Red along the bottom of the picture: the base was hit.
+@overflow(wrap)
+fn alarm(mut dst: Vec<u8>, strength: f32) {
+    let rows: u64 = 150
+    for i in 0..rows {
+        let k = (i + 1).to_f32() / rows.to_f32()
+        let a = (k * k * strength.min(1.0) * 190.0).to_u32()
+        let from = (HEIGHT - rows + i) * WIDTH * 4
+        let row: [u8] = dst.slice_mut(from, from + WIDTH * 4)
+        for x in 0..WIDTH {
+            row[x * 4] = ((row[x * 4].to_u32() * (256 - a) + 226 * a) >> 8).to_u8()
+            row[x * 4 + 1] = ((row[x * 4 + 1].to_u32() * (256 - a) + 24 * a) >> 8).to_u8()
+            row[x * 4 + 2] = ((row[x * 4 + 2].to_u32() * (256 - a) + 30 * a) >> 8).to_u8()
+        }
+    }
+}

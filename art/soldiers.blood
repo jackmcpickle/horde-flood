@@ -1,0 +1,470 @@
+/// The ten soldiers: pale cloth, bright steel, and one strong colour each.
+namespace art
+
+const IVORY: u32 = 0xece6d6
+const CLOTH: u32 = 0xd5dbe6
+const STEEL: u32 = 0xcfdae8
+const DARK_STEEL: u32 = 0x77859a
+const SKIN: u32 = 0xf0c8a0
+const LEATHER: u32 = 0x9a6b42
+const GOLD: u32 = 0xffc94a
+const BOOT: u32 = 0x5a5560
+
+pub fn soldier(mut p: Pen, kind: rules.Soldier, m: Pose) {
+    match kind {
+        .Warrior => warrior(mut p, m)
+        .Archer => archer(mut p, m)
+        .Wizard => wizard(mut p, m)
+        .Grenadier => grenadier(mut p, m)
+        .Flamer => flamer(mut p, m)
+        .Ninja => ninja(mut p, m)
+        .Valkyrie => valkyrie(mut p, m)
+        .Minigunner => minigunner(mut p, m)
+        .Shocker => shocker(mut p, m)
+        .Sapper => sapper(mut p, m)
+    }
+}
+
+/// Chest and shoulders seen from above.
+fn chest(mut p: Pen, m: Pose, w: f32, deep: f32, color: u32) {
+    p.turn(0.0, 0.0, m.sway())
+    p.rod(0.0, -w, 0.0, w, deep, color)
+}
+
+/// Round blue shield, straight sword.
+fn warrior(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.42, BOOT)
+    chest(mut p, m, 0.5, 0.52, CLOTH)
+    if m.fine {
+        p.paint()
+        p.rod(-0.35, -0.5, 0.35, 0.45, 0.09, LEATHER)
+        p.solid()
+    }
+    trail(mut p, m, 1.75, 0xffffff)
+    p.home()
+    let a = m.swing(0.35)
+    arm(mut p, m, 0.1, 0.72, 0.62, 0.72, 0.24, CLOTH, SKIN)
+    p.turn(0.62, 0.72, a)
+    p.gloss = 0.9
+    p.quad([0.2, -0.17, 1.5, -0.13, 1.85, 0.0, 0.2, 0.17], 0xf4f8ff)
+    p.quad([0.2, 0.17, 0.2, -0.05, 1.85, 0.0, 1.5, 0.13], 0xdbe6f4)
+    p.gloss = 0.0
+    p.rod(0.16, -0.32, 0.16, 0.32, 0.09, GOLD)
+    if m.fine {
+        p.paint()
+        p.rod(0.3, 0.0, 1.45, 0.0, 0.03, 0x8fa2ba)
+        p.solid()
+        p.dot(-0.16, 0.0, 0.1, GOLD)
+    }
+    // Shield on the left arm.
+    p.turn(0.5 - m.thrust() * 0.2, -0.72, m.sway() - 0.25)
+    p.dot(0.0, 0.0, 0.62, STEEL)
+    p.paint()
+    p.dot(0.0, 0.0, 0.48, 0x3f7fe0)
+    p.rod(0.0, -0.4, 0.0, 0.4, 0.07, IVORY)
+    p.rod(-0.4, 0.0, 0.4, 0.0, 0.07, IVORY)
+    p.gloss = 0.8
+    p.dot(0.0, 0.0, 0.17, GOLD)
+    if m.fine {
+        for i in 0..8u64 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 0.7854 + 0.39)
+            p.dot(c * 0.55, s * 0.55, 0.045, 0x5d6c82)
+        }
+    }
+    p.solid()
+    helmet(mut p, m, STEEL)
+    p.gloss = 0.0
+}
+
+/// A round steel cap with a ridge and, close up, a face under its brim.
+fn helmet(mut p: Pen, m: Pose, color: u32) {
+    p.home()
+    if m.fine {
+        p.gloss = 0.0
+        p.dot(0.17, 0.0, 0.4, SKIN)
+        eyes(mut p, 0.45, 0.16, 0.07, 0xffffff)
+    }
+    p.gloss = 0.9
+    p.dot(-0.02, 0.0, 0.43, color)
+    p.paint()
+    p.rod(-0.35, 0.0, 0.3, 0.0, 0.06, DARK_STEEL)
+    p.solid()
+}
+
+/// Cream hood, wide bow held across the front, red-feathered quiver.
+fn archer(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.36, LEATHER)
+    p.turn(-0.5, 0.2, 0.5)
+    p.rod(-0.35, 0.0, 0.3, 0.0, 0.27, LEATHER)
+    for i in 0..3u64 { p.dot(-0.62, i.to_f32() * 0.2 - 0.2, 0.14, 0xe2483c) }
+    chest(mut p, m, 0.38, 0.46, 0xe6d9b4)
+    if m.fine {
+        p.paint()
+        p.rod(-0.3, 0.4, 0.3, -0.4, 0.07, LEATHER)
+        p.solid()
+    }
+    p.home()
+    let pull = if m.strike > 0.0 && m.strike < 0.5 { 0.75f32 } else { 0.15f32 }
+    arm(mut p, m, 0.05, -0.5, 0.95, -0.1, 0.19, 0xe6d9b4, SKIN)
+    arm(mut p, m, 0.0, 0.55, 0.75 - pull, 0.12, 0.19, 0xe6d9b4, SKIN)
+    // The bow: four short limbs make the curve.
+    p.bar(1.12, 0.0, 0.96, -0.62, 0.14, 0.11, 0xb0713a)
+    p.bar(0.96, -0.62, 0.42, -1.2, 0.11, 0.07, 0xc98a4c)
+    p.bar(1.12, 0.0, 0.96, 0.62, 0.14, 0.11, 0xb0713a)
+    p.bar(0.96, 0.62, 0.42, 1.2, 0.11, 0.07, 0xc98a4c)
+    p.paint()
+    p.rod(0.42, -1.2, 0.75 - pull, 0.1, 0.035, 0xffffff)
+    p.rod(0.75 - pull, 0.1, 0.42, 1.2, 0.035, 0xffffff)
+    p.solid()
+    if m.strike == 0.0 || m.strike < 0.5 {
+        p.rod(0.75 - pull, 0.05, 1.5 - pull, 0.05, 0.05, IVORY)
+        p.spike(1.45 - pull, 1.8 - pull, 0.05, 0.13, STEEL)
+    }
+    // Hood with a point at the back.
+    p.bar(0.05, 0.0, -0.42, 0.0, 0.42, 0.16, 0xf2e6c4)
+    p.paint()
+    p.dot(0.24, 0.0, 0.24, 0x6d4d38)
+    p.solid()
+    if m.fine {
+        p.paint()
+        p.dot(0.26, 0.0, 0.2, SKIN)
+        eyes(mut p, 0.36, 0.1, 0.055, 0xffffff)
+    }
+}
+
+/// A wide violet hat with a bent tip, and a staff with a glowing stone.
+fn wizard(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.3, BOOT)
+    p.turn(0.0, 0.0, m.sway())
+    p.bar(-0.45, 0.0, 0.05, 0.0, 0.62, 0.58, 0xded6f4)
+    if m.fine {
+        p.paint()
+        p.rod(-0.9, -0.25, -0.3, -0.2, 0.05, 0x9d8fd0)
+        p.rod(-0.9, 0.25, -0.3, 0.2, 0.05, 0x9d8fd0)
+        p.solid()
+    }
+    p.home()
+    let out = m.thrust() * 0.45
+    arm(mut p, m, 0.1, 0.55, 0.72 + out, 0.72, 0.2, 0xded6f4, SKIN)
+    p.turn(0.72 + out, 0.72, -0.12)
+    p.rod(-1.15, 0.0, 0.85, 0.0, 0.1, 0xa8794c)
+    p.coat = .Haze
+    p.alpha = 0.9
+    p.dot(1.0, 0.0, 0.75 + m.thrust().max(0.0) * 0.4, 0x7fe8ff)
+    p.solid()
+    p.gloss = 1.0
+    p.dot(1.0, 0.0, 0.29, 0x5fd8ff)
+    p.gloss = 0.0
+    p.paint()
+    p.dot(0.94, -0.06, 0.13, 0xffffff)
+    p.solid()
+    p.home()
+    p.dot(0.02, 0.0, 0.74, 0x8f7be0)
+    p.paint()
+    p.dot(0.0, 0.0, 0.42, 0xffd86a)
+    p.solid()
+    p.bar(-0.02, 0.0, -0.62, 0.22, 0.36, 0.09, 0xa996f2)
+    if m.fine {
+        p.paint()
+        p.dot(0.42, 0.3, 0.07, 0xffe9a0)
+        p.dot(0.5, -0.24, 0.05, 0xffe9a0)
+        p.dot(-0.28, -0.48, 0.06, 0xffe9a0)
+        p.rod(-0.2, 0.0, -0.45, 0.12, 0.035, 0x6f5bc0)
+        p.solid()
+    }
+}
+
+/// Orange bandolier, pack of bombs, and one held high.
+fn grenadier(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.4, BOOT)
+    p.block(-1.0, -0.5, -0.3, 0.5, 0xb98a55)
+    if m.fine {
+        p.paint()
+        p.rod(-0.95, 0.0, -0.35, 0.0, 0.05, 0x7a5532)
+        p.dot(-0.6, 0.0, 0.09, GOLD)
+        p.solid()
+    }
+    chest(mut p, m, 0.46, 0.5, IVORY)
+    p.paint()
+    p.rod(-0.38, -0.62, 0.4, 0.5, 0.16, 0xff8a2a)
+    if m.fine { for i in 0..4u64 { p.dot(-0.28 + i.to_f32() * 0.18, -0.48 + i.to_f32() * 0.26, 0.08, 0x3a3d48) } }
+    p.solid()
+    p.home()
+    let t = m.thrust()
+    arm(mut p, m, 0.1, -0.6, 0.6, -0.55, 0.22, IVORY, SKIN)
+    arm(mut p, m, 0.05, 0.65, 0.55 + t * 0.55, 0.8 - t.max(0.0) * 0.3, 0.22, IVORY, SKIN)
+    if m.strike < 0.45 {
+        let (bx, by) = (0.78 + t * 0.55, 0.86f32)
+        p.gloss = 1.2
+        p.dot(bx, by, 0.44, 0x363b4c)
+        p.gloss = 0.0
+        p.rod(bx + 0.3, by + 0.2, bx + 0.5, by + 0.35, 0.06, 0xd8c9a0)
+        p.coat = .Haze
+        p.dot(bx + 0.55, by + 0.38, 0.5, 0xffb040)
+        p.paint()
+        p.dot(bx + 0.55, by + 0.38, 0.13, 0xfff4c0)
+        p.solid()
+    }
+    // Flat-topped cap with a peak.
+    p.bar(0.1, 0.0, 0.42, 0.0, 0.34, 0.26, 0xff8a2a)
+    p.dot(-0.04, 0.0, 0.42, 0xf6efe0)
+    p.paint()
+    p.dot(-0.04, 0.0, 0.14, 0xff8a2a)
+    p.solid()
+}
+
+/// Twin red tanks on the back, a long nozzle with a pilot flame.
+fn flamer(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.42, BOOT)
+    chest(mut p, m, 0.46, 0.5, 0xf0dc9c)
+    p.home()
+    p.gloss = 0.8
+    p.rod(-0.95, -0.33, -0.3, -0.33, 0.31, 0xe5452f)
+    p.rod(-0.95, 0.33, -0.3, 0.33, 0.31, 0xe5452f)
+    p.gloss = 0.0
+    p.paint()
+    p.rod(-0.68, -0.58, -0.68, 0.58, 0.07, IVORY)
+    if m.fine {
+        p.dot(-1.0, -0.33, 0.1, 0xffd86a)
+        p.dot(-1.0, 0.33, 0.1, 0xffd86a)
+    }
+    p.solid()
+    let kick = if m.strike > 0.0 { std.f32.sin(m.strike * 18.0) * 0.06 } else { 0.0 }
+    p.rod(-0.4, 0.6, 0.35, 0.72, 0.08, 0x4a4f5c)
+    arm(mut p, m, 0.1, -0.6, 0.85 + kick, 0.12, 0.21, 0xf0dc9c, SKIN)
+    arm(mut p, m, 0.1, 0.62, 0.45 + kick, 0.5, 0.21, 0xf0dc9c, SKIN)
+    p.turn(0.4 + kick, 0.42, -0.16)
+    p.rod(0.0, 0.0, 1.05, 0.0, 0.15, DARK_STEEL)
+    p.bar(1.05, 0.0, 1.35, 0.0, 0.16, 0.25, 0x4a4f5c)
+    p.coat = .Haze
+    p.dot(1.6, 0.0, if m.strike > 0.0 { 0.75 } else { 0.42 }, 0xff9a2a)
+    p.paint()
+    p.dot(1.56, 0.0, 0.15, 0xfff0a0)
+    p.solid()
+    // Welding hood with a dark glass.
+    p.home()
+    p.gloss = 0.5
+    p.dot(0.0, 0.0, 0.43, 0xf7e9b8)
+    p.gloss = 0.0
+    p.paint()
+    p.rod(0.24, -0.2, 0.24, 0.2, 0.11, 0x2c3040)
+    if m.fine { p.rod(0.22, -0.16, 0.26, 0.0, 0.035, 0x9fd4ff) }
+    p.solid()
+}
+
+/// White wraps, a long red scarf, two short blades held wide.
+fn ninja(mut p: Pen, m: Pose) {
+    let s = m.step()
+    p.bar(-0.25, -0.1, -0.95, -0.3 + s * 0.16, 0.17, 0.15, 0xe23a48)
+    p.bar(-0.95, -0.3 + s * 0.16, -1.6, -0.2 - s * 0.22, 0.15, 0.05, 0xe23a48)
+    p.bar(-0.25, 0.1, -0.85, 0.32 + s * 0.14, 0.16, 0.13, 0xc42c3c)
+    p.bar(-0.85, 0.32 + s * 0.14, -1.35, 0.36 - s * 0.2, 0.13, 0.05, 0xc42c3c)
+    boots(mut p, m, 0.3, 0x8b90a0)
+    chest(mut p, m, 0.34, 0.4, 0xf4f5fa)
+    if m.fine {
+        p.paint()
+        p.rod(0.3, -0.25, -0.25, 0.3, 0.05, 0xaab2c4)
+        p.rod(0.3, 0.25, -0.25, -0.3, 0.05, 0xaab2c4)
+        p.solid()
+    }
+    p.home()
+    let t = m.thrust()
+    arm(mut p, m, 0.05, -0.48, 0.45 + t * 0.4, -0.78, 0.16, 0xf4f5fa, 0x8b90a0)
+    arm(mut p, m, 0.05, 0.48, 0.45 + t * 0.4, 0.78, 0.16, 0xf4f5fa, 0x8b90a0)
+    p.gloss = 0.8
+    p.turn(0.45 + t * 0.4, -0.78, -0.85 + t.max(0.0) * 0.9)
+    p.spike(0.1, 1.15, 0.0, 0.13, 0xf2f8ff)
+    p.turn(0.45 + t * 0.4, 0.78, 0.85 - t.max(0.0) * 0.9)
+    p.spike(0.1, 1.15, 0.0, 0.13, 0xf2f8ff)
+    p.gloss = 0.0
+    p.home()
+    p.dot(0.0, 0.0, 0.38, 0xfafbff)
+    p.paint()
+    p.rod(-0.08, -0.33, -0.08, 0.33, 0.1, 0xe23a48)
+    p.rod(0.23, -0.17, 0.23, 0.17, 0.08, if m.fine { SKIN } else { 0x40353c })
+    if m.fine {
+        p.dot(0.26, -0.1, 0.04, 0x14100e)
+        p.dot(0.26, 0.1, 0.04, 0x14100e)
+    }
+    p.solid()
+}
+
+/// White wings on a gold helm and a double-headed axe that sweeps a full circle.
+fn valkyrie(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.42, GOLD)
+    p.bar(-0.2, 0.0, -0.95, 0.0, 0.5, 0.62, 0x4a86e8)
+    if m.fine {
+        p.paint()
+        p.rod(-0.4, -0.2, -1.3, -0.28, 0.05, 0x2f62b8)
+        p.rod(-0.4, 0.2, -1.3, 0.28, 0.05, 0x2f62b8)
+        p.solid()
+    }
+    let round = m.strike * std.f32.TAU
+    chest(mut p, m, 0.5, 0.5, GOLD)
+    if m.strike > 0.2 && m.strike < 0.9 {
+        p.home()
+        p.coat = .Haze
+        p.alpha = 0.7
+        for i in 0..9u64 {
+            let (s0, c0) = std.f32.sin_cos(round - 0.2 - i.to_f32() * 0.24)
+            let (s1, c1) = std.f32.sin_cos(round - 0.44 - i.to_f32() * 0.24)
+            p.bar(c0 * 1.75, s0 * 1.75, c1 * 1.75, s1 * 1.75, 0.42 - i.to_f32() * 0.04, 0.38 - i.to_f32() * 0.04, 0xfff2c0)
+        }
+        p.solid()
+    }
+    p.home()
+    arm(mut p, m, 0.1, 0.65, 0.6, 0.62, 0.21, IVORY, SKIN)
+    p.turn(0.35, 0.45, 0.35 + round)
+    p.rod(-0.7, 0.0, 1.45, 0.0, 0.1, 0xb98a55)
+    p.gloss = 0.9
+    p.quad([1.0, -0.1, 0.8, -0.68, 1.62, -0.68, 1.4, -0.1], 0xeaf2ff)
+    p.quad([1.0, 0.1, 1.4, 0.1, 1.62, 0.68, 0.8, 0.68], 0xeaf2ff)
+    p.gloss = 0.0
+    p.dot(1.2, 0.0, 0.16, GOLD)
+    // Wings: three feathers a side, swept back.
+    p.home()
+    let flap = m.step() * 0.08
+    for side in [-1.0f32, 1.0] {
+        p.bar(0.1, side * 0.3, -0.75, side * (1.2 + flap), 0.2, 0.1, 0xffffff)
+        p.bar(0.05, side * 0.3, -0.45, side * (1.38 + flap), 0.2, 0.1, 0xffffff)
+        p.bar(0.1, side * 0.3, -0.08, side * (1.36 + flap), 0.2, 0.09, 0xf0f5ff)
+    }
+    p.bar(-0.1, 0.0, -0.6, 0.0, 0.3, 0.16, 0xffe08a)
+    p.gloss = 0.9
+    p.dot(0.0, 0.0, 0.4, 0xffd45e)
+    p.gloss = 0.0
+    if m.fine {
+        p.paint()
+        p.dot(0.22, 0.0, 0.2, SKIN)
+        eyes(mut p, 0.3, 0.1, 0.055, 0xffffff)
+        p.paint()
+        p.rod(-0.2, 0.0, 0.18, 0.0, 0.05, 0xffffff)
+        p.solid()
+    }
+}
+
+/// Broad and square, behind a gun of many barrels, with a drum of shells on the back.
+fn minigunner(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.5, BOOT)
+    p.gloss = 0.4
+    p.dot(-0.72, 0.0, 0.52, 0x7e8fa8)
+    p.gloss = 0.0
+    p.paint()
+    p.dot(-0.72, 0.0, 0.3, 0xffc94a)
+    if m.fine {
+        for i in 0..6u64 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 1.0472)
+            p.dot(-0.72 + c * 0.4, s * 0.4, 0.06, 0x4d5b70)
+        }
+    }
+    p.solid()
+    chest(mut p, m, 0.62, 0.5, 0xb9cbe4)
+    p.home()
+    // Belt of shells from drum to gun.
+    p.rod(-0.5, 0.42, 0.3, 0.62, 0.11, GOLD)
+    let kick = if m.strike > 0.0 { std.f32.sin(m.strike * 25.0) * 0.08 } else { 0.0 }
+    arm(mut p, m, 0.1, -0.75, 0.85 + kick, -0.1, 0.25, 0xb9cbe4, SKIN)
+    arm(mut p, m, 0.1, 0.78, 0.4 + kick, 0.6, 0.25, 0xb9cbe4, SKIN)
+    p.turn(0.45 + kick, 0.32, -0.08)
+    p.block(-0.2, -0.32, 0.5, 0.32, 0x5b6880)
+    p.gloss = 0.7
+    for i in 0..3u64 {
+        let y = (i.to_f32() - 1.0) * 0.21
+        p.rod(0.5, y, 1.65, y, 0.105, 0x9aa8be)
+    }
+    p.gloss = 0.0
+    p.rod(1.3, -0.32, 1.3, 0.32, 0.09, 0x4d5b70)
+    if m.strike > 0.0 {
+        p.coat = .Haze
+        p.dot(1.95, 0.0, 0.62, 0xffc24a)
+        p.paint()
+        p.dot(1.85, 0.0, 0.2, 0xfff8d0)
+        p.solid()
+    }
+    // Square helmet with a visor.
+    p.home()
+    p.block(-0.36, -0.38, 0.34, 0.38, 0xdfe9f7)
+    p.paint()
+    p.rod(0.22, -0.25, 0.22, 0.25, 0.08, 0x2c4a78)
+    if m.fine { p.rod(0.2, -0.2, 0.2, -0.05, 0.03, 0xaee0ff) }
+    p.solid()
+}
+
+/// Teal coat, brass goggles, and a two-pronged coil with a spark between its tips.
+fn shocker(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.36, BOOT)
+    p.block(-0.95, -0.36, -0.35, 0.36, GOLD)
+    p.paint()
+    for i in 0..3u64 { p.rod(-0.82 + i.to_f32() * 0.18, -0.34, -0.82 + i.to_f32() * 0.18, 0.34, 0.05, 0xa8702c) }
+    p.solid()
+    chest(mut p, m, 0.42, 0.48, 0x9fe6dc)
+    p.home()
+    let t = m.thrust() * 0.3
+    arm(mut p, m, 0.1, -0.55, 0.7 + t, -0.22, 0.19, 0x9fe6dc, IVORY)
+    arm(mut p, m, 0.1, 0.55, 0.7 + t, 0.22, 0.19, 0x9fe6dc, IVORY)
+    p.turn(0.75 + t, 0.0, 0.0)
+    p.rod(-0.2, 0.0, 0.3, 0.0, 0.16, 0xa8702c)
+    p.bar(0.3, 0.0, 0.6, -0.5, 0.12, 0.11, GOLD)
+    p.bar(0.6, -0.5, 1.1, -0.42, 0.11, 0.1, GOLD)
+    p.bar(0.3, 0.0, 0.6, 0.5, 0.12, 0.11, GOLD)
+    p.bar(0.6, 0.5, 1.1, 0.42, 0.11, 0.1, GOLD)
+    p.coat = .Haze
+    p.dot(1.05, 0.0, if m.strike > 0.0 { 1.0 } else { 0.7 }, 0x58f0ff)
+    p.paint()
+    let wag = if m.step() > 0.0 { 0.16f32 } else { -0.16f32 }
+    p.rod(1.1, -0.42, 1.1 + wag, -0.12, 0.07, 0xf2ffff)
+    p.rod(1.1 + wag, -0.12, 1.1 - wag, 0.14, 0.07, 0xf2ffff)
+    p.rod(1.1 - wag, 0.14, 1.1, 0.42, 0.07, 0xf2ffff)
+    p.solid()
+    p.home()
+    // Wild white hair and goggles.
+    for i in 0..5u64 {
+        let (s, c) = std.f32.sin_cos(2.0 + i.to_f32() * 0.57)
+        p.bar(c * 0.2, s * 0.2, c * 0.6, s * 0.6, 0.2, 0.08, 0xf8fbff)
+    }
+    p.dot(0.02, 0.0, 0.36, 0xf8fbff)
+    p.paint()
+    p.rod(0.2, -0.24, 0.2, 0.24, 0.1, 0xa8702c)
+    p.dot(0.24, -0.15, 0.1, 0x3fe0e8)
+    p.dot(0.24, 0.15, 0.1, 0x3fe0e8)
+    if m.fine {
+        p.dot(0.21, -0.18, 0.035, 0xffffff)
+        p.dot(0.21, 0.12, 0.035, 0xffffff)
+    }
+    p.solid()
+}
+
+/// Runs bent double under a powder keg bigger than he is, its fuse alight.
+fn sapper(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.5, LEATHER)
+    p.home()
+    arm(mut p, m, 0.5, -0.4, -0.1, -0.85, 0.2, IVORY, SKIN)
+    arm(mut p, m, 0.5, 0.4, -0.1, 0.85, 0.2, IVORY, SKIN)
+    p.dot(0.62, 0.0, 0.42, 0xffe2b8)
+    p.paint()
+    p.rod(0.5, -0.36, 0.5, 0.36, 0.13, 0xe2483c)
+    p.solid()
+    if m.fine { eyes(mut p, 0.86, 0.14, 0.07, 0xffffff) }
+    // The keg lies across his back.
+    p.turn(-0.32, 0.0, m.step() * 0.07)
+    p.bar(0.0, -0.62, 0.0, 0.62, 0.56, 0.56, 0xc27a3a)
+    p.block(-0.56, -0.92, 0.56, 0.92, 0xc27a3a)
+    p.paint()
+    p.block(-0.6, -0.62, 0.6, -0.44, 0x59627a)
+    p.block(-0.6, 0.44, 0.6, 0.62, 0x59627a)
+    p.dot(0.0, 0.0, 0.28, 0xffe08a)
+    p.dot(0.0, 0.0, 0.15, 0xd23a2c)
+    if m.fine {
+        for i in 0..4u64 {
+            let x = -0.4 + i.to_f32() * 0.27
+            p.rod(x, -0.85, x, 0.85, 0.022, 0x8a5224)
+        }
+    }
+    p.solid()
+    p.rod(-0.3, 0.85, -0.55, 1.15, 0.06, 0xf0e2b8)
+    p.coat = .Haze
+    p.dot(-0.6, 1.22, 0.52, 0xffb040)
+    p.paint()
+    p.dot(-0.6, 1.22, 0.15, 0xfff4c0)
+    p.solid()
+}

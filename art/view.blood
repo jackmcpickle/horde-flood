@@ -1,0 +1,54 @@
+/// The camera: which part of the field the buffer shows. Pure arithmetic, so the game can ask it where a
+/// finger landed without a painter.
+namespace art
+
+/// Buffer pixels to a world unit at zoom 1.
+pub const UNIT: f32 = 40.0
+pub const FIELD_W: f32 = 15.0
+pub const FIELD_H: f32 = 20.0
+pub const ZOOM_MIN: f32 = 1.0
+pub const ZOOM_MAX: f32 = 4.0
+
+/// `x`, `y` is the world point in the middle of the picture. The default shows the whole field.
+@derive(Copy, Eq, Show)
+pub struct View {
+    x: f32 = 7.5
+    y: f32 = 10.0
+    zoom: f32 = 1.0
+}
+
+/// Buffer pixels to a world unit in this view.
+pub fn View.scale(v: View) -> f32 { v.zoom * UNIT }
+
+/// The world point under buffer pixel (`px`, `py`).
+pub fn View.to_world(v: View, px: f32, py: f32) -> (f32, f32) {
+    (v.x + (px - 300.0) / v.scale(), v.y + (py - 400.0) / v.scale())
+}
+
+/// The buffer pixel over world point (`x`, `y`); outside the buffer when the view does not show it.
+pub fn View.to_screen(v: View, x: f32, y: f32) -> (f32, f32) {
+    ((x - v.x) * v.scale() + 300.0, (y - v.y) * v.scale() + 400.0)
+}
+
+/// Zooms by `factor`, keeping the world point under the pointer where it is. Only the edge of the field
+/// can move it, and only on the way out.
+pub fn View.zoom_at(v: View, px: f32, py: f32, factor: f32) -> View {
+    let (wx, wy) = v.to_world(px, py)
+    let next = View { zoom: v.zoom * factor, ..v }.clamped()
+    View { x: wx - (px - 300.0) / next.scale(), y: wy - (py - 400.0) / next.scale(), zoom: next.zoom }.clamped()
+}
+
+/// Drags the picture by (`dx`, `dy`) buffer pixels: the field follows the finger.
+pub fn View.pan(v: View, dx: f32, dy: f32) -> View {
+    View { x: v.x - dx / v.scale(), y: v.y - dy / v.scale(), zoom: v.zoom }.clamped()
+}
+
+/// The nearest view that shows nothing outside the field. Numbers that are not finite give the default.
+pub fn View.clamped(v: View) -> View {
+    let whole = View {}
+    let zoom = if v.zoom.is_nan() { whole.zoom } else { std.f32.clamp(v.zoom, ZOOM_MIN, ZOOM_MAX) }
+    let (hw, hh) = (FIELD_W * 0.5 / zoom, FIELD_H * 0.5 / zoom)
+    let x = if v.x.is_nan() { whole.x } else { std.f32.clamp(v.x, hw, FIELD_W - hw) }
+    let y = if v.y.is_nan() { whole.y } else { std.f32.clamp(v.y, hh, FIELD_H - hh) }
+    View { x, y, zoom }
+}

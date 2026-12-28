@@ -1,0 +1,237 @@
+/// The ground in view: the clean terrain, the same with blood and scorch on it, and sharp tiles of both
+/// for the current zoom. At 1x it is one copy a frame. Zoomed, a tile not drawn yet shows the 1x picture
+/// scaled, and a few more are drawn sharp in every paint.
+namespace art
+
+const EDGE: i64 = 64
+const COLS: i64 = 11
+const LINES: i64 = 14
+const TILE_BYTES: u64 = 16384
+/// Marks kept so that a sharp tile can be drawn with its history.
+const SCARS: u64 = 1536
+/// Seconds after which a mark has as good as gone.
+const HEALED: f64 = 28.0
+/// Sharp tiles made in one paint.
+const TILES_A_PAINT: u64 = 8
+
+/// One mark on the ground, in 1x pixels. `radius` is 0 for blood.
+@derive(Copy)
+struct Scar { x: f32, y: f32, radius: f32, seed: u32, born: f64 }
+
+pub struct Ground {
+    base: Vec<u8>
+    pub worn: Vec<u8>
+    tile_base: Vec<u8>
+    tile_worn: Vec<u8>
+    /// Which tile each slot holds, plus one; 0 is none.
+    keys: Vec<u64>
+    zoom: f32 = 1.0
+    scars: Vec<Scar>
+    next: u64 = 0
+    clock: f64 = 0.0
+    row_debt: f32 = 0.0
+    row: u64 = 0
+    slot_debt: f32 = 0.0
+    slot: u64 = 0
+}
+
+pub fn Ground.new() -> Ground {
+    let slots = (COLS * LINES).to_u64()
+    Ground {
+        base: Vec.filled(WIDTH * HEIGHT * 4, 0u8), worn: Vec.filled(WIDTH * HEIGHT * 4, 0u8)
+        tile_base: Vec.filled(slots * TILE_BYTES, 0u8), tile_worn: Vec.filled(slots * TILE_BYTES, 0u8)
+        keys: Vec.filled(slots, 0u64), scars: Vec.with_capacity<Scar>(SCARS)
+    }
+}
+
+/// Draws a new map, clean.
+pub fn Ground.rebuild(mut g: Ground, f: Field) {
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            put(mut g.base, (y * WIDTH + x) * 4, ground(f, x.to_i32() * GRAIN + 32, y.to_i32() * GRAIN + 32, 256))
+        }
+    }
+    g.clean()
+}
+
+/// Forgets every mark on the ground.
+pub fn Ground.clean(mut g: Ground) {
+    g.worn.copy_from_slice(0, g.base.view_of(), 0, WIDTH * HEIGHT * 4)
+    g.scars.clear()
+    g.next = 0
+    for k in mut g.keys { k = 0 }
+}
+
+/// Copies the visible part into `out`, whose corner is at zoomed pixel (`ox`, `oy`).
+pub fn Ground.show(mut g: Ground, mut out: Vec<u8>, f: Field, mut near: Near, ox: i64, oy: i64, zoom: f32) {
+    if zoom != g.zoom {
+        g.zoom = zoom
+        for k in mut g.keys { k = 0 }
+        if zoom == 1.0 {
+            out.copy_from_slice(0, g.worn.view_of(), 0, WIDTH * HEIGHT * 4)
+            return
+        }
+    } else if zoom == 1.0 {
+        out.copy_from_slice(0, g.worn.view_of(), 0, WIDTH * HEIGHT * 4)
+        return
+    } else {
+        for _ in 0..TILES_A_PAINT { if !g.sharpen(f, mut near, ox, oy) { break } }
+    }
+    let (w, h) = (WIDTH.to_i64(), HEIGHT.to_i64())
+    for ty in oy / EDGE..(oy + h - 1) / EDGE + 1 {
+        for tx in ox / EDGE..(ox + w - 1) / EDGE + 1 {
+            let slot = slot_of(tx, ty)
+            let (x0, x1) = (std.num.max(tx * EDGE, ox), std.num.min(tx * EDGE + EDGE, ox + w))
+            let (y0, y1) = (std.num.max(ty * EDGE, oy), std.num.min(ty * EDGE + EDGE, oy + h))
+            if g.keys[slot] == key_of(tx, ty) {
+                for y in y0..y1 {
+                    let from = slot * TILE_BYTES + ((y - ty * EDGE) * EDGE + x0 - tx * EDGE).to_u64() * 4
+                    let at = ((y - oy) * w + x0 - ox).to_u64() * 4
+                    out.copy_from_slice(at, g.tile_worn.view_of(), from, (x1 - x0).to_u64() * 4)
+                }
+            } else { g.stand_in(mut out, x0, y0, x1, y1, ox, oy) }
+        }
+    }
+}
+
+fn slot_of(tx: i64, ty: i64) -> u64 { (ty % LINES * COLS + tx % COLS).to_u64() }
+fn key_of(tx: i64, ty: i64) -> u64 { (ty * 4096 + tx + 1).to_u64() }
+
+/// The 1x picture, scaled, where there is nothing better yet.
+@overflow(wrap)
+fn Ground.stand_in(g: Ground, mut out: Vec<u8>, x0: i64, y0: i64, x1: i64, y1: i64, ox: i64, oy: i64) {
+    let step = (65536.0 / g.zoom).to_i64()
+    for y in y0..y1 {
+        let line = std.num.min(y * step >> 16, HEIGHT.to_i64() - 1) * WIDTH.to_i64()
+        let at = (y - oy) * WIDTH.to_i64() - ox
+        for x in x0..x1 {
+            let from = line + std.num.min(x * step >> 16, WIDTH.to_i64() - 1)
+            put(mut out, (at + x).to_u64() * 4, word(g.worn, from.to_u64() * 4))
+        }
+    }
+}
+
+/// Draws the missing tile nearest the middle of the view. False when none is missing.
+fn Ground.sharpen(mut g: Ground, f: Field, mut near: Near, ox: i64, oy: i64) -> bool {
+    let (w, h) = (WIDTH.to_i64(), HEIGHT.to_i64())
+    let (best, bx, by) = (i64.MAX, 0i64, 0i64)
+    for ty in oy / EDGE..(oy + h - 1) / EDGE + 1 {
+        for tx in ox / EDGE..(ox + w - 1) / EDGE + 1 {
+            if g.keys[slot_of(tx, ty)] == key_of(tx, ty) { continue }
+            let (dx, dy) = (tx * EDGE + 32 - ox - w / 2, ty * EDGE + 32 - oy - h / 2)
+            if dx * dx + dy * dy < best {
+                best = dx * dx + dy * dy
+                bx = tx
+                by = ty
+            }
+        }
+    }
+    if best == i64.MAX { return false }
+    let slot = slot_of(bx, by)
+    let step = (16384.0 / g.zoom).to_i64()
+    let zoom = (g.zoom * 256.0).to_i32()
+    for y in 0..EDGE {
+        for x in 0..EDGE {
+            let gx = ((bx * EDGE + x) * step + step / 2) >> 8
+            let gy = ((by * EDGE + y) * step + step / 2) >> 8
+            put(mut g.tile_base, slot * TILE_BYTES + (y * EDGE + x).to_u64() * 4, ground(f, gx.to_i32(), gy.to_i32(), zoom))
+        }
+    }
+    g.tile_worn.copy_from_slice(slot * TILE_BYTES, g.tile_base.view_of(), slot * TILE_BYTES, TILE_BYTES)
+    g.keys[slot] = key_of(bx, by)
+    // Its history, oldest first, as faded as the 1x picture's.
+    for i in 0..g.scars.len() {
+        let s = g.scars[(g.next + i) % g.scars.len()]
+        let age = g.clock - s.born
+        if age < HEALED { g.stamp_tile(s, bx, by, mut near, faded(age)) }
+    }
+    true
+}
+
+/// What healing leaves of a mark after `age` seconds, in 256ths: an eighth less every second.
+fn faded(age: f64) -> u32 {
+    let left: u32 = 256
+    for _ in 0..age.to_u64() { left -= left / 8 }
+    left
+}
+
+fn Ground.stamp_tile(mut g: Ground, s: Scar, tx: i64, ty: i64, mut near: Near, fade: u32) {
+    let reach = (if s.radius > 0.0 { s.radius * 1.4 } else { 26.0 }) * g.zoom
+    let (x, y) = (s.x * g.zoom, s.y * g.zoom)
+    let (x0, y0) = ((tx * EDGE).to_f32(), (ty * EDGE).to_f32())
+    if x + reach < x0 || y + reach < y0 || x - reach > x0 + 64.0 || y - reach > y0 + 64.0 { return }
+    let clip = Clip {
+        at: slot_of(tx, ty).to_i64() * EDGE * EDGE - (ty * EDGE * EDGE + tx * EDGE), stride: EDGE
+        x0: tx * EDGE, y0: ty * EDGE, x1: tx * EDGE + EDGE, y1: ty * EDGE + EDGE
+    }
+    stamp(mut g.tile_worn, clip, s, g.zoom, mut near, fade)
+}
+
+/// One mark into any buffer.
+fn stamp(mut dst: Vec<u8>, clip: Clip, s: Scar, zoom: f32, mut near: Near, fade: u32) {
+    let (x, y) = (s.x * zoom, s.y * zoom)
+    if s.radius <= 0.0 {
+        near.blot(mut dst, clip, s.seed, x.floor().to_i64(), y.floor().to_i64(), zoom == 1.0, fade)
+        return
+    }
+    let a = fade.to_f32() / 256.0
+    let r = s.radius * zoom
+    let _ = disc(mut dst, clip, x, y, r, .Ball, 0x07070a, a * 0.8, 1.0)
+    for i in 0..6u32 {
+        let (sn, c) = std.f32.sin_cos(i.to_f32() * 1.0472 + chance(s.seed + i))
+        let out = r * (0.55 + 0.3 * chance(s.seed + i + 50))
+        let _ = disc(mut dst, clip, x + c * out, y + sn * out, r * 0.45, .Ball, 0x0b0a0d, a * 0.6, 1.0)
+    }
+}
+
+/// Leaves blood (`radius` 0) or scorch at a 1x pixel.
+pub fn Ground.scar(mut g: Ground, x: f32, y: f32, radius: f32, seed: u32, mut near: Near) {
+    let s = Scar { x, y, radius, seed, born: g.clock }
+    if g.scars.len() < SCARS { g.scars.push(s) } else {
+        g.scars[g.next] = s
+        g.next = (g.next + 1) % SCARS
+    }
+    stamp(mut g.worn, whole_clip(), s, 1.0, mut near, 256)
+    for i in 0..g.keys.len() {
+        if g.keys[i] == 0 { continue }
+        let k = (g.keys[i] - 1).to_i64()
+        g.stamp_tile(s, k % 4096, k / 4096, mut near, 256)
+    }
+}
+
+/// The whole buffer, 1x.
+pub fn whole_clip() -> Clip {
+    Clip { at: 0, stride: WIDTH.to_i64(), x0: 0, y0: 0, x1: WIDTH.to_i64(), y1: HEIGHT.to_i64() }
+}
+
+/// Lets marks fade: each second every pixel goes an eighth of the way back to clean ground. The work is
+/// the same whether the ground is clean or covered, and never more than 40 rows and 8 tiles a paint.
+pub fn Ground.heal(mut g: Ground, seconds: f32) {
+    g.clock += seconds.to_f64()
+    g.row_debt = (g.row_debt + seconds * HEIGHT.to_f32()).min(40.0)
+    while g.row_debt >= 1.0 {
+        fade_row(mut g.worn, g.base, g.row * WIDTH * 4, WIDTH * 4)
+        g.row = (g.row + 1) % HEIGHT
+        g.row_debt -= 1.0
+    }
+    if g.zoom == 1.0 { return }
+    g.slot_debt = (g.slot_debt + seconds * g.keys.len().to_f32()).min(8.0)
+    while g.slot_debt >= 1.0 {
+        if g.keys[g.slot] != 0 { fade_row(mut g.tile_worn, g.tile_base, g.slot * TILE_BYTES, TILE_BYTES) }
+        g.slot = (g.slot + 1) % g.keys.len()
+        g.slot_debt -= 1.0
+    }
+}
+
+@overflow(wrap)
+fn fade_row(mut worn: Vec<u8>, base: Vec<u8>, at: u64, n: u64) {
+    let w: [u8] = worn.slice_mut(at, at + n)
+    let b: [u8] = base.view_of()[at..at + n]
+    for i in 0..n {
+        let (x, y) = (w[i].to_i32(), b[i].to_i32())
+        let gap = y - x
+        // Rounded away from zero, so that it always arrives.
+        let step = if gap > 0 { (gap + 7) >> 3 } else { -((7 - gap) >> 3) }
+        w[i] = (x + step).to_u8()
+    }
+}

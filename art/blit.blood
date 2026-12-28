@@ -1,0 +1,236 @@
+/// Drawing into an RGBA buffer, four pixels at a time. `blit_tests.blood` checks each routine against a
+/// plain one that does a pixel at a time.
+namespace art
+
+/// The part of a buffer that may be written. Pixel (`x`, `y`) lives at `at + y * stride + x`; `at` may be
+/// negative, so that a tile of a bigger picture can be drawn with the bigger picture's numbers.
+@derive(Copy)
+pub struct Clip { at: i64, stride: i64, x0: i64, y0: i64, x1: i64, y1: i64 }
+
+/// What light and trouble do to a sprite: each channel becomes `(colour * mul + alpha * add) / 256`.
+/// `mul + add` must not pass 256, or a channel could outgrow its alpha. `fade` thins the whole sprite.
+@derive(Copy, Eq, Show)
+pub struct Tint { mr: u32 = 256, mg: u32 = 256, mb: u32 = 256, ar: u32 = 0, ag: u32 = 0, ab: u32 = 0, fade: u32 = 256 }
+
+const LOW: u32 = 0x00ff00ff
+const HIGH: u32 = 0xff00ff00
+
+/// A tint mixed `part`/256 of the way to 0xRRGGBB.
+pub fn Tint.towards(t: Tint, color: u32, part: u32) -> Tint {
+    let p = std.num.min(part, 256)
+    let keep = 256 - p
+    Tint {
+        mr: t.mr * keep >> 8, mg: t.mg * keep >> 8, mb: t.mb * keep >> 8
+        ar: (t.ar * keep + ((color >> 16) & 255) * p) >> 8
+        ag: (t.ag * keep + ((color >> 8) & 255) * p) >> 8
+        ab: (t.ab * keep + (color & 255) * p) >> 8
+        fade: t.fade
+    }
+}
+
+/// One premultiplied pixel, tinted.
+@inline @overflow(wrap)
+fn tinted(s: u32, t: Tint) -> u32 {
+    let a = s >> 24
+    let r = ((s & 255) * t.mr + a * t.ar) >> 8
+    let g = (((s >> 8) & 255) * t.mg + a * t.ag) & 0xff00
+    let b = ((((s >> 16) & 255) * t.mb + a * t.ab) & 0xff00) << 8
+    let c = r | g | b | (a << 24)
+    (((c & LOW) * t.fade >> 8) & LOW) | (((c >> 8) & LOW) * t.fade & HIGH)
+}
+
+/// One premultiplied pixel over an opaque one.
+@inline @overflow(wrap)
+fn over(s: u32, d: u32) -> u32 {
+    let keep = 256 - (s >> 24)
+    s + ((((d & LOW) * keep >> 8) & LOW) | (((d >> 8) & LOW) * keep & HIGH))
+}
+
+@inline fn word(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+@inline fn put(mut b: [u8], at: u64, v: u32) {
+    b[at] = (v & 255).to_u8()
+    b[at + 1] = ((v >> 8) & 255).to_u8()
+    b[at + 2] = ((v >> 16) & 255).to_u8()
+    b[at + 3] = (v >> 24).to_u8()
+}
+
+/// Draws `cel` with its middle at (`x`, `y`). Whatever falls outside `clip` is left out.
+@overflow(wrap)
+pub fn blit(mut dst: Vec<u8>, clip: Clip, store: Store, cel: Cel, x: i64, y: i64, t: Tint) {
+    let (left, top) = (x + cel.ox.to_i64(), y + cel.oy.to_i64())
+    let from = std.num.max(clip.y0 - top, 0)
+    let to = std.num.min(clip.y1 - top, cel.h.to_i64())
+    if from >= to { return }
+    let end = dst.len()
+    let out: [u8] = dst.slice_mut(0, end)
+    let src: [u8] = store.bytes.view_of()
+    let strips: [Strip] = store.strips.view_of()
+    let (mr, mg, mb) = (std.simd.u32x4.splat(t.mr), std.simd.u32x4.splat(t.mg), std.simd.u32x4.splat(t.mb))
+    let (ar, ag, ab) = (std.simd.u32x4.splat(t.ar), std.simd.u32x4.splat(t.ag), std.simd.u32x4.splat(t.ab))
+    let (byte, mid) = (std.simd.u32x4.splat(255), std.simd.u32x4.splat(0xff00))
+    let (low, top_byte) = (std.simd.u32x4.splat(LOW), std.simd.u32x4.splat(HIGH))
+    let full = std.simd.u32x4.splat(256)
+    let fade = std.simd.u32x4.splat(t.fade)
+    let faded = t.fade != 256
+    let added = t.ar + t.ag + t.ab != 0
+    for i in from.to_u64()..to.to_u64() {
+        let st = strips[cel.row.to_u64() + i]
+        let n = st.n.to_i64()
+        let x0 = left + st.x.to_i64()
+        let line = clip.at + (top + i.to_i64()) * clip.stride
+        if x0 >= clip.x0 && x0 + n <= clip.x1 {
+            let s: u64 = st.at.to_u64() * 4
+            let d: u64 = (line + x0).to_u64() * 4
+            let k: u64 = 0
+            let stop: u64 = st.n.to_u64() * 4
+            while k < stop {
+                let p = std.simd.u32x4.load(src, s + k)
+                let q = std.simd.u32x4.load(out, d + k)
+                let a = p >> 24
+                let r = (p & byte) * mr
+                let g = ((p >> 8) & byte) * mg
+                let b = ((p >> 16) & byte) * mb
+                if added {
+                    r = r + a * ar
+                    g = g + a * ag
+                    b = b + a * ab
+                }
+                let c = (r >> 8) | (g & mid) | ((b & mid) << 8) | (a << 24)
+                if faded { c = (((c & low) * fade >> 8) & low) | (((c >> 8) & low) * fade & top_byte) }
+                let keep = full - (c >> 24)
+                let under = (((q & low) * keep >> 8) & low) | (((q >> 8) & low) * keep & top_byte)
+                std.simd.u32x4.store(c + under, mut out, d + k)
+                k += 16
+            }
+        } else {
+            for j in std.num.max(clip.x0 - x0, 0)..std.num.min(clip.x1 - x0, n) {
+                let s = word(src, (st.at.to_u64() + j.to_u64()) * 4)
+                let d = (line + x0 + j).to_u64() * 4
+                put(mut out, d, over(tinted(s, t), word(out, d)))
+            }
+        }
+    }
+}
+
+/// Draws `cel` at `grow` times its size, for the moment before the sharp one is ready.
+@overflow(wrap)
+pub fn blit_grown(mut dst: Vec<u8>, clip: Clip, store: Store, cel: Cel, x: i64, y: i64, t: Tint, grow: f32) {
+    if cel.h == 0 { return }
+    let (left, top) = (x.to_f32() + cel.ox.to_f32() * grow, y.to_f32() + cel.oy.to_f32() * grow)
+    let end = dst.len()
+    let out: [u8] = dst.slice_mut(0, end)
+    let src: [u8] = store.bytes.view_of()
+    let step = (65536.0 / grow).to_i64()
+    let y0 = std.num.max(top.floor().to_i64(), clip.y0)
+    let y1 = std.num.min((top + cel.h.to_f32() * grow).to_i64(), clip.y1)
+    for yi in y0..std.num.max(y1, y0) {
+        let row = std.num.clamp(((yi.to_f32() + 0.5 - top) / grow).to_i64(), 0, cel.h.to_i64() - 1)
+        let st = store.strips[cel.row.to_u64() + row.to_u64()]
+        let from = left + st.x.to_f32() * grow
+        let first = std.num.max(from.floor().to_i64(), clip.x0)
+        let last = std.num.min((from + st.n.to_f32() * grow).to_i64(), clip.x1)
+        let u = ((first.to_f32() + 0.5 - from) * 65536.0 / grow).to_i64()
+        for xi in first..std.num.max(last, first) {
+            let col = std.num.clamp(u >> 16, 0, st.n.to_i64() - 1)
+            u += step
+            let s = word(src, (st.at.to_u64() + col.to_u64()) * 4)
+            if s != 0 {
+                let d = (clip.at + yi * clip.stride + xi).to_u64() * 4
+                put(mut out, d, over(tinted(s, t), word(out, d)))
+            }
+        }
+    }
+}
+
+/// How a round effect fades from its middle to its rim.
+@derive(Copy, Eq, Show)
+pub enum Fall {
+    /// Brightest in the middle.
+    Ball
+    /// Only near the rim, `width` of the radius thick.
+    Ring { width: f32 }
+}
+
+/// A round of coloured light or smoke. `alpha` is its strength where it is thickest; `cover` is how much of
+/// the ground it hides there: 0 only adds light, 1 paints. Returns the pixels it touched.
+@overflow(wrap)
+pub fn disc(mut dst: Vec<u8>, clip: Clip, x: f32, y: f32, r: f32, fall: Fall, color: u32, alpha: f32, cover: f32) -> u64 {
+    if !(r > 0.5 && alpha > 0.004) { return 0 }
+    let y0 = std.num.max((y - r).floor().to_i64(), clip.y0)
+    let y1 = std.num.min((y + r).to_i64() + 1, clip.y1)
+    let end = dst.len()
+    let out: [u8] = dst.slice_mut(0, end)
+    let (cr, cg, cb) = (((color >> 16) & 255).to_f32(), ((color >> 8) & 255).to_f32(), (color & 255).to_f32())
+    let inv = 1.0 / (r * r)
+    let width = match fall { .Ball => 1.0, .Ring { width } => width }
+    let hole = (r * (1.0 - width)).max(0.0)
+    let done: u64 = 0
+    for yi in y0..std.num.max(y1, y0) {
+        let dy = yi.to_f32() + 0.5 - y
+        let left2 = r * r - dy * dy
+        if left2 <= 0.0 { continue }
+        let half = left2.sqrt()
+        let x0 = std.num.max((x - half).floor().to_i64(), clip.x0)
+        let x1 = std.num.min((x + half).to_i64() + 1, clip.x1)
+        let gap2 = hole * hole - dy * dy
+        let gap = if gap2 > 1.0 { gap2.sqrt() - 1.0 } else { -1.0 }
+        let line = clip.at + yi * clip.stride
+        let xi = x0
+        while xi < x1 {
+            let dx = xi.to_f32() + 0.5 - x
+            if gap > 0.0 && dx > -gap && dx < gap {
+                xi = std.num.max((x + gap).to_i64(), xi + 1)
+                continue
+            }
+            let u = 1.0 - (dx * dx + dy * dy) * inv
+            xi += 1
+            if u <= 0.0 { continue }
+            let a = (match fall {
+                .Ball => u * u
+                .Ring { width } => ring_at(u, width)
+            }) * alpha
+            let keep = 256 - (a * cover * 256.0).to_u32()
+            let d = (line + xi - 1).to_u64() * 4
+            out[d] = std.num.min((out[d].to_u32() * keep >> 8) + (cr * a).to_u32(), 255).to_u8()
+            out[d + 1] = std.num.min((out[d + 1].to_u32() * keep >> 8) + (cg * a).to_u32(), 255).to_u8()
+            out[d + 2] = std.num.min((out[d + 2].to_u32() * keep >> 8) + (cb * a).to_u32(), 255).to_u8()
+            done += 1
+        }
+    }
+    done
+}
+
+/// Ring strength at `u` = 1 - (distance / radius) squared: a hump that is 0 at the rim and at the hole.
+@inline fn ring_at(u: f32, width: f32) -> f32 {
+    let inner = 1.0 - (1.0 - width) * (1.0 - width)
+    let t = u / inner
+    if t >= 1.0 { 0.0 } else { 6.75 * t * (1.0 - t) * (1.0 - t) }
+}
+
+/// A straight streak of light from `a` to `b`, thin at the far end.
+pub fn streak(mut dst: Vec<u8>, clip: Clip, ax: f32, ay: f32, bx: f32, by: f32, w: f32, color: u32, alpha: f32) {
+    let x0 = std.num.max((ax.min(bx) - w).floor().to_i64(), clip.x0)
+    let x1 = std.num.min((ax.max(bx) + w).to_i64() + 1, clip.x1)
+    let y0 = std.num.max((ay.min(by) - w).floor().to_i64(), clip.y0)
+    let y1 = std.num.min((ay.max(by) + w).to_i64() + 1, clip.y1)
+    let (ex, ey) = (bx - ax, by - ay)
+    let len2 = (ex * ex + ey * ey).max(0.001)
+    for yi in y0..std.num.max(y1, y0) {
+        for xi in x0..std.num.max(x1, x0) {
+            let (px, py) = (xi.to_f32() + 0.5 - ax, yi.to_f32() + 0.5 - ay)
+            let t = std.f32.clamp((px * ex + py * ey) / len2, 0.0, 1.0)
+            let (qx, qy) = (px - ex * t, py - ey * t)
+            let near = 1.0 + w * (1.0 - t * 0.75) * 0.5 - (qx * qx + qy * qy).sqrt()
+            if near <= 0.0 { continue }
+            let a = (near.min(1.0) * alpha * 256.0).to_u32()
+            let d = (clip.at + yi * clip.stride + xi).to_u64() * 4
+            for c in 0..3u64 {
+                let ink = (color >> (16 - 8 * c.to_u32())) & 255
+                dst[d + c] = ((dst[d + c].to_u32() * (256 - a) + ink * a) >> 8).to_u8()
+            }
+        }
+    }
+}

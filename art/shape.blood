@@ -1,0 +1,113 @@
+/// Pictures as lists of simple shapes. A `Pen` collects them in body units: the body has radius 1, looks
+/// along +x, and its right hand is on +y. `Baker` turns a list into pixels at any size.
+namespace art
+
+@derive(Copy, Eq)
+pub enum Form {
+    /// A round-ended bar from `a` to `b`, with its own radius at each end. A dot is a bar of no length.
+    Bar
+    /// Four corners of a convex shape, in order.
+    Quad
+}
+
+/// How a shape meets what is below it.
+@derive(Copy, Eq)
+pub enum Coat {
+    /// Solid, with the dark outline and a cast shadow.
+    Solid
+    /// Paint on top of a solid: no outline of its own.
+    Paint
+    /// Light or smoke: fades out towards its rim, no outline, no shadow.
+    Haze
+}
+
+@derive(Copy)
+pub struct Part {
+    form: Form
+    coat: Coat
+    /// Corners a, b, c, d as x, y pairs; a bar uses the first two.
+    at: [f32; 8]
+    ra: f32
+    rb: f32
+    color: u32
+    alpha: f32
+    gloss: f32
+}
+
+pub struct Pen {
+    pub parts: Vec<Part>
+    ox: f32 = 0.0
+    oy: f32 = 0.0
+    c: f32 = 1.0
+    s: f32 = 0.0
+    pub coat: Coat = .Solid
+    pub alpha: f32 = 1.0
+    pub gloss: f32 = 0.0
+}
+
+pub fn Pen.new() -> Pen { Pen { parts: Vec.with_capacity<Part>(96) } }
+
+/// Forgets every shape and setting, and keeps the storage.
+pub fn Pen.reset(mut p: Pen) {
+    p.parts.clear()
+    p.home()
+    p.coat = .Solid
+    p.alpha = 1.0
+    p.gloss = 0.0
+}
+
+/// From here on, points are in a frame at (`x`, `y`) turned by `angle`.
+pub fn Pen.turn(mut p: Pen, x: f32, y: f32, angle: f32) {
+    let (s, c) = std.f32.sin_cos(angle)
+    p.ox = x
+    p.oy = y
+    p.s = s
+    p.c = c
+}
+
+/// Back to the body's own frame.
+pub fn Pen.home(mut p: Pen) { p.turn(0.0, 0.0, 0.0) }
+
+fn Pen.map(p: Pen, x: f32, y: f32) -> (f32, f32) { (p.ox + x * p.c - y * p.s, p.oy + x * p.s + y * p.c) }
+
+pub fn Pen.bar(mut p: Pen, ax: f32, ay: f32, bx: f32, by: f32, ra: f32, rb: f32, color: u32) {
+    let (a, b) = (p.map(ax, ay), p.map(bx, by))
+    p.parts.push(Part {
+        form: .Bar, coat: p.coat, at: [a.0, a.1, b.0, b.1, 0.0, 0.0, 0.0, 0.0]
+        ra, rb, color, alpha: p.alpha, gloss: p.gloss
+    })
+}
+
+pub fn Pen.dot(mut p: Pen, x: f32, y: f32, r: f32, color: u32) { p.bar(x, y, x, y, r, r, color) }
+
+/// A straight stick of one thickness.
+pub fn Pen.rod(mut p: Pen, ax: f32, ay: f32, bx: f32, by: f32, r: f32, color: u32) {
+    p.bar(ax, ay, bx, by, r, r, color)
+}
+
+pub fn Pen.quad(mut p: Pen, at: [f32; 8], color: u32) {
+    let (a, b) = (p.map(at[0], at[1]), p.map(at[2], at[3]))
+    let (c, d) = (p.map(at[4], at[5]), p.map(at[6], at[7]))
+    p.parts.push(Part {
+        form: .Quad, coat: p.coat, at: [a.0, a.1, b.0, b.1, c.0, c.1, d.0, d.1]
+        ra: 0.0, rb: 0.0, color, alpha: p.alpha, gloss: p.gloss
+    })
+}
+
+/// A box from (`x0`, `y0`) to (`x1`, `y1`).
+pub fn Pen.block(mut p: Pen, x0: f32, y0: f32, x1: f32, y1: f32, color: u32) {
+    p.quad([x0, y0, x1, y0, x1, y1, x0, y1], color)
+}
+
+/// A blade or spike: base `w` wide at `x0`, point at `x1`.
+pub fn Pen.spike(mut p: Pen, x0: f32, x1: f32, y: f32, w: f32, color: u32) {
+    p.quad([x0, y - w, x1, y - w * 0.12, x1, y + w * 0.12, x0, y + w], color)
+}
+
+/// Shapes until `Pen.solid` are painted on: markings, eyes, shine.
+pub fn Pen.paint(mut p: Pen) { p.coat = .Paint }
+
+pub fn Pen.solid(mut p: Pen) {
+    p.coat = .Solid
+    p.alpha = 1.0
+}

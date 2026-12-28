@@ -1,0 +1,302 @@
+/// The seven orcs: murky greens, dark hide, dull iron. Bigger and rougher than any soldier.
+namespace art
+
+const GREEN: u32 = 0x5f8a3c
+const DEEP_GREEN: u32 = 0x44682e
+const PALE_GREEN: u32 = 0x7fa84c
+const HIDE: u32 = 0x5a4430
+const DARK_HIDE: u32 = 0x3c3026
+const IRON: u32 = 0x6b6c70
+const BONE: u32 = 0xe0d2a8
+const TOE: u32 = 0x3a4a26
+
+pub fn foe(mut p: Pen, kind: rules.Foe, m: Pose) {
+    match kind {
+        .Orc => orc(mut p, m)
+        .Thrower => thrower(mut p, m)
+        .Spear => spear(mut p, m)
+        .Horned => horned(mut p, m)
+        .Club => club(mut p, m)
+        .Brute => brute(mut p, m)
+        .Elite => elite(mut p, m)
+    }
+}
+
+/// A heavy back with a hide over it.
+fn back(mut p: Pen, m: Pose, w: f32, deep: f32, skin: u32, hide: u32) {
+    p.turn(0.0, 0.0, m.sway())
+    p.rod(0.0, -w, 0.0, w, deep, skin)
+    p.rod(-0.18, -w * 0.45, -0.18, w * 0.45, deep * 0.8, hide)
+    if m.fine {
+        p.paint()
+        p.rod(-0.42, 0.0, 0.1, 0.0, 0.04, DARK_HIDE)
+        for i in 0..3u64 {
+            let y = (i.to_f32() - 1.0) * w * 0.42
+            p.rod(-0.4, y - 0.08, -0.28, y + 0.08, 0.03, BONE)
+        }
+        p.solid()
+    }
+}
+
+/// A green head: ears out wide, jaw forward, tusks.
+fn head(mut p: Pen, m: Pose, x: f32, r: f32, skin: u32) {
+    p.home()
+    p.bar(x - 0.05, -r * 0.8, x - r * 0.6, -r * 1.6, r * 0.28, r * 0.08, skin)
+    p.bar(x - 0.05, r * 0.8, x - r * 0.6, r * 1.6, r * 0.28, r * 0.08, skin)
+    p.bar(x, 0.0, x + r * 0.45, 0.0, r, r * 0.72, skin)
+    p.paint()
+    p.rod(x + r * 0.95, -r * 0.42, x + r * 1.25, -r * 0.5, r * 0.13, BONE)
+    p.rod(x + r * 0.95, r * 0.42, x + r * 1.25, r * 0.5, r * 0.13, BONE)
+    p.solid()
+    if m.fine {
+        eyes(mut p, x + r * 0.62, r * 0.4, r * 0.17, 0xffd23c)
+        p.paint()
+        p.rod(x + r * 0.45, -r * 0.62, x + r * 0.62, -r * 0.18, r * 0.09, DARK_HIDE)
+        p.rod(x + r * 0.45, r * 0.62, x + r * 0.62, r * 0.18, r * 0.09, DARK_HIDE)
+        p.rod(x - r * 0.5, -r * 0.2, x - r * 0.1, -r * 0.35, r * 0.07, DEEP_GREEN)
+        p.solid()
+    }
+}
+
+/// The common orc: hide, topknot and a notched cleaver.
+fn orc(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.42, TOE)
+    back(mut p, m, 0.52, 0.46, GREEN, HIDE)
+    p.home()
+    arm(mut p, m, 0.1, -0.7, 0.62, -0.62 + m.step() * 0.1, 0.22, GREEN, PALE_GREEN)
+    arm(mut p, m, 0.1, 0.7, 0.62, 0.7, 0.22, GREEN, PALE_GREEN)
+    p.turn(0.62, 0.7, m.swing(0.25))
+    p.rod(-0.1, 0.0, 0.4, 0.0, 0.08, HIDE)
+    p.gloss = 0.4
+    p.quad([0.4, -0.12, 1.25, -0.34, 1.35, 0.14, 0.4, 0.14], 0x94979c)
+    p.gloss = 0.0
+    if m.fine {
+        p.paint()
+        p.rod(0.5, 0.06, 1.25, 0.06, 0.035, 0xc8ccd2)
+        p.dot(1.05, -0.12, 0.06, 0x3c3e44)
+        p.solid()
+    }
+    head(mut p, m, 0.12, 0.38, PALE_GREEN)
+    p.bar(-0.05, 0.0, -0.42, 0.0, 0.14, 0.07, 0x221c18)
+}
+
+/// A javelin raised beside the ear and more in a sling behind.
+fn thrower(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.36, TOE)
+    p.turn(-0.5, 0.0, 0.7)
+    for i in 0..3u64 { p.rod(-0.75, i.to_f32() * 0.24 - 0.24, 0.6, i.to_f32() * 0.2 - 0.2, 0.07, 0xa58250) }
+    back(mut p, m, 0.42, 0.42, 0x8a9a3e, 0x8a4a2c)
+    p.home()
+    let t = m.thrust()
+    arm(mut p, m, 0.1, -0.58, 0.75, -0.5, 0.18, 0x8a9a3e, 0xa2b04c)
+    arm(mut p, m, 0.0, 0.6, 0.1 + t * 0.7, 0.86, 0.18, 0x8a9a3e, 0xa2b04c)
+    if m.strike < 0.45 {
+        p.turn(0.1 + t * 0.7, 0.9, -0.1)
+        javelin(mut p, m)
+    }
+    head(mut p, m, 0.1, 0.34, 0xa2b04c)
+    p.paint()
+    p.rod(-0.02, -0.32, -0.02, 0.32, 0.08, 0xc2452e)
+    p.solid()
+}
+
+/// Also drawn alone, in flight.
+pub fn javelin(mut p: Pen, m: Pose) {
+    p.rod(-1.05, 0.0, 1.05, 0.0, 0.075, 0xb48f5a)
+    p.spike(1.0, 1.6, 0.0, 0.18, 0xc2c6cc)
+    p.bar(-1.05, 0.0, -0.8, 0.0, 0.14, 0.05, 0xc2452e)
+    if m.fine {
+        p.paint()
+        p.rod(0.85, 0.0, 0.98, 0.0, 0.09, HIDE)
+        p.solid()
+    }
+}
+
+/// A long pike and a tall hide shield.
+fn spear(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.42, TOE)
+    back(mut p, m, 0.5, 0.46, DEEP_GREEN, DARK_HIDE)
+    p.home()
+    let t = m.thrust() * 0.55
+    arm(mut p, m, 0.05, 0.68, 0.4 + t, 0.62, 0.21, DEEP_GREEN, GREEN)
+    p.turn(0.4 + t, 0.66, -0.07)
+    p.rod(-1.35, 0.0, 1.35, 0.0, 0.08, 0x8f7046)
+    p.gloss = 0.5
+    p.quad([1.3, -0.2, 2.05, 0.0, 1.3, 0.2, 1.15, 0.0], 0xbfc4ca)
+    p.gloss = 0.0
+    if m.fine {
+        p.paint()
+        p.rod(1.05, -0.08, 1.05, 0.08, 0.06, 0xb03a2a)
+        p.solid()
+    }
+    // Shield across the front, left of the pike.
+    p.turn(0.72, -0.4, -0.12)
+    p.block(-0.16, -0.66, 0.16, 0.62, 0x8a6034)
+    p.paint()
+    p.rod(0.0, -0.62, 0.0, 0.58, 0.05, IRON)
+    p.dot(0.02, -0.02, 0.14, BONE)
+    p.solid()
+    head(mut p, m, 0.05, 0.33, GREEN)
+    p.gloss = 0.4
+    p.dot(-0.05, 0.0, 0.3, IRON)
+    p.gloss = 0.0
+}
+
+/// Two great curved horns; it fights with them, head down.
+fn horned(mut p: Pen, m: Pose) {
+    let butt = m.thrust() * 0.35
+    boots(mut p, m, 0.42, TOE)
+    back(mut p, m, 0.5, 0.52, 0x4d6b3c, 0x6a3426)
+    if m.fine {
+        p.paint()
+        for i in 0..5u64 { p.rod(-0.5 + i.to_f32() * 0.12, 0.3, -0.45 + i.to_f32() * 0.12, 0.42, 0.03, 0x8a5238) }
+        p.solid()
+    }
+    p.home()
+    arm(mut p, m, 0.05, -0.68, 0.5, -0.78, 0.23, 0x4d6b3c, GREEN)
+    arm(mut p, m, 0.05, 0.68, 0.5, 0.78, 0.23, 0x4d6b3c, GREEN)
+    p.turn(butt, 0.0, 0.0)
+    for side in [-1.0f32, 1.0] {
+        p.bar(0.15, side * 0.3, 0.3, side * 0.92, 0.2, 0.17, BONE)
+        p.bar(0.3, side * 0.92, 0.85, side * 1.12, 0.17, 0.12, BONE)
+        p.bar(0.85, side * 1.12, 1.4, side * 0.86, 0.12, 0.03, 0xf4ead0)
+        if m.fine {
+            p.paint()
+            p.rod(0.12, side * 0.55, 0.36, side * 0.55, 0.03, 0x9c8a60)
+            p.rod(0.14, side * 0.72, 0.4, side * 0.7, 0.03, 0x9c8a60)
+            p.solid()
+        }
+    }
+    p.bar(0.12, 0.0, 0.42, 0.0, 0.38, 0.26, GREEN)
+    p.gloss = 0.4
+    p.dot(0.06, 0.0, 0.36, 0x5a5b62)
+    p.gloss = 0.0
+    if m.fine {
+        eyes(mut p, 0.48, 0.14, 0.07, 0xff7a3c)
+        p.paint()
+        p.rod(-0.25, 0.0, 0.35, 0.0, 0.05, 0x8d8f96)
+        p.solid()
+    }
+}
+
+/// A tree-trunk club, studded, as long as the orc is wide.
+fn club(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.44, TOE)
+    back(mut p, m, 0.52, 0.5, GREEN, 0x7a6238)
+    trail(mut p, m, 1.5, 0xe8dcb8)
+    p.home()
+    arm(mut p, m, 0.1, -0.72, 0.6, -0.55, 0.24, GREEN, PALE_GREEN)
+    arm(mut p, m, 0.1, 0.72, 0.55, 0.78, 0.24, GREEN, PALE_GREEN)
+    p.turn(0.55, 0.78, m.swing(0.1))
+    p.bar(-0.25, 0.0, 1.45, 0.0, 0.1, 0.38, 0x8a5a30)
+    p.paint()
+    for i in 0..4u64 {
+        let x = 0.75 + (i / 2).to_f32() * 0.48
+        let y: f32 = if i % 2 == 0 { -0.16 } else { 0.16 }
+        p.dot(x, y, 0.1, 0xcfd2d6)
+    }
+    if m.fine {
+        p.rod(0.1, 0.02, 1.5, 0.06, 0.025, 0x5c3a1c)
+        p.rod(0.5, -0.08, 1.2, -0.02, 0.02, 0x5c3a1c)
+    }
+    p.solid()
+    head(mut p, m, 0.1, 0.36, PALE_GREEN)
+    p.paint()
+    p.dot(-0.08, 0.0, 0.16, HIDE)
+    p.solid()
+}
+
+/// All shoulders: bare back, tiny head, fists like boulders in front.
+fn brute(mut p: Pen, m: Pose) {
+    let t = m.thrust()
+    let s = m.step() * 0.16
+    boots(mut p, m, 0.4, TOE)
+    p.turn(0.0, 0.0, m.sway())
+    p.rod(-0.1, -0.62, -0.1, 0.62, 0.55, 0x6f8f4a)
+    p.dot(0.0, -0.8, 0.44, 0x7d9d54)
+    p.dot(0.0, 0.8, 0.44, 0x7d9d54)
+    p.paint()
+    p.rod(-0.5, 0.0, 0.1, 0.0, 0.07, DEEP_GREEN)
+    if m.fine {
+        p.rod(-0.35, -0.5, -0.05, -0.3, 0.05, 0x567238)
+        p.rod(-0.35, 0.5, -0.05, 0.3, 0.05, 0x567238)
+        p.rod(-0.2, 0.72, 0.1, 0.92, 0.03, 0xb08a78)
+        p.rod(-0.24, 0.84, 0.0, 1.0, 0.03, 0xb08a78)
+    }
+    p.solid()
+    p.home()
+    for side in [-1.0f32, 1.0] {
+        let x = 0.72 + s * side + t * (if side > 0.0 { 0.55 } else { 0.2 })
+        p.bar(0.1, side * 0.95, x, side * 0.7, 0.32, 0.27, 0x7d9d54)
+        p.dot(x + 0.12, side * 0.64, 0.38, 0x8fae60)
+        p.paint()
+        p.rod(x - 0.2, side * 0.98, x - 0.2, side * 0.44, 0.08, IRON)
+        if m.fine {
+            for i in 0..3u64 { p.dot(x + 0.4, side * 0.64 + (i.to_f32() - 1.0) * 0.18, 0.07, 0xb4cc84) }
+        }
+        p.solid()
+    }
+    p.dot(0.28, 0.0, 0.27, 0x8fae60)
+    p.paint()
+    p.rod(0.1, -0.2, 0.1, 0.2, 0.07, IRON)
+    p.solid()
+    if m.fine { eyes(mut p, 0.42, 0.1, 0.055, 0xffd23c) }
+}
+
+/// The warlord: spiked black plate, a crimson cloak and a double-bladed greataxe.
+fn elite(mut p: Pen, m: Pose) {
+    boots(mut p, m, 0.4, 0x2c2c32)
+    let s = m.step() * 0.08
+    p.quad([-0.1, -0.55, -0.1, 0.55, -1.15, 0.72 + s, -1.15, -0.72 + s], 0xa82430)
+    if m.fine {
+        p.paint()
+        for i in 0..4u64 {
+            let y = -0.42 + i.to_f32() * 0.28
+            p.rod(-0.3, y * 0.8, -1.08, y * 1.25 + s, 0.035, 0x741620)
+        }
+        p.rod(-1.08, -0.66 + s, -1.08, 0.66 + s, 0.05, 0xe0a848)
+        p.solid()
+    }
+    trail(mut p, m, 1.45, 0xffc8a0)
+    p.turn(0.0, 0.0, m.sway())
+    p.rod(0.0, -0.5, 0.0, 0.5, 0.45, 0x4a4c56)
+    for side in [-1.0f32, 1.0] {
+        p.quad([-0.16, side * 0.8, 0.16, side * 0.8, 0.03, side * 1.3, -0.03, side * 1.3], 0xd8d2c4)
+        p.gloss = 0.7
+        p.dot(0.0, side * 0.68, 0.36, 0x5e606c)
+        p.gloss = 0.0
+        if m.fine {
+            p.paint()
+            p.dot(0.16, side * 0.62, 0.05, 0xe0a848)
+            p.dot(-0.16, side * 0.62, 0.05, 0xe0a848)
+            p.dot(0.0, side * 0.84, 0.05, 0xe0a848)
+            p.solid()
+        }
+    }
+    p.home()
+    arm(mut p, m, 0.1, 0.7, 0.55, 0.62, 0.19, 0x4a4c56, GREEN)
+    p.turn(0.55, 0.62, m.swing(0.15))
+    p.rod(-0.6, 0.0, 1.25, 0.0, 0.07, 0x6a4a2c)
+    p.gloss = 0.7
+    p.quad([0.75, -0.08, 0.55, -0.55, 1.4, -0.55, 1.15, -0.08], 0xb4b8c4)
+    p.quad([0.75, 0.08, 1.15, 0.08, 1.4, 0.55, 0.55, 0.55], 0xb4b8c4)
+    p.gloss = 0.0
+    if m.fine {
+        p.paint()
+        p.rod(0.62, -0.51, 1.34, -0.51, 0.03, 0xf0f4ff)
+        p.rod(0.62, 0.51, 1.34, 0.51, 0.03, 0xf0f4ff)
+        p.dot(0.95, 0.0, 0.09, 0xc23040)
+        p.solid()
+    }
+    head(mut p, m, 0.14, 0.29, PALE_GREEN)
+    // An iron crown.
+    p.gloss = 0.6
+    p.dot(0.08, 0.0, 0.25, 0x3a3c46)
+    p.gloss = 0.0
+    p.paint()
+    for i in 0..5u64 {
+        let (sn, c) = std.f32.sin_cos(i.to_f32() * 1.2566)
+        p.dot(0.08 + c * 0.2, sn * 0.2, 0.065, 0xffc040)
+    }
+    p.solid()
+}
