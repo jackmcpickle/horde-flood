@@ -324,8 +324,80 @@ test "a blast shoves whom a slow search finds, and no orc on towards the base" {
     verify.property(.{ name: "tame", seed: 25, trials: 60 }) { mut t => none_on(draw_layout(mut t), true) }
 }
 
+// Fire, and facing.
+
+/// Whether one lick of a flame costs an orc its damage, and half as much again a second for 1.6 seconds. The
+/// bug has it burn longer.
+priv fn burns_out(damage: f32, bug: bool) -> bool {
+    let b = dummies(1000.0)
+    b.stats[b.troop_row(4)].damage = damage
+    b.stats[b.troop_row(4)].interval = 100.0
+    let id = put_foe(mut b, 0, 7.0, 9.4)
+    let _ = put_man(mut b, 4, 7.0, 9.9)
+    b.bodies.cool[1] = 0.0
+    b.step()
+    if bug { b.bodies.fire[0] = 2.0 }
+    run(mut b, 90)
+    // A step more or less.
+    std.f32.abs(lost(b, id, 1000.0) - damage * 1.8) < damage * 0.03
+}
+
+test "a flame burns on for 1.6 seconds at half its damage a second" {
+    verify.property(.{ name: "burn", seed: 26, trials: 12 }) { mut t => burns_out(1.0 + t.pick(100).to_f32() * 0.1, false) }
+}
+
+test "an archer turns round before he shoots, and a warrior needs only half turn" {
+    for (troop, y, slow) in [(1u64, 7.5f32, 3u64), (0, 9.6, 1)] {
+        let b = dummies(1000.0)
+        let _ = put_foe(mut b, 0, 7.0, y)
+        let _ = put_man(mut b, troop, 7.0, 10.0)
+        b.bodies.cool[1] = 0.0
+        // He looks the other way.
+        b.bodies.fx[1] = 0.6
+        b.bodies.fy[1] = 0.8
+        let waited: u64 = 0
+        while b.bodies.swing[1] == 0.0 && waited < 60 {
+            b.step()
+            waited += 1
+        }
+        assert waited > slow && waited < 30
+    }
+}
+
+/// Whether nobody in a drawn crowd that looks every way strikes without facing his enemy. The bug turns them
+/// aside after the blow.
+priv fn all_face(l: Layout, bug: bool) -> bool {
+    let b = set(l)
+    let r = Rng.new(l.salt)
+    for i in 0..b.bodies.n {
+        let turn = r.span(0.0, 6.28)
+        b.bodies.fx[i] = std.f32.cos(turn)
+        b.bodies.fy[i] = std.f32.sin(turn)
+        b.bodies.cool[i] = 0.0
+        b.bodies.hp[i] = 1.0e6
+    }
+    let after = targets_twin(b)
+    b.think()
+    for i in 0..b.bodies.n {
+        if b.bodies.swing[i] == 0.0 { continue }
+        let t = (after[i] - 1).to_u64()
+        let looks = std.f32.atan2(b.bodies.fy[i], b.bodies.fx[i]) + if bug { 1.5 } else { 0.0f32 }
+        let off = std.f32.abs(looks - std.f32.atan2(b.bodies.y[t] - b.bodies.y[i], b.bodies.x[t] - b.bodies.x[i]))
+        let off = fmin(off, std.f32.abs(6.2831855 - off))
+        let far = b.stats[b.bodies.row[i].to_u64()].attack is .Shot | .Lob | .Cone
+        if off * 57.29578 > (if far { 14.05 } else { 65.05 }) { return false }
+    }
+    true
+}
+
+test "nobody strikes without facing his enemy" {
+    verify.property(.{ name: "facing", seed: 27, trials: 60 }) { mut t => all_face(draw_layout(mut t), false) }
+}
+
 test "a planted bug in a blow is noticed" {
     verify.assert_all_break([
+        verify.breaks("a fire that burns too long", verify.check(.{ name: "embers", trials: 4, shrink_replays: 2 }) { mut t => burns_out(1.0 + t.pick(100).to_f32() * 0.1, true) }, .{})
+        verify.breaks("blows over the shoulder", verify.check(.{ name: "aside", trials: 60, shrink_replays: 8 }) { mut t => all_face(draw_layout(mut t), true) }, .{})
         verify.breaks("a shove no wider than the harm", verify.check_compare<Layout, Vec<u32>>(.{ name: "no gust", trials: 60, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => flung(l, 1.0) }, { l: Layout => flung_twin(l) }), .{})
         verify.breaks("orcs helped on their way", verify.check(.{ name: "helped", trials: 60, shrink_replays: 8 }) { mut t => none_on(draw_layout(mut t), false) }, .{})
         verify.breaks("lobs that all go to one pack", verify.check_compare<Layout, u64>(.{ name: "one pack", trials: 100, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, false) }, { l: Layout => lob_at_twin(l) }), .{})

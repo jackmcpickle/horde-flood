@@ -27,6 +27,11 @@ const RAGE_RATE: f32 = 1.8
 const RAGE_DAMAGE: f32 = 1.5
 /// Events other than deaths and base hits in one step.
 const MAX_FX: u64 = 1024
+/// Seconds that an orc burns after a flame last touched it, at half the flame's damage a second.
+const BURN: f32 = 1.6
+/// Cosines of how far from its target a body may look and still shoot, 14 degrees, or strike, 65.
+const AIMED: f32 = 0.9702957
+const TURNED: f32 = 0.42261827
 /// A soldier leaves the lane for an orc this near, in metres. An orc does for any soldier in its aggro range.
 const CHASE: f32 = 1.4
 /// How far from the gates a hero stops, in metres.
@@ -110,8 +115,9 @@ priv fn Battle.act(mut b: Battle, i: u64) {
         }
         b.face(i, dx / d, dy / d)
         if gap <= reach {
+            let ready = b.looks(i, Spot { x: dx / d, y: dy / d }, s.attack)
             let blows: u64 = 0
-            while b.bodies.cool[i] <= 0.0 && blows < 4 && b.bodies.hp[i] > 0.0 {
+            while ready && b.bodies.cool[i] <= 0.0 && blows < 4 && b.bodies.hp[i] > 0.0 {
                 b.bodies.cool[i] += fmax(s.interval, 0.01)
                 b.bodies.swing[i] = swing_time(s)
                 b.strike(i, t, s, Spot { x: dx / d, y: dy / d }, (if mad { s.damage * RAGE_DAMAGE } else { s.damage }) * might)
@@ -159,12 +165,21 @@ priv fn Battle.face(mut b: Battle, i: u64, dx: f32, dy: f32) {
     b.bodies.fy[i] += (dy - b.bodies.fy[i]) * 0.25
 }
 
+/// Whether body `i` has turned far enough towards `to` for its kind of blow.
+@inline
+fn Battle.looks(b: Battle, i: u64, to: Spot, attack: rules.Attack) -> bool {
+    let edge = match attack { .Shot | .Lob | .Cone => AIMED, .Melee | .Spin => TURNED, .Suicide => { return true } }
+    let fx = b.bodies.fx[i]
+    let fy = b.bodies.fy[i]
+    fx * to.x + fy * to.y >= edge * std.f32.sqrt(fx * fx + fy * fy)
+}
+
 /// One blow of body `i` at body `t`, which lies towards `to`.
 priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, damage: f32) {
     let foe = b.bodies.foe[i]
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     let it = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
-    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { 2.0 } else { 0.0 }, heat: damage, by_harm: b.hero_of(i) is .None }
+    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { BURN } else { 0.0 }, heat: damage * 0.5, by_harm: b.hero_of(i) is .None }
     match s.attack {
         .Melee => {
             // A cleave strikes the others anyway.
