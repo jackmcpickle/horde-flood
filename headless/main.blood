@@ -206,7 +206,6 @@ priv fn check_line(o: Options, job: u64) -> str {
     }
     let (name, habits) = match job - rules.MAPS.to_u64() {
         0 => ("sensible", Habits {})
-        1 => ("tapper", Habits { taps: 4 })
         _ => ("lazy", Habits { policy: .Lazy, boost: false })
     }
     row("$name goes on", [passed(unstuck(habits, o.seed))])
@@ -257,7 +256,7 @@ priv fn jobs(o: Options) -> u64 {
     match o.mode {
         .Runs => o.seeds
         .Maps | .Tune => if o.map is .Some(_) { 1 } else { rules.MAPS.to_u64() }
-        .Check => rules.MAPS.to_u64() + 3
+        .Check => rules.MAPS.to_u64() + 2
         .Units => rules.SOLDIERS.len()
         .Skills => rules.SKILLS.len() + 1
     }

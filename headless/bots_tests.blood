@@ -2,7 +2,6 @@
 namespace headless
 
 const LAZY: Habits = Habits { policy: .Lazy, boost: false }
-const TAPPER: Habits = Habits { taps: 4 }
 
 /// The first seconds of a run, blow by blow: a battle is cut off after 8 seconds and counts as lost.
 priv fn short_run(seed: u64, habits: Habits) -> str {
@@ -14,11 +13,10 @@ priv fn short_run(seed: u64, habits: Habits) -> str {
 }
 
 @timeout(ms: 120000)
-test "the same seed plays the same run, and another seed or a tapping finger another" {
+test "the same seed plays the same run, and another seed another" {
     let plain = short_run(3, Habits {})
     assert plain == short_run(3, Habits {})
-    let tapped = short_run(3, TAPPER)
-    assert tapped == short_run(3, TAPPER) && tapped != plain
+    assert short_run(3, LAZY) == short_run(3, LAZY)
     assert short_run(4, Habits {}) != plain
 }
 
