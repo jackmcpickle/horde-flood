@@ -1,0 +1,226 @@
+/// Two tunnels meet above one base. Count defenders beyond the junction, before the orcs get there.
+namespace sim
+
+@derive(Copy)
+priv struct Fork {
+    seed: u64
+    left: u64
+    right: u64
+    stem: u64
+    split: u64
+}
+
+priv fn draw_fork(mut t: std.Tape) -> Fork {
+    Fork { seed: t.pick(10000), left: 6 + t.pick(3), right: 18 + t.pick(3), stem: 12 + t.pick(3), split: 28 + t.pick(3) }
+}
+
+/// Four cells abreast. An off-centre base makes the route to one gate longer.
+priv fn tunnels(f: Fork) -> Ground {
+    let rows = ""
+    for y in 0..ROWS {
+        for x in 0..COLS {
+            let arm = (x >= f.left && x < f.left + 4) || (x >= f.right && x < f.right + 4)
+            let road = if y < f.split { arm } else if y < f.split + 4 { x >= f.left && x < f.right + 4 } else { x >= f.stem && x < f.stem + 4 }
+            rows.push(if !road { "#" } else if y == 0 { "S" } else if y == ROWS - 1 { "B" } else { "." })
+        }
+    }
+    Ground.new(rows)
+}
+
+priv fn fork_battle(f: Fork, left: u64, right: u64) -> Battle {
+    let p = plan(0, f.seed)
+    p.pour = 0.0
+    p.troops.truncate(1)
+    p.troops[0].rate = 5.0
+    p.troops[0].stats.hp = 10000.0
+    p.bands[0].stats.hp = 10000.0
+    p.bands[0].stats.speed = 1.0
+    let b = Battle.on_ground(move p, tunnels(f))
+    for i in 0..left + right {
+        let start = if i < left { f.left } else { f.right }
+        let k = if i < left { i } else { i - left }
+        let _ = put_foe(mut b, 0, (start + k % 4).to_f32() * 0.5 + 0.25, 1.25 + (k / 4).to_f32() * 0.4)
+    }
+    move b
+}
+
+priv fn defenders(b: Battle, f: Fork) -> (u64, u64) {
+    let (left, right): (u64, u64) = (0, 0)
+    for i in 0..b.bodies.n {
+        if b.bodies.foe[i] || axis_y(b.bodies.y[i]) + 1 >= f.split { continue }
+        if axis_x(b.bodies.x[i]) < f.right { left += 1 } else { right += 1 }
+    }
+    (left, right)
+}
+
+/// Reproduce the old routing just before each step, including the first one after a refresh.
+priv fn fixed_gates(mut b: Battle) {
+    for c in 0..CELLS {
+        b.hunt.cost[c] = b.up.cost[c]
+        b.hunt.dx[c] = b.up.dx[c]
+        b.hunt.dy[c] = b.up.dy[c]
+    }
+}
+
+/// A road counts only once a soldier is a full cell beyond the junction. Orcs move at one
+/// metre per second, so at ten seconds even the shortest arm is still under attack.
+priv fn both_roads(f: Fork, fixed: bool) -> bool {
+    let b = fork_battle(f, 4, 4)
+    for _ in 0..300u64 {
+        if fixed { fixed_gates(mut b) }
+        b.step()
+        if b.leaked > 0 { return false }
+        let (l, r) = defenders(b, f)
+        if l > 0 && r > 0 { return true }
+    }
+    false
+}
+
+test "fork defenders reach both threatened roads before either leaks" {
+    verify.property(.{ seed: 83, trials: 8, shrink_replays: 4 }) { mut t => both_roads(draw_fork(mut t), false) }
+}
+
+test "fork defenders notice the mistake of always heading for the nearest gate" {
+    let blind = verify.check(.{ seed: 83, trials: 8, shrink_replays: 2 }) { mut t => both_roads(draw_fork(mut t), true) }
+    verify.breaks("the fixed way to the gates", blind, .{}).assert_caught()
+}
+
+priv fn prefer_threat(f: Fork, left: bool) -> bool {
+    let b = fork_battle(f, if left { 6 } else { 0 }, if left { 0 } else { 6 })
+    run(mut b, 300)
+    let (l, r) = defenders(b, f)
+    let there = if left { l } else { r }
+    b.leaked == 0 && there >= 4 && there * 2 > l + r
+}
+
+test "fork defenders send most soldiers to the only road with orcs, on either side" {
+    verify.property(.{ seed: 84, trials: 6, shrink_replays: 3 }) { mut t =>
+        let f = draw_fork(mut t)
+        prefer_threat(f, true) && prefer_threat(f, false)
+    }
+}
+
+/// Count a response once a soldier has turned a full cell away from the stem.
+/// The longer side may still have several metres to go before its bend.
+priv fn at_fork(b: Battle, f: Fork) -> (u64, u64) {
+    let (left, right): (u64, u64) = (0, 0)
+    for i in 0..b.bodies.n {
+        if b.bodies.foe[i] { continue }
+        let x = axis_x(b.bodies.x[i])
+        if axis_y(b.bodies.y[i]) < f.split {
+            if x < f.right { left += 1 } else { right += 1 }
+        } else if x + 1 < f.stem { left += 1 }
+        else if x >= f.stem + 5 { right += 1 }
+    }
+    (left, right)
+}
+
+/// Allow stragglers a second to catch up, but never a whole second of neglect once a squad is across.
+priv fn shares(f: Fork, left: u64, right: u64) -> bool {
+    let b = fork_battle(f, left, right)
+    let alone: u64 = 0
+    for _ in 0..300u64 {
+        b.step()
+        let (l, r) = at_fork(b, f)
+        if (l >= 6 && r == 0) || (r >= 6 && l == 0) { alone += 1 } else { alone = 0 }
+        if alone >= 30 { return false }
+    }
+    let (l, r) = defenders(b, f)
+    l > 0 && r > 0 && b.leaked == 0
+}
+
+test "fork defenders never crowd one road and leave another attack unanswered" {
+    verify.property(.{ seed: 85, trials: 32, shrink_replays: 3 }) { mut t =>
+        shares(draw_fork(mut t), 1 + t.pick(8), 1 + t.pick(8))
+    }
+}
+
+/// Measure real sideways travel, ignoring jostling of less than a cell.
+@derive(Copy)
+priv struct Choice { x: f32, direction: i64 = 0, turns: u64 = 0, through: bool = false }
+
+/// Keep the furthest point reached in the current direction. A reversal counts once
+/// the soldier has walked a full cell back from there.
+priv fn Choice.walk(mut c: Choice, x: f32) {
+    let dx = x - c.x
+    if (c.direction > 0 && dx > 0.0) || (c.direction < 0 && dx < 0.0) { c.x = x; return }
+    if std.f32.abs(dx) < 0.5 { return }
+    if c.direction != 0 { c.turns += 1 }
+    c.direction = if dx > 0.0 { 1 } else { -1 }
+    c.x = x
+}
+
+priv fn decisive(f: Fork) -> bool {
+    let b = fork_battle(f, 4, 4)
+    let first = b.bodies.next_id
+    let choices = Vec.filled<Choice>(12, Choice { x: 0.0 })
+    for _ in 0..300u64 {
+        b.step()
+        for i in 0..b.bodies.n {
+            if b.bodies.foe[i] { continue }
+            let k = (b.bodies.id[i] - first).to_u64()
+            if k >= choices.len() { continue }
+            let x = b.bodies.x[i]
+            if choices[k].through { continue }
+            let y = axis_y(b.bodies.y[i])
+            if y + 1 < f.split { choices[k].through = true; continue }
+            if y >= f.split + 4 { choices[k].x = x; continue }
+            choices[k].walk(x)
+            if choices[k].turns > 2 { return false }
+        }
+    }
+    for c in choices { if !c.through { return false } }
+    true
+}
+
+test "fork defenders on nearly equal roads turn back at most twice and commit" {
+    verify.property(.{ seed: 86, trials: 6, shrink_replays: 3 }) { mut t =>
+        let f = draw_fork(mut t)
+        decisive(Fork { right: 26 - f.left, stem: 13, ..f })
+    }
+}
+
+priv fn replay_fork(f: Fork, left: u64, right: u64) -> bool {
+    let a = fork_battle(f, left, right)
+    let b = fork_battle(f, left, right)
+    let marks: Vec<Mark> = []
+    for _ in 0..300u64 {
+        a.step()
+        b.step()
+        if digest(a, mut marks) != digest(b, mut marks) || a.leaked != b.leaked || a.outcome != b.outcome { return false }
+    }
+    true
+}
+
+test "fork defenders follow the same paths every tick with the same plan and seed" {
+    verify.property(.{ seed: 87, trials: 4, shrink_replays: 2 }) { mut t =>
+        replay_fork(draw_fork(mut t), 1 + t.pick(8), 1 + t.pick(8))
+    }
+}
+
+/// One road has fallen. Its first orc has reached the base, and the next rank is at the
+/// junction. The other patrol still has enemies ahead, beyond its local sight.
+priv fn holds_road(f: Fork, lost_left: bool) -> bool {
+    let b = fork_battle(f, 4, 4)
+    let lost = if lost_left { f.left } else { f.right }
+    let held = if lost_left { f.right } else { f.left }
+    let y = f.split.to_f32() * 0.5
+    for i in 0..4u64 {
+        let _ = put_man(mut b, 0, (held + i).to_f32() * 0.5 + 0.25, y - 1.25)
+        let _ = put_foe(mut b, 0, (lost + i).to_f32() * 0.5 + 0.25, y - 0.25)
+    }
+    let _ = put_foe(mut b, 0, f.stem.to_f32() * 0.5 + 0.75, 19.49)
+    for _ in 0..180u64 {
+        b.step()
+        let (l, r) = defenders(b, f)
+        if (if lost_left { r } else { l }) == 0 { return false }
+    }
+    b.leaked > 0
+}
+
+test "fork defenders keep the other road manned after one road falls" {
+    verify.property(.{ seed: 88, trials: 4, shrink_replays: 2 }) { mut t =>
+        let f = draw_fork(mut t)
+        holds_road(f, true) && holds_road(f, false)
+    }
+}
