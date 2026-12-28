@@ -90,6 +90,60 @@ test "every open cell reaches the base, and the widest orc fits everywhere" {
     }
 }
 
+/// How many roads lie side by side in a row, and how wide the widest is.
+priv fn roads_in(c: [u8], y: u64) -> (u64, u64) {
+    let (roads, widest, run): (u64, u64, u64) = (0, 0, 0)
+    for x in 0..MAP_W {
+        run = if c[y * MAP_W + x] == HASH { 0 } else { run + 1 }
+        if run == 1 { roads += 1 }
+        widest = std.num.max(widest, run)
+    }
+    (roads, widest)
+}
+
+test "no road is less than four cells wide" {
+    for ix in 0..MAPS {
+        let c = cells(ix)
+        // What squares of four by four open cells cover is wide enough.
+        let wide = Vec.filled<bool>(c.len(), false)
+        for y in 0..MAP_H - 3 {
+            for x in 0..MAP_W - 3 {
+                let open = true
+                for k in 0..16u64 { if c[(y + k / 4) * MAP_W + x + k % 4] == HASH { open = false } }
+                if open { for k in 0..16u64 { wide[(y + k / 4) * MAP_W + x + k % 4] = true } }
+            }
+        }
+        for i in 0..c.len() { std.test.assert_eq("cell $i of ${map_name(ix)}", wide[i], c[i] != HASH) }
+    }
+}
+
+test "the maps are tunnels in rock, and most of them branch" {
+    let (open, widest, branching): (u64, u64, u64) = (0, 0, 0)
+    for ix in 0..MAPS {
+        let c = cells(ix)
+        let here: u64 = 0
+        let side: u64 = 0
+        for ch in c { if ch != HASH { here += 1 } }
+        for y in 0..MAP_H {
+            let (roads, wide) = roads_in(c, y)
+            side = std.num.max(side, roads)
+            widest += wide
+        }
+        // More rock than road, give or take, on every single one.
+        assert here * 100 < MAP_W * MAP_H * 55
+        open += here
+        if side > 1 { branching += 1 }
+    }
+    let n = MAPS.to_u64()
+    assert open * 100 < MAP_W * MAP_H * n * 43 && widest < 10 * MAP_H * n
+    assert branching * 3 > n * 2
+    // The first fork comes by level 3.
+    let third = cells(map_for(3))
+    let forks = false
+    for y in 0..MAP_H { if roads_in(third, y).0 > 1 { forks = true } }
+    assert forks
+}
+
 test "every level of a run is somewhere else than the one before, and no two maps are alike" {
     for level in 1..60u32 { assert map_for(level) != map_for(level + 1) && map_for(level) < MAPS }
     for a in 0..MAPS { for b in 0..a { assert map_rows(a) != map_rows(b) && map_name(a) != map_name(b) } }
