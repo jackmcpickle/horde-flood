@@ -1,0 +1,63 @@
+/// The daily quests.
+namespace rules
+
+@derive(Copy, Eq, Show)
+pub enum Goal {
+    Login, Playtime, OrcsKilled, BigOrcsKilled, CashEarned, CashSpent, UnitUpgrades, UnitUnlock
+    SkillsSummoned, SkillsCast, LevelsCleared, ChestsOpened, SkillUpgrades, Prestige, GemsSpent, BoostActivated
+}
+
+pub const GOALS: [Goal; 16] = [
+    .Login, .Playtime, .OrcsKilled, .BigOrcsKilled, .CashEarned, .CashSpent, .UnitUpgrades, .UnitUnlock
+    .SkillsSummoned, .SkillsCast, .LevelsCleared, .ChestsOpened, .SkillUpgrades, .Prestige, .GemsSpent, .BoostActivated
+]
+
+/// Quests in a day: logging in, and four drawn from the rest.
+pub const DAILY: u64 = 5
+pub const QUEST_GEMS: u64 = 5
+pub const DAY_GEMS: u64 = 25
+
+/// How much of it the quest wants. Playtime is in seconds.
+pub fn Goal.target(g: Goal) -> f64 {
+    match g {
+        .Login | .UnitUnlock | .ChestsOpened | .SkillUpgrades | .Prestige | .BoostActivated => 1.0
+        .Playtime => 900.0, .OrcsKilled => 1000.0, .BigOrcsKilled => 50.0, .CashEarned => 20000.0, .CashSpent => 10000.0
+        .UnitUpgrades => 20.0, .SkillsSummoned => 2.0, .SkillsCast => 10.0, .LevelsCleared => 3.0, .GemsSpent => 100.0
+    }
+}
+
+pub fn Goal.text(g: Goal) -> str {
+    match g {
+        .Login => "Come back today", .Playtime => "Play for 15 minutes", .OrcsKilled => "Kill 1,000 orcs"
+        .BigOrcsKilled => "Kill 50 big orcs", .CashEarned => "Earn 20K cash", .CashSpent => "Spend 10K cash"
+        .UnitUpgrades => "Buy 20 unit levels", .UnitUnlock => "Unlock a unit", .SkillsSummoned => "Summon 2 skills"
+        .SkillsCast => "Cast 10 skills", .LevelsCleared => "Clear 3 levels", .ChestsOpened => "Open a chest"
+        .SkillUpgrades => "Level up a skill", .Prestige => "Prestige", .GemsSpent => "Spend 100 gems", .BoostActivated => "Start the Boost"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Progress { Running(f64), Claimed }
+
+@derive(Copy, Eq, Show)
+pub struct Quest {
+    goal: Goal
+    progress: Progress = .Running(0.0)
+}
+
+/// Whether its gems wait to be claimed.
+pub fn Quest.ready(q: Quest) -> bool { if q.progress is .Running(n) { n >= q.goal.target() } else { false } }
+
+/// The quests of a new day. The login is done by being here.
+priv fn draw_quests(mut rng: std.rand.Rng) -> [Quest; 5] {
+    let goals = GOALS
+    let day = [Quest { goal: .Login, progress: .Running(1.0) }; 5]
+    for i in 1..DAILY {
+        let j = rng.range_u64(i, GOALS.len() - 1)
+        let pick = goals[j]
+        goals[j] = goals[i]
+        goals[i] = pick
+        day[i] = Quest { goal: pick }
+    }
+    day
+}
