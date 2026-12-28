@@ -1,0 +1,168 @@
+/// The crown paths: eighteen steps for each soldier, bought in order.
+namespace rules
+
+/// What a step improves. A step replaces an earlier one of the same kind.
+@derive(Copy, Eq, Show)
+pub enum Gain {
+    /// The radius of a blow, in world units.
+    Area
+    /// Multiplies the radius of a blow.
+    Splash
+    Damage, AttackSpeed, Health, Range, Speed, Knockback
+    /// The spread of a cone, in radians.
+    Cone
+    /// Bodies a shot goes through, and shots at once.
+    Pierce, Shots
+}
+
+@derive(Copy, Eq, Show)
+pub struct Step {
+    gain: Gain
+    amount: f64
+    price: u64
+}
+
+pub const STEPS: u32 = 18
+
+/// How far a soldier's path has been bought. Nothing can be bought on a closed one.
+@derive(Copy, Eq, Show)
+pub enum Path {
+    Closed
+    /// So many steps are bought.
+    Open(u32)
+}
+
+/// Crowns to open a soldier's path. The Warrior's is open from the start.
+pub fn Soldier.path_price(s: Soldier) -> u64 {
+    match s {
+        .Warrior => 0, .Archer => 10, .Ninja => 12, .Wizard => 13, .Grenadier => 14
+        .Flamer => 16, .Valkyrie => 17, .Minigunner => 18, .Shocker => 20, .Sapper => 21
+    }
+}
+
+/// What the next purchase on a path is.
+@derive(Copy, Eq, Show)
+pub enum PathNext {
+    Opening { price: u64 }
+    Buying(Step)
+    Finished
+}
+
+pub fn Path.next(p: Path, s: Soldier) -> PathNext {
+    match p {
+        .Closed => .Opening { price: s.path_price() }
+        .Open(n) => if n < STEPS { .Buying(s.path()[n.to_u64()]) } else { .Finished }
+    }
+}
+
+/// Applies the bought steps to a soldier's numbers.
+pub fn Path.improve(p: Path, s: Soldier, mut stats: Stats) {
+    let .Open(bought) = p else { return }
+    let steps = s.path()
+    let base = stats
+    // Each step starts from the unimproved number, so the last of its kind wins.
+    for i in 0..bought.to_u64() {
+        let by = steps[i].amount.to_f32()
+        match steps[i].gain {
+            .Area => { stats.splash = by }
+            .Splash => { stats.splash = base.splash * by }
+            .Damage => { stats.damage = base.damage * by }
+            .AttackSpeed => { stats.interval = base.interval / by }
+            .Health => { stats.hp = base.hp * by }
+            .Range => {
+                stats.aggro = base.aggro * by
+                stats.shot_life = base.shot_life * by
+            }
+            .Speed => { stats.speed = base.speed * by }
+            .Knockback => { stats.knockback = base.knockback * by }
+            .Cone => { stats.spread = by }
+            .Pierce => { stats.pierce = by.to_u32() }
+            .Shots => { stats.shots = by.to_u32() }
+        }
+    }
+}
+
+pub fn Soldier.path(s: Soldier) -> [Step; 18] {
+    match s {
+        .Warrior => [
+            .{ gain: .Area, amount: 0.2, price: 10 }, .{ gain: .Damage, amount: 1.6, price: 11 }, .{ gain: .AttackSpeed, amount: 1.1, price: 12 }
+            .{ gain: .Health, amount: 1.5, price: 13 }, .{ gain: .Damage, amount: 2.5, price: 15 }, .{ gain: .AttackSpeed, amount: 1.2, price: 20 }
+            .{ gain: .Area, amount: 0.3, price: 28 }, .{ gain: .Damage, amount: 4.0, price: 40 }, .{ gain: .AttackSpeed, amount: 1.3, price: 60 }
+            .{ gain: .Health, amount: 2.0, price: 85 }, .{ gain: .Damage, amount: 6.3, price: 120 }, .{ gain: .AttackSpeed, amount: 1.5, price: 170 }
+            .{ gain: .Area, amount: 0.4, price: 250 }, .{ gain: .Damage, amount: 10.0, price: 360 }, .{ gain: .AttackSpeed, amount: 1.7, price: 750 }
+            .{ gain: .Health, amount: 3.0, price: 2700 }, .{ gain: .Damage, amount: 16.0, price: 9900 }, .{ gain: .AttackSpeed, amount: 2.0, price: 36000 }
+        ]
+        .Archer => [
+            .{ gain: .Pierce, amount: 3.0, price: 12 }, .{ gain: .Damage, amount: 1.6, price: 13 }, .{ gain: .AttackSpeed, amount: 1.1, price: 14 }
+            .{ gain: .Shots, amount: 2.0, price: 15 }, .{ gain: .Damage, amount: 2.5, price: 17 }, .{ gain: .AttackSpeed, amount: 1.2, price: 23 }
+            .{ gain: .Pierce, amount: 4.0, price: 35 }, .{ gain: .Damage, amount: 4.0, price: 45 }, .{ gain: .AttackSpeed, amount: 1.3, price: 65 }
+            .{ gain: .Shots, amount: 3.0, price: 95 }, .{ gain: .Damage, amount: 6.3, price: 140 }, .{ gain: .AttackSpeed, amount: 1.5, price: 200 }
+            .{ gain: .Pierce, amount: 5.0, price: 290 }, .{ gain: .Damage, amount: 10.0, price: 420 }, .{ gain: .AttackSpeed, amount: 1.7, price: 870 }
+            .{ gain: .Shots, amount: 4.0, price: 3100 }, .{ gain: .Damage, amount: 16.0, price: 11000 }, .{ gain: .AttackSpeed, amount: 2.0, price: 41000 }
+        ]
+        .Ninja => [
+            .{ gain: .Shots, amount: 2.0, price: 13 }, .{ gain: .Damage, amount: 1.6, price: 14 }, .{ gain: .AttackSpeed, amount: 1.1, price: 16 }
+            .{ gain: .Pierce, amount: 8.0, price: 17 }, .{ gain: .Damage, amount: 2.5, price: 19 }, .{ gain: .AttackSpeed, amount: 1.2, price: 26 }
+            .{ gain: .Shots, amount: 3.0, price: 35 }, .{ gain: .Damage, amount: 4.0, price: 55 }, .{ gain: .AttackSpeed, amount: 1.3, price: 75 }
+            .{ gain: .Pierce, amount: 10.0, price: 110 }, .{ gain: .Damage, amount: 6.3, price: 160 }, .{ gain: .AttackSpeed, amount: 1.5, price: 230 }
+            .{ gain: .Shots, amount: 4.0, price: 330 }, .{ gain: .Damage, amount: 10.0, price: 470 }, .{ gain: .AttackSpeed, amount: 1.7, price: 980 }
+            .{ gain: .Pierce, amount: 14.0, price: 3600 }, .{ gain: .Damage, amount: 16.0, price: 13000 }, .{ gain: .AttackSpeed, amount: 2.0, price: 47000 }
+        ]
+        .Wizard => [
+            .{ gain: .Area, amount: 0.65, price: 14 }, .{ gain: .Damage, amount: 1.6, price: 16 }, .{ gain: .AttackSpeed, amount: 1.1, price: 18 }
+            .{ gain: .Shots, amount: 2.0, price: 19 }, .{ gain: .Damage, amount: 2.5, price: 21 }, .{ gain: .AttackSpeed, amount: 1.2, price: 29 }
+            .{ gain: .Area, amount: 0.8, price: 40 }, .{ gain: .Damage, amount: 4.0, price: 60 }, .{ gain: .AttackSpeed, amount: 1.3, price: 85 }
+            .{ gain: .Shots, amount: 3.0, price: 120 }, .{ gain: .Damage, amount: 6.3, price: 180 }, .{ gain: .AttackSpeed, amount: 1.5, price: 250 }
+            .{ gain: .Area, amount: 1.0, price: 360 }, .{ gain: .Damage, amount: 10.0, price: 520 }, .{ gain: .AttackSpeed, amount: 1.7, price: 1100 }
+            .{ gain: .Shots, amount: 4.0, price: 4000 }, .{ gain: .Damage, amount: 16.0, price: 14000 }, .{ gain: .AttackSpeed, amount: 2.0, price: 52000 }
+        ]
+        .Grenadier => [
+            .{ gain: .Shots, amount: 2.0, price: 16 }, .{ gain: .Damage, amount: 1.6, price: 18 }, .{ gain: .AttackSpeed, amount: 1.1, price: 19 }
+            .{ gain: .Area, amount: 0.7, price: 21 }, .{ gain: .Damage, amount: 2.5, price: 23 }, .{ gain: .AttackSpeed, amount: 1.2, price: 30 }
+            .{ gain: .Shots, amount: 3.0, price: 45 }, .{ gain: .Damage, amount: 4.0, price: 65 }, .{ gain: .AttackSpeed, amount: 1.3, price: 95 }
+            .{ gain: .Area, amount: 0.85, price: 140 }, .{ gain: .Damage, amount: 6.3, price: 190 }, .{ gain: .AttackSpeed, amount: 1.5, price: 280 }
+            .{ gain: .Shots, amount: 4.0, price: 400 }, .{ gain: .Damage, amount: 10.0, price: 580 }, .{ gain: .AttackSpeed, amount: 1.7, price: 1200 }
+            .{ gain: .Area, amount: 1.0, price: 4400 }, .{ gain: .Damage, amount: 16.0, price: 16000 }, .{ gain: .AttackSpeed, amount: 2.0, price: 58000 }
+        ]
+        .Flamer => [
+            .{ gain: .Range, amount: 1.2, price: 18 }, .{ gain: .Damage, amount: 1.6, price: 19 }, .{ gain: .Health, amount: 1.1, price: 21 }
+            .{ gain: .Cone, amount: 0.416, price: 23 }, .{ gain: .Damage, amount: 2.5, price: 26 }, .{ gain: .Health, amount: 1.2, price: 35 }
+            .{ gain: .Range, amount: 1.4, price: 50 }, .{ gain: .Damage, amount: 4.0, price: 70 }, .{ gain: .Health, amount: 1.3, price: 100 }
+            .{ gain: .Cone, amount: 0.512, price: 150 }, .{ gain: .Damage, amount: 6.3, price: 210 }, .{ gain: .Health, amount: 1.5, price: 310 }
+            .{ gain: .Range, amount: 1.7, price: 440 }, .{ gain: .Damage, amount: 10.0, price: 630 }, .{ gain: .Health, amount: 1.7, price: 1300 }
+            .{ gain: .Cone, amount: 0.64, price: 4800 }, .{ gain: .Damage, amount: 16.0, price: 17000 }, .{ gain: .Health, amount: 2.0, price: 63000 }
+        ]
+        .Valkyrie => [
+            .{ gain: .Area, amount: 0.55, price: 19 }, .{ gain: .Damage, amount: 1.6, price: 21 }, .{ gain: .AttackSpeed, amount: 1.1, price: 23 }
+            .{ gain: .Health, amount: 1.5, price: 25 }, .{ gain: .Damage, amount: 2.5, price: 28 }, .{ gain: .AttackSpeed, amount: 1.2, price: 35 }
+            .{ gain: .Area, amount: 0.65, price: 55 }, .{ gain: .Damage, amount: 4.0, price: 75 }, .{ gain: .AttackSpeed, amount: 1.3, price: 110 }
+            .{ gain: .Health, amount: 2.0, price: 160 }, .{ gain: .Damage, amount: 6.3, price: 230 }, .{ gain: .AttackSpeed, amount: 1.5, price: 330 }
+            .{ gain: .Area, amount: 0.8, price: 480 }, .{ gain: .Damage, amount: 10.0, price: 690 }, .{ gain: .AttackSpeed, amount: 1.7, price: 1400 }
+            .{ gain: .Health, amount: 3.0, price: 5200 }, .{ gain: .Damage, amount: 16.0, price: 19000 }, .{ gain: .AttackSpeed, amount: 2.0, price: 68000 }
+        ]
+        .Minigunner => [
+            .{ gain: .Range, amount: 1.15, price: 20 }, .{ gain: .Damage, amount: 1.6, price: 23 }, .{ gain: .Health, amount: 1.1, price: 25 }
+            .{ gain: .Shots, amount: 2.0, price: 27 }, .{ gain: .Damage, amount: 2.5, price: 30 }, .{ gain: .Health, amount: 1.2, price: 40 }
+            .{ gain: .Range, amount: 1.3, price: 60 }, .{ gain: .Damage, amount: 4.0, price: 85 }, .{ gain: .Health, amount: 1.3, price: 120 }
+            .{ gain: .Shots, amount: 3.0, price: 170 }, .{ gain: .Damage, amount: 6.3, price: 250 }, .{ gain: .Health, amount: 1.5, price: 360 }
+            .{ gain: .Range, amount: 1.5, price: 520 }, .{ gain: .Damage, amount: 10.0, price: 740 }, .{ gain: .Health, amount: 1.7, price: 1500 }
+            .{ gain: .Shots, amount: 4.0, price: 5600 }, .{ gain: .Damage, amount: 16.0, price: 20000 }, .{ gain: .Health, amount: 2.0, price: 74000 }
+        ]
+        .Shocker => [
+            .{ gain: .Area, amount: 0.9, price: 22 }, .{ gain: .Damage, amount: 1.6, price: 24 }, .{ gain: .AttackSpeed, amount: 1.1, price: 27 }
+            .{ gain: .Shots, amount: 2.0, price: 29 }, .{ gain: .Damage, amount: 2.5, price: 30 }, .{ gain: .AttackSpeed, amount: 1.2, price: 45 }
+            .{ gain: .Area, amount: 1.05, price: 60 }, .{ gain: .Damage, amount: 4.0, price: 90 }, .{ gain: .AttackSpeed, amount: 1.3, price: 130 }
+            .{ gain: .Shots, amount: 3.0, price: 190 }, .{ gain: .Damage, amount: 6.3, price: 270 }, .{ gain: .AttackSpeed, amount: 1.5, price: 380 }
+            .{ gain: .Area, amount: 1.25, price: 550 }, .{ gain: .Damage, amount: 10.0, price: 800 }, .{ gain: .AttackSpeed, amount: 1.7, price: 1700 }
+            .{ gain: .Shots, amount: 4.0, price: 6000 }, .{ gain: .Damage, amount: 16.0, price: 22000 }, .{ gain: .AttackSpeed, amount: 2.0, price: 79000 }
+        ]
+        .Sapper => [
+            .{ gain: .Splash, amount: 1.15, price: 23 }, .{ gain: .Damage, amount: 1.6, price: 26 }, .{ gain: .Splash, amount: 1.3, price: 28 }
+            .{ gain: .Speed, amount: 1.25, price: 30 }, .{ gain: .Damage, amount: 2.5, price: 35 }, .{ gain: .Knockback, amount: 1.25, price: 45 }
+            .{ gain: .Splash, amount: 1.45, price: 65 }, .{ gain: .Damage, amount: 4.0, price: 95 }, .{ gain: .Splash, amount: 1.6, price: 140 }
+            .{ gain: .Speed, amount: 1.5, price: 200 }, .{ gain: .Damage, amount: 6.3, price: 290 }, .{ gain: .Knockback, amount: 1.5, price: 410 }
+            .{ gain: .Splash, amount: 1.8, price: 590 }, .{ gain: .Damage, amount: 10.0, price: 850 }, .{ gain: .Splash, amount: 2.0, price: 1800 }
+            .{ gain: .Speed, amount: 2.0, price: 6400 }, .{ gain: .Damage, amount: 16.0, price: 23000 }, .{ gain: .Knockback, amount: 2.0, price: 85000 }
+        ]
+    }
+}

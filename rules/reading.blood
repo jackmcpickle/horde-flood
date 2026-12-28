@@ -1,0 +1,192 @@
+/// Reading the lines of a save, and refusing a profile that no game could have reached.
+namespace rules
+
+/// The value of a line can't be read. `Profile.decode` says which line.
+@derive(Copy)
+priv struct Unreadable {}
+
+priv fn number(s: str) -> u64 fails { Unreadable } { std.num.parse_u64(s) catch { _ => fail Unreadable {} } }
+priv fn small(s: str) -> u32 fails { Unreadable } { std.num.parse_u32(s) catch { _ => fail Unreadable {} } }
+
+/// An f64 from its bits: finite and never negative.
+priv fn amount(s: str) -> f64 fails { Unreadable } {
+    let x = std.f64.from_bits(std.num.parse_u64_radix(s, 16) catch { _ => fail Unreadable {} })
+    if x >= 0.0 && x <= MAX_CASH { x } else { fail Unreadable {} }
+}
+
+/// The two halves of `a:b`.
+priv fn halves(s: str) -> (str, str) fails { Unreadable } {
+    let parts = s.split(":")
+    if parts.len() != 2 { fail Unreadable {} }
+    (parts[0].clone(), parts[1].clone())
+}
+
+priv fn soldier(s: str) -> Soldier fails { Unreadable } {
+    for kind in SOLDIERS { if kind.name() == s { return kind } }
+    fail Unreadable {}
+}
+
+/// The words of a value that must have exactly `n`.
+priv fn words(s: str, n: u64) -> Vec<str> fails { Unreadable } {
+    let out = s.split(" ")
+    if out.len() == n { out } else { fail Unreadable {} }
+}
+
+priv fn read_line(mut p: Profile, key: str, value: str) fails { Unreadable } {
+    match key {
+        "cash" => { p.cash = amount(value)? }
+        "run_gold" => { p.run_gold = amount(value)? }
+        "rate" => { p.rate = amount(value)? }
+        "fresh_gold" => { p.fresh_gold = amount(value)? }
+        "away" => { p.away = amount(value)? }
+        "crowns" => { p.crowns = number(value)? }
+        "gems" => { p.gems = number(value)? }
+        "level" => { p.level = small(value)? }
+        "peak" => { p.peak = small(value)? }
+        "zone" => { p.zone = small(value)? }
+        "cleared" => {
+            p.cleared.clear()
+            for w in value.split(" ") { p.cleared.push(small(w)?) }
+        }
+        "army" => {
+            p.army.clear()
+            for w in value.split(" ") {
+                let (kind, level) = halves(w)?
+                p.army.push(Row { kind: soldier(kind)?, level: small(level)? })
+            }
+        }
+        "offer" => { p.offer = read_offer(value.split(" "))? }
+        "revealed" => { p.revealed = small(value)? }
+        // Fewer ranks than there are upgrades is an older save.
+        "ranks" => {
+            let ranks = value.split(" ")
+            if ranks.len() > UPGRADES.len() { fail Unreadable {} }
+            for i in 0..ranks.len() { p.ranks[i] = small(ranks[i])? }
+        }
+        "paths" => {
+            let all = words(value, SOLDIERS.len())?
+            for i in 0..all.len() { p.paths[i] = if all[i] == "-" { .Closed } else { .Open(small(all[i])?) } }
+        }
+        "skills" => {
+            let all = words(value, SKILLS.len())?
+            for i in 0..all.len() { p.skills[i] = read_mastery(all[i])? }
+        }
+        "summons" => { p.summons = number(value)? }
+        "slots" => {
+            p.slots.clear()
+            for w in value.split(" ") { p.slots.push(if w == "-" { .None } else { .Some(SKILLS[below(w, SKILLS.len())?]) }) }
+        }
+        "quests" => {
+            let all = words(value, DAILY)?
+            for i in 0..all.len() { p.quests[i] = read_quest(all[i])? }
+        }
+        "day" => { p.day = number(value)? }
+        "chests" => { p.chests = small(value)? }
+        "chest_wait" => { p.chest_wait = amount(value)? }
+        "boost" => { p.boost = amount(value)? }
+        "seen" => { p.seen = number(value)? }
+        "luck" => { p.luck = number(value)? }
+        _ => { fail Unreadable {} }
+    }
+}
+
+/// A place in a table with `n` rows.
+priv fn below(s: str, n: u64) -> u64 fails { Unreadable } {
+    let i = number(s)?
+    if i < n { i } else { fail Unreadable {} }
+}
+
+priv fn read_offer(w: Vec<str>) -> Offer fails { Unreadable } {
+    if w.len() == 1 && w[0] == "full" { return .Full }
+    if w.len() == 2 && w[0] == "one" { return .One(soldier(w[1])?) }
+    if w.len() != 3 || (w[0] != "fresh" && w[0] != "rerolled") { fail Unreadable {} }
+    .Two { a: soldier(w[1])?, b: soldier(w[2])?, reroll: w[0] == "fresh" }
+}
+
+priv fn read_mastery(w: str) -> Mastery fails { Unreadable } {
+    if w == "-" { return .Unknown }
+    let (level, copies) = halves(w)?
+    .Known { level: small(level)?, copies: small(copies)? }
+}
+
+priv fn read_quest(w: str) -> Quest fails { Unreadable } {
+    let (goal, progress) = halves(w)?
+    let goal = GOALS[below(goal, GOALS.len())?]
+    if progress == "claimed" { return Quest { goal, progress: .Claimed } }
+    Quest { goal, progress: .Running(amount(progress)?) }
+}
+
+/// The key of the first thing in a profile that breaks a rule every action keeps.
+priv fn impossible(p: Profile) -> Option<str> {
+    if p.crowns > MAX_TREASURE { return .Some("crowns") }
+    if p.gems > MAX_TREASURE { return .Some("gems") }
+    if p.peak == 0 || p.peak > MAX_LEVEL { return .Some("peak") }
+    if p.level == 0 || p.level > p.peak { return .Some("level") }
+    if !sound_zones(p.cleared) { return .Some("cleared") }
+    if p.zone == 0 || p.zone > p.zones_open() { return .Some("zone") }
+    if p.revealed < OPEN_UPGRADES || p.revealed.to_u64() > UPGRADES.len() { return .Some("revealed") }
+    for u in UPGRADES { if p.rank(u) > (if p.is_revealed(u) { u.max() } else { 0 }) { return .Some("ranks") } }
+    if !sound_army(p) { return .Some("army") }
+    if !sound_offer(p) { return .Some("offer") }
+    for path in p.paths { if path is .Open(n) { if n > STEPS { return .Some("paths") } } }
+    if p.path(.Warrior) is .Closed { return .Some("paths") }
+    for m in p.skills { if m is .Known { level, copies } { if level == 0 || level > MAX_SKILL_LEVEL || copies > MAX_COPIES { return .Some("skills") } } }
+    if p.summons > MAX_TREASURE { return .Some("summons") }
+    if !sound_slots(p) { return .Some("slots") }
+    if !sound_quests(p.quests) { return .Some("quests") }
+    if p.chests > CHESTS_A_DAY { return .Some("chests") }
+    if p.chest_wait > CHEST_SECONDS { return .Some("chest_wait") }
+    if p.boost > BOOST_FULL { return .Some("boost") }
+    .None
+}
+
+/// A zone is open when level 20 of the one before was cleared, and only then.
+priv fn sound_zones(cleared: [u32]) -> bool {
+    if cleared.len() == 0 || cleared.len() > MAX_ZONE.to_u64() { return false }
+    for i in 0..cleared.len() {
+        let last = i + 1 == cleared.len()
+        if cleared[i] > MAX_LEVEL { return false }
+        if last && i + 1 == MAX_ZONE.to_u64() { continue }
+        if (cleared[i] >= ZONE_LEVELS) == last { return false }
+    }
+    true
+}
+
+/// The Warrior first, nobody twice, and no more units than slots.
+priv fn sound_army(p: Profile) -> bool {
+    if p.army.len() == 0 || p.army.len() > p.unit_slots() || p.army[0].kind != .Warrior { return false }
+    for i in 0..p.army.len() {
+        if p.army[i].level == 0 || p.army[i].level > MAX_UNIT_LEVEL { return false }
+        for j in 0..i { if p.army[i].kind == p.army[j].kind { return false } }
+    }
+    true
+}
+
+/// An offer stands exactly while a slot is free, and only of units not in the army.
+priv fn sound_offer(p: Profile) -> bool {
+    let left = SOLDIERS.len() - p.army.len()
+    match p.offer {
+        .Full => p.army.len() == p.unit_slots()
+        .One(a) => p.army.len() < p.unit_slots() && left == 1 && !in_army(p, a)
+        .Two { a, b, reroll } => p.army.len() < p.unit_slots() && a != b && !in_army(p, a) && !in_army(p, b) && (left > 2 || !reroll)
+    }
+}
+
+priv fn sound_slots(p: Profile) -> bool {
+    if p.slots.len() == 0 || p.slots.len() > 3 { return false }
+    for i in 0..p.slots.len() {
+        let .Some(s) = p.slots[i] else { continue }
+        if p.mastery(s) is .Unknown { return false }
+        for j in 0..i { if p.slots[j] == .Some(s) { return false } }
+    }
+    true
+}
+
+priv fn sound_quests(quests: [Quest; 5]) -> bool {
+    if quests[0].goal != .Login { return false }
+    for i in 0..DAILY {
+        for j in 0..i { if quests[i].goal == quests[j].goal { return false } }
+        if quests[i].progress is .Running(n) { if n > quests[i].goal.target() { return false } }
+    }
+    true
+}

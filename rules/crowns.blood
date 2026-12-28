@@ -1,0 +1,84 @@
+/// Crowns: earning them with a prestige, and spending them on upgrades and unit paths.
+namespace rules
+
+/// The next upgrade to reveal.
+pub fn Profile.next_reveal(p: Profile) -> Option<Upgrade> {
+    if p.revealed.to_u64() < UPGRADES.len() { .Some(UPGRADES[p.revealed.to_u64()]) } else { .None }
+}
+
+pub fn Profile.reveal(mut p: Profile) -> Upgrade fails { Refusal } {
+    let .Some(u) = p.next_reveal() else { fail .AllRevealed }
+    pay_crowns(mut p, u.reveal_price())?
+    p.revealed += 1
+    u
+}
+
+/// Buys the next rank of a general upgrade.
+pub fn Profile.buy_upgrade(mut p: Profile, u: Upgrade) fails { Refusal } {
+    if !p.is_revealed(u) { fail .StillHidden }
+    let .Some(price) = u.price(p.rank(u)) else { fail .Maxed }
+    pay_crowns(mut p, price)?
+    p.ranks[u.ix()] += 1
+    // A new unit slot brings an offer with it.
+    refresh_offer(mut p)
+}
+
+/// What comes next on a soldier's path.
+pub fn Profile.path_next(p: Profile, s: Soldier) -> PathNext { p.path(s).next(s) }
+
+pub fn Profile.open_path(mut p: Profile, s: Soldier) fails { Refusal } {
+    let .Opening { price } = p.path_next(s) else { fail .PathOpen }
+    pay_crowns(mut p, price)?
+    p.paths[s.ix()] = .Open(0)
+}
+
+/// Buys the next step of a soldier's path.
+pub fn Profile.buy_step(mut p: Profile, s: Soldier) -> Step fails { Refusal } {
+    let .Open(bought) = p.path(s) else { fail .PathClosed }
+    let .Buying(step) = p.path_next(s) else { fail .Maxed }
+    pay_crowns(mut p, step.price)?
+    p.paths[s.ix()] = .Open(bought + 1)
+    step
+}
+
+/// The crowns a prestige would pay now; 0 before level 10. Unclaimed offline cash counts too.
+pub fn Profile.crowns_due(p: Profile) -> u64 {
+    if p.peak < PRESTIGE_LEVEL { return 0 }
+    // Doubled for everyone, as the reference does for watching an ad.
+    let blessed: u64 = (if p.has(.DoubleCrowns) { 2 } else { 1 }) * (if p.has(.TripleCrowns) { 3 } else { 1 })
+    crowns_for(p.run_gold + p.away) * 2 * blessed
+}
+
+/// Trades the run for crowns and starts again in the same zone.
+pub fn Profile.prestige(mut p: Profile) -> u64 fails { Refusal } {
+    if p.peak < PRESTIGE_LEVEL { fail .LevelTooLow }
+    let zone = p.zone
+    restart(mut p, zone)
+}
+
+/// Starts again in another open zone. Pays like a prestige, which is nothing before level 10.
+pub fn Profile.travel(mut p: Profile, zone: u32) -> u64 fails { Refusal } {
+    if zone == p.zone { fail .AlreadyThere }
+    if zone == 0 || zone > p.zones_open() { fail .ZoneClosed }
+    restart(mut p, zone)
+}
+
+/// Pays the crowns due and resets what a run is made of: cash, army, level and income.
+priv fn restart(mut p: Profile, zone: u32) -> u64 {
+    let due = p.crowns_due()
+    add_crowns(mut p, due)
+    if due > 0 { tally(mut p, .Prestige, 1.0) }
+    p.cash = 0.0
+    p.run_gold = 0.0
+    p.rate = 0.0
+    p.fresh_gold = 0.0
+    p.away = 0.0
+    p.level = 1
+    p.peak = 1
+    p.zone = zone
+    p.army.truncate(1)
+    p.army[0].level = 1
+    p.offer = .Full
+    refresh_offer(mut p)
+    due
+}

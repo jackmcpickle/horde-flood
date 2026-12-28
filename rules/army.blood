@@ -1,0 +1,94 @@
+/// Spending cash: unit levels, and the units on offer.
+namespace rules
+
+/// How many levels one press buys.
+@derive(Copy, Eq, Show)
+pub enum Lot { One, Ten, Max }
+
+/// What a press of the buy button would do for the unit in `slot`. One and Ten say what they cost even
+/// when the cash is short; Max is what the cash pays for, and at least one level.
+pub fn Profile.quote(p: Profile, slot: u64, lot: Lot) -> Quote fails { Refusal } {
+    if slot >= p.army.len() { fail .NoSuchRow }
+    let level = p.army[slot].level
+    if level >= MAX_UNIT_LEVEL { fail .Maxed }
+    match lot {
+        .One => affordable(slot, level, MAX_CASH, 1)
+        .Ten => affordable(slot, level, MAX_CASH, 10)
+        .Max => {
+            let q = affordable(slot, level, p.cash, MAX_UNIT_LEVEL)
+            if q.levels > 0 { q } else { affordable(slot, level, MAX_CASH, 1) }
+        }
+    }
+}
+
+/// Buys levels for the unit in `slot`, all of the lot or none. Each new star pays a gem.
+pub fn Profile.buy_levels(mut p: Profile, slot: u64, lot: Lot) -> Quote fails { Refusal } {
+    let q = p.quote(slot, lot)?
+    pay_cash(mut p, q.price)?
+    let before = p.army[slot].level
+    p.army[slot].level = before + q.levels
+    add_gems(mut p, (stars(before + q.levels) - stars(before)).to_u64())
+    tally(mut p, .UnitUpgrades, q.levels.to_f64())
+    q
+}
+
+/// What the unit on offer costs; nothing when every slot is taken.
+pub fn Profile.offer_price(p: Profile) -> Option<f64> {
+    if p.offer is .Full { .None } else { .Some(unlock_price(p.army.len())) }
+}
+
+/// Takes one of the units on offer into the army.
+pub fn Profile.take_unit(mut p: Profile, kind: Soldier) fails { Refusal } {
+    let offered = match p.offer { .Full => false, .One(a) => a == kind, .Two { a, b, .. } => a == kind || b == kind }
+    if !offered { fail .NotOffered }
+    let price = unlock_price(p.army.len())
+    pay_cash(mut p, price)?
+    p.army.push(Row { kind })
+    p.offer = .Full
+    refresh_offer(mut p)
+    tally(mut p, .UnitUnlock, 1.0)
+}
+
+/// Swaps the two units on offer for others, once for each offer.
+pub fn Profile.reroll(mut p: Profile) fails { Refusal } {
+    let .Two { a, b, reroll: true } = p.offer else { fail .NoReroll }
+    let rest = units_left(p)
+    // Those just turned down come back only when too few others are left.
+    let others = [s for s in rest if s != a && s != b]
+    let rng = draw_luck(mut p)
+    let first = others[rng.below(others.len())]
+    let second = pick_other(mut rng, if others.len() > 1 { others } else { rest }, first)
+    p.offer = .Two { a: first, b: second, reroll: false }
+}
+
+/// The soldiers not in the army.
+priv fn units_left(p: Profile) -> Vec<Soldier> {
+    [s for s in SOLDIERS if !in_army(p, s)]
+}
+
+priv fn in_army(p: Profile, kind: Soldier) -> bool {
+    for row in p.army { if row.kind == kind { return true } }
+    false
+}
+
+/// One of `from` that is not `taken`. `from` holds `taken` and at least one more.
+priv fn pick_other(mut rng: std.rand.Rng, from: [Soldier], taken: Soldier) -> Soldier {
+    let at = rng.below(from.len())
+    if from[at] == taken { from[(at + 1) % from.len()] } else { from[at] }
+}
+
+/// Makes an offer if a slot is free and none is standing.
+priv fn refresh_offer(mut p: Profile) {
+    if !(p.offer is .Full) || p.army.len() >= p.unit_slots() { return }
+    let rest = units_left(p)
+    let rng = draw_luck(mut p)
+    p.offer = match rest.len() {
+        0 => .Full
+        1 => .One(rest[0])
+        n => {
+            let a = rest[rng.below(n)]
+            // With only two left a reroll would change nothing.
+            .Two { a, b: pick_other(mut rng, rest, a), reroll: n > 2 }
+        }
+    }
+}
