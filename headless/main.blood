@@ -199,13 +199,13 @@ priv fn line(o: Options, job: u64) -> str {
 
 priv fn Options.tune_levels(o: Options) -> Vec<u32> { if o.level is .Some(l) { [l] } else { [5, 8] } }
 
-/// Life in seconds, fights and down as shares of it, blows a soldier, orcs' worth of damage a blow, kills a soldier.
+/// Life in seconds, fights and standing about as shares of it, blows a soldier, orcs' worth of damage a blow, kills a soldier.
 priv fn watch_line(o: Options, s: rules.Soldier) -> str {
     let w = watch(s, o.map ?? 0, o.level ?? 10, o.seed, 3.0 * o.wealth, o.limit, o.habits.scale)
     let n = std.f64.max(w.soldiers, 1.0)
     row(s.name(), [
         if w.won { "yes" } else { "no" }, tenths(w.seconds), percent(w.line), tenths(w.lived / n), percent(w.fought / w.lived)
-        percent(w.down / w.lived), tenths(w.blows / n), hundredths(w.dealt / std.f64.max(w.due, 1.0)), tenths(w.kills / n)
+        percent(w.idle / w.lived), tenths(w.blows / n), hundredths(w.dealt / std.f64.max(w.due, 1.0)), tenths(w.kills / n)
     ])
 }
 
@@ -251,7 +251,7 @@ priv fn heading(o: Options) -> str {
         }
         .Check => row("", ["level $l" for l in 1..=5u32])
         .Maps => row("map", ["flow", "won", "broke", "seconds", "hurt", "killed"])
-        .Watch => row("unit", ["won", "seconds", "line", "life", "fights", "down", "blows", "hits", "kills"])
+        .Watch => row("unit", ["won", "seconds", "line", "life", "fights", "idle", "blows", "hits", "kills"])
         .Units | .Skills => {
             let cells: Vec<str> = if o.map is .Some(m) { ["map $m"] } else { ["map $m" for m in SAMPLE] }
             cells.push("mean")

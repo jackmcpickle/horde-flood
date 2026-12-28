@@ -6,10 +6,10 @@ namespace headless
 pub struct Watch {
     won: bool
     seconds: f64
-    /// Seconds lived by all soldiers: in all, with an enemy in reach, and down.
+    /// Seconds lived by all soldiers: in all, with an enemy in reach, and standing about.
     lived: f64 = 0.0
     fought: f64 = 0.0
-    down: f64 = 0.0
+    idle: f64 = 0.0
     blows: f64 = 0.0
     /// Health points the orcs lost, and what the same blows would do with one orc hit in full by each.
     dealt: f64 = 0.0
@@ -60,8 +60,8 @@ pub fn watch(kind: rules.Soldier, map: u32, level: u32, seed: u64, rate: f64, li
                 continue
             }
             w.lived += dt
-            if b.crowd.firm[i] { w.fought += dt }
-            if b.bodies.stun[i] > 0.0 { w.down += dt }
+            let pace = b.bodies.vx[i] * b.bodies.vx[i] + b.bodies.vy[i] * b.bodies.vy[i]
+            if b.crowd.firm[i] { w.fought += dt } else if pace < 0.09 { w.idle += dt }
             if id < wait.len() && b.bodies.cool[i] > wait[id] {
                 w.blows += 1.0
                 w.due += s.damage.to_f64()
