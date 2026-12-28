@@ -1,0 +1,407 @@
+/// The rules of docs/balance.md, "Blows": how damage lands, spills and shoves. `dummies`, `lost` and `Layout` live
+/// in fight_tests.blood and twins_tests.blood.
+namespace sim
+
+/// Orcs in a file up the lane from (7, 9), all but touching.
+priv fn file_of(mut b: Battle, n: u64) -> Vec<u32> { [put_foe(mut b, 0, 7.0, 9.0 - k.to_f32() * 0.3) for k in 0..n] }
+
+test "a blow with damage to spare goes on to the orcs behind, and wastes nothing" {
+    let b = dummies(3.0)
+    let ids = file_of(mut b, 5)
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: Spot { x: 7.0, y: 9.4 }, damage: 10.0 })
+    // Three times three health, and one point for the fourth.
+    assert b.killed == 3 && b.foes == 2 && b.events.len() == 3
+    assert lost(b, ids[3], 3.0) == 1.0 && lost(b, ids[4], 3.0) == 0.0
+}
+
+test "a blow goes on through three more at most, and not over a gap" {
+    let b = dummies(3.0)
+    let _ = file_of(mut b, 7)
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: MIDDLE, damage: 1000.0 })
+    assert b.killed == 4
+    let far = dummies(3.0)
+    let _ = put_foe(mut far, 0, 7.0, 9.0)
+    // 0.28 to touch, and a little more than 0.3 on top.
+    let _ = put_foe(mut far, 0, 7.0, 8.41)
+    far.grid.sort(far.bodies)
+    far.cut(0, Hit { from: MIDDLE, damage: 1000.0 })
+    assert far.killed == 1
+}
+
+test "a strong warrior cuts through a file, a strong arrow through more than it pierces" {
+    for (troop, y) in [(0u64, 9.35f32), (1, 10.5)] {
+        let b = dummies(3.0)
+        b.stats[b.troop_row(troop)].damage = 12.0
+        b.stats[b.troop_row(troop)].pierce = 1
+        b.stats[b.troop_row(troop)].spread = 0.0
+        let _ = file_of(mut b, 6)
+        let _ = put_man(mut b, troop, 7.0, y)
+        b.stats[b.troop_row(troop)].interval = 100.0
+        b.bodies.cool[6] = 0.0
+        run(mut b, 15)
+        assert b.killed == 4
+    }
+}
+
+test "an orc's blow goes on through the ranks as well" {
+    let b = still(RANGE)
+    for s in mut b.stats { s.speed = 0.0 }
+    b.stats[0].damage = 65.0
+    let ids = [put_man(mut b, 0, 7.0, 10.0 + k.to_f32() * 0.3) for k in 0..4u64]
+    let _ = put_foe(mut b, 0, 7.0, 9.7)
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: Spot { x: 7.0, y: 9.7 }, damage: 65.0 })
+    assert b.fallen == 2 && lost(b, ids[2], 30.0) == 5.0 && lost(b, ids[3], 30.0) == 0.0
+}
+
+test "against an orc that is down, half the damage kills and the rest goes on" {
+    let b = dummies(10.0)
+    let ids = file_of(mut b, 2)
+    b.bodies.stun[0] = 1.0
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: MIDDLE, damage: 8.0 })
+    assert b.killed == 1 && lost(b, ids[1], 10.0) == 3.0
+}
+
+// Against a slow twin.
+
+/// The body that a drawn blow starts at, and its damage.
+priv fn first_struck(l: Layout) -> u64 { l.salt % std.num.max(l.pins.len(), 1) }
+priv fn heft(l: Layout) -> f32 { 1.0 + (l.salt * 7 % 160).to_f32() }
+
+/// A crowd with something to strike, weak enough that blows go on.
+priv fn draw_struck(mut t: std.Tape) -> Layout {
+    let l = draw_layout(mut t)
+    if l.pins.is_empty() { t.reject() }
+    move l
+}
+priv fn set_weak(l: Layout) -> Battle {
+    let b = set(l)
+    for i in 0..b.bodies.n { b.bodies.hp[i] = 5.0 + (i % 7).to_f32() * 4.0 }
+    move b
+}
+priv fn healths(b: Battle) -> Close { Close { v: [fmax(b.bodies.hp[i], 0.0) for i in 0..b.bodies.n] } }
+
+priv fn cuts(l: Layout) -> Close {
+    let b = set_weak(l)
+    if l.pins.is_empty() { return healths(b) }
+    b.cut(first_struck(l), Hit { from: MIDDLE, damage: heft(l) })
+    healths(b)
+}
+
+/// Looks at everybody for each of the four, and takes health by hand.
+priv fn cuts_twin(l: Layout) -> Close {
+    let b = set_weak(l)
+    if l.pins.is_empty() { return healths(b) }
+    let at = first_struck(l)
+    let left = heft(l)
+    for _ in 0..4u64 {
+        let takes = fmin(left, b.bodies.hp[at])
+        b.bodies.hp[at] -= takes
+        left -= takes
+        if left <= 0.0 || b.bodies.hp[at] > 0.0 { break }
+        let next = at
+        let best: f32 = 0.3
+        for i in 0..b.bodies.n {
+            if b.bodies.foe[i] != b.bodies.foe[at] || b.bodies.hp[i] <= 0.0 { continue }
+            let gap = std.f32.sqrt(near2(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[at], y: b.bodies.y[at] })) - b.bodies.r[at] - b.bodies.r[i]
+            // They were put there in the order of their ids.
+            if gap < best || (gap == best && next == at) {
+                best = gap
+                next = i
+            }
+        }
+        if next == at { break }
+        at = next
+    }
+    healths(b)
+}
+
+test "a blow goes on to the same bodies that a slow search finds" {
+    verify.compare<Layout, Close>(.{ name: "spill", seed: 21, trials: 100 }, { mut t: std.Tape => draw_struck(mut t) }, { l: Layout => cuts(l) }, { l: Layout => cuts_twin(l) })
+}
+
+/// What is left after a kill is lost.
+priv fn wasteful(l: Layout) -> Close {
+    let b = set_weak(l)
+    if l.pins.is_empty() { return healths(b) }
+    b.hurt(first_struck(l), Hit { from: MIDDLE, damage: heft(l) })
+    healths(b)
+}
+
+// Orcs that turn on soldiers.
+
+/// How far left an orc has gone after a while, with a soldier standing at `x` beside its road or with nobody.
+priv fn led_astray(x: Option<f32>) -> f32 {
+    let b = still(RANGE)
+    for t in 0..9u64 { b.stats[b.troop_row(t)] = rules.Stats { speed: 0.0, aggro: 0.0, ..b.stats[b.troop_row(t)] } }
+    let orc = put_foe(mut b, 0, 7.0, 3.0)
+    if x is .Some(at) { let _ = put_man(mut b, 0, at, 3.0) }
+    run(mut b, 30)
+    if who(b, orc) is .Some(i) { 7.0 - b.bodies.x[i] } else { 0.0 }
+}
+
+test "an orc leaves its road for a soldier it can see 2.5 metres off, and not for one out of its aggro range" {
+    let road = led_astray(.None)
+    assert led_astray(.Some(4.5)) > road + 0.4
+    assert led_astray(.Some(2.6)) == road
+}
+
+/// Whether every orc that knows of a soldier in its aggro range, sees him and can't reach him walks straight at
+/// him. The bug has them keep to their road until he is near.
+priv fn all_turn(l: Layout, timid: bool) -> bool {
+    let b = set(l)
+    for v in mut b.bodies.cool { v = 100.0 }
+    let after = targets_twin(b)
+    b.think()
+    for i in 0..b.bodies.n {
+        // Throwers stop to throw instead.
+        if !b.bodies.foe[i] || after[i] == 0 || b.bodies.row[i] == 1 { continue }
+        let s = b.stats[b.bodies.row[i].to_u64()]
+        let t = (after[i] - 1).to_u64()
+        let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+        let him = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
+        let d = between(me, him)
+        if d >= s.aggro || d < 1.0 || !b.ground.sees(me, him) { continue }
+        if timid && d > 1.4 {
+            let road = b.down.dir(b.ground, me.x, me.y)
+            b.crowd.wx[i] = road.x * s.speed
+            b.crowd.wy[i] = road.y * s.speed
+        }
+        let way = towards(me, him)
+        if std.f32.abs(b.crowd.wx[i] - way.x * s.speed) > 0.001 || std.f32.abs(b.crowd.wy[i] - way.y * s.speed) > 0.001 { return false }
+    }
+    true
+}
+
+test "every orc goes straight for the soldier it is after" {
+    verify.property(.{ name: "aggro", seed: 22, trials: 40 }) { mut t => all_turn(draw_layout(mut t), false) }
+}
+
+// Lobs.
+
+test "a lob falls on the thickest pack behind the front, but no deeper than the thrower can lob" {
+    for (y, struck) in [(8.2f32, true), (6.8, false)] {
+        let b = dummies(1000.0)
+        // Nearest 2.1 metres off; the pack 2.8 metres off, or 4.2 with a depth of 1.2.
+        let _ = put_foe(mut b, 0, 7.1, 8.9)
+        let pack = [put_foe(mut b, 0, 7.1, y), put_foe(mut b, 0, 7.3, y), put_foe(mut b, 0, 7.2, y - 0.2)]
+        let _ = put_man(mut b, 2, 7.1, 10.8)
+        b.stats[b.troop_row(2)].speed = 0.0
+        b.bodies.cool[4] = 0.0
+        run(mut b, 30)
+        for id in pack { assert (lost(b, id, 1000.0) > 0.0) == struck }
+    }
+}
+
+test "two wizards share out two packs instead of throwing at one" {
+    let b = dummies(1000.0)
+    let left = [put_foe(mut b, 0, 6.1, 8.9), put_foe(mut b, 0, 6.3, 8.9)]
+    let right = [put_foe(mut b, 0, 8.6, 8.9), put_foe(mut b, 0, 8.8, 8.9)]
+    for x in [7.4f32, 7.5] { let _ = put_man(mut b, 2, x, 10.8) }
+    b.stats[b.troop_row(2)].speed = 0.0
+    b.stats[b.troop_row(2)].interval = 100.0
+    b.bodies.cool[4] = 0.0
+    b.bodies.cool[5] = 0.0
+    run(mut b, 30)
+    assert lost(b, left[0], 1000.0) > 0.0 && lost(b, right[0], 1000.0) > 0.0
+}
+
+/// Throws a few blasts at the crowd first, then asks where the next lob should fall.
+priv fn lob_at(l: Layout, share: bool) -> u64 {
+    let b = set(l)
+    let r = Rng.new(l.salt)
+    let me = Spot { x: l.x, y: l.y }
+    for _ in 0..l.salt % 6 { b.throw(Drop { look: .Javelin, from: me, to: spot_near(mut r, me), time: 1.0, radius: 0.5, hit: Hit { from: me } }) }
+    if !share { for v in mut b.falling { v = 0 } }
+    b.lob_cell(true, me, 3.0) ?? CELLS
+}
+priv fn spot_near(mut r: Rng, p: Spot) -> Spot { Spot { x: clampf(p.x + r.span(-2.0, 2.0), 0.1, WIDE - 0.1), y: clampf(p.y + r.span(-2.0, 2.0), 0.1, TALL - 0.1) } }
+
+priv fn lob_at_twin(l: Layout) -> u64 {
+    let r = Rng.new(l.salt)
+    let me = Spot { x: l.x, y: l.y }
+    let blasts = [spot_near(mut r, me) for _ in 0..l.salt % 6]
+    let best: f64 = 0.0
+    let found: u64 = CELLS
+    for c in 0..CELLS {
+        let away = near2(centre(c), me)
+        if away > 9.0 { continue }
+        let here: u64 = 0
+        let near: f64 = 0.0
+        for p in l.pins {
+            if p.foe && cell_at(p.x, p.y) == c { here += 1 }
+            if p.foe && touching(cell_at(p.x, p.y), c) { near += 1.0 }
+        }
+        let coming: f64 = 1.0
+        for q in blasts { if touching(cell_at(q.x, q.y), c) { coming += 1.0 } }
+        let share = near / coming
+        if here == 0 || share < best - 1.0e-9 { continue }
+        if share < best + 1.0e-9 && away <= near2(centre(found), me) { continue }
+        best = share
+        found = c
+    }
+    found
+}
+
+test "a lob falls where a slow search finds the largest share of orcs" {
+    verify.compare<Layout, u64>(.{ name: "lob", seed: 23, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, true) }, { l: Layout => lob_at_twin(l) })
+}
+
+// Shoves.
+
+/// How far a grenade at `at` moves a lone orc with `hp` that stands at (7, 9), back along its road.
+priv fn thrown(hp: f32, at: Spot, by_harm: bool) -> f32 {
+    let b = dummies(hp)
+    let _ = put_foe(mut b, 0, 7.0, 9.0)
+    b.grid.sort(b.bodies)
+    b.burst(at, 0.6, true, Hit { from: at, damage: 7.0, force: 4.5, by_harm })
+    run(mut b, 25)
+    let way = b.down.dir(b.ground, 7.0, 9.0)
+    (7.0 - b.bodies.x[0]) * way.x + (9.0 - b.bodies.y[0]) * way.y
+}
+
+test "a blast shoves an orc by the share of its health that it is worth, a skill in full" {
+    let below = Spot { x: 7.0, y: 9.4 }
+    let weak = thrown(14.0, below, true)
+    let tough = thrown(140.0, below, true)
+    assert weak > 0.3 && tough > 0.0 && tough < weak * 0.2
+    assert thrown(140.0, below, false) > weak * 1.5
+}
+
+test "a blast shoves orcs that it is too far off to harm, up to 1.6 times its radius" {
+    let b = dummies(8.0)
+    let near = put_foe(mut b, 0, 7.0, 8.95)
+    let out = put_foe(mut b, 0, 8.3, 10.0)
+    b.grid.sort(b.bodies)
+    let at = Spot { x: 7.0, y: 10.0 }
+    b.burst(at, 0.6, true, Hit { from: at, damage: 7.0, force: 4.5, by_harm: true })
+    assert lost(b, near, 8.0) == 0.0 && b.bodies.ky[0] < -1.0
+    assert who(b, out) is .Some(i) && b.bodies.kx[i] == 0.0
+}
+
+test "a grenade behind an orc doesn't throw it on towards the base" {
+    let above = Spot { x: 7.0, y: 8.6 }
+    assert thrown(8.0, above, true) > -0.05
+    // A skill does.
+    assert thrown(8.0, above, false) < -0.3
+}
+
+/// The ids of those whom a blast in a drawn crowd has set moving.
+priv fn flung(l: Layout, gust: f32) -> Vec<u32> {
+    let b = set(l)
+    let at = Spot { x: l.x, y: l.y + 0.01 }
+    b.burst(at, 0.5 * gust / GUST, true, Hit { from: at, force: 1.0 })
+    [b.bodies.id[i] for i in 0..b.bodies.n if b.bodies.kx[i] != 0.0 || b.bodies.ky[i] != 0.0]
+}
+
+priv fn flung_twin(l: Layout) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..l.pins.len() {
+        let p = l.pins[i]
+        let r: f32 = if p.kind == 3 { 0.29 } else if p.kind == 2 { 0.19 } else { 0.14 }
+        if p.foe && between(Spot { x: p.x, y: p.y }, Spot { x: l.x, y: l.y + 0.01 }) <= 0.8 + r { out.push(i.to_u32() + 1) }
+    }
+    out
+}
+
+/// Whether no orc is shoved down its road by a blast that goes by harm.
+priv fn none_on(l: Layout, by_harm: bool) -> bool {
+    let b = set(l)
+    let at = Spot { x: l.x, y: l.y }
+    b.burst(at, 1.0, true, Hit { from: at, damage: 5.0, force: 3.0, by_harm })
+    for i in 0..b.bodies.n {
+        let way = b.down.dir(b.ground, b.bodies.x[i], b.bodies.y[i])
+        if b.bodies.kx[i] * way.x + b.bodies.ky[i] * way.y > 0.001 { return false }
+    }
+    true
+}
+
+test "a blast shoves whom a slow search finds, and no orc on towards the base" {
+    verify.compare<Layout, Vec<u32>>(.{ name: "gust", seed: 24, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => flung(l, GUST) }, { l: Layout => flung_twin(l) })
+    verify.property(.{ name: "tame", seed: 25, trials: 60 }) { mut t => none_on(draw_layout(mut t), true) }
+}
+
+// Fire, and facing.
+
+/// Whether one lick of a flame costs an orc its damage, and half as much again a second for 1.6 seconds. The
+/// bug has it burn longer.
+priv fn burns_out(damage: f32, bug: bool) -> bool {
+    let b = dummies(1000.0)
+    b.stats[b.troop_row(4)].damage = damage
+    b.stats[b.troop_row(4)].interval = 100.0
+    let id = put_foe(mut b, 0, 7.0, 9.4)
+    let _ = put_man(mut b, 4, 7.0, 9.9)
+    b.bodies.cool[1] = 0.0
+    b.step()
+    if bug { b.bodies.fire[0] = 2.0 }
+    run(mut b, 90)
+    // A step more or less.
+    std.f32.abs(lost(b, id, 1000.0) - damage * 1.8) < damage * 0.03
+}
+
+test "a flame burns on for 1.6 seconds at half its damage a second" {
+    verify.property(.{ name: "burn", seed: 26, trials: 12 }) { mut t => burns_out(1.0 + t.pick(100).to_f32() * 0.1, false) }
+}
+
+test "an archer turns round before he shoots, and a warrior needs only half turn" {
+    for (troop, y, slow) in [(1u64, 7.5f32, 3u64), (0, 9.6, 1)] {
+        let b = dummies(1000.0)
+        let _ = put_foe(mut b, 0, 7.0, y)
+        let _ = put_man(mut b, troop, 7.0, 10.0)
+        b.bodies.cool[1] = 0.0
+        // He looks the other way.
+        b.bodies.fx[1] = 0.6
+        b.bodies.fy[1] = 0.8
+        let waited: u64 = 0
+        while b.bodies.swing[1] == 0.0 && waited < 60 {
+            b.step()
+            waited += 1
+        }
+        assert waited > slow && waited < 30
+    }
+}
+
+/// Whether nobody in a drawn crowd that looks every way strikes without facing his enemy. The bug turns them
+/// aside after the blow.
+priv fn all_face(l: Layout, bug: bool) -> bool {
+    let b = set(l)
+    let r = Rng.new(l.salt)
+    for i in 0..b.bodies.n {
+        let turn = r.span(0.0, 6.28)
+        b.bodies.fx[i] = std.f32.cos(turn)
+        b.bodies.fy[i] = std.f32.sin(turn)
+        b.bodies.cool[i] = 0.0
+        b.bodies.hp[i] = 1.0e6
+    }
+    let after = targets_twin(b)
+    b.think()
+    for i in 0..b.bodies.n {
+        if b.bodies.swing[i] == 0.0 { continue }
+        let t = (after[i] - 1).to_u64()
+        let looks = std.f32.atan2(b.bodies.fy[i], b.bodies.fx[i]) + if bug { 1.5 } else { 0.0f32 }
+        let off = std.f32.abs(looks - std.f32.atan2(b.bodies.y[t] - b.bodies.y[i], b.bodies.x[t] - b.bodies.x[i]))
+        let off = fmin(off, std.f32.abs(6.2831855 - off))
+        let far = b.stats[b.bodies.row[i].to_u64()].attack is .Shot | .Lob | .Cone
+        if off * 57.29578 > (if far { 14.05 } else { 65.05 }) { return false }
+    }
+    true
+}
+
+test "nobody strikes without facing his enemy" {
+    verify.property(.{ name: "facing", seed: 27, trials: 60 }) { mut t => all_face(draw_layout(mut t), false) }
+}
+
+test "a planted bug in a blow is noticed" {
+    verify.assert_all_break([
+        verify.breaks("a fire that burns too long", verify.check(.{ name: "embers", trials: 4, shrink_replays: 2 }) { mut t => burns_out(1.0 + t.pick(100).to_f32() * 0.1, true) }, .{})
+        verify.breaks("blows over the shoulder", verify.check(.{ name: "aside", trials: 60, shrink_replays: 8 }) { mut t => all_face(draw_layout(mut t), true) }, .{})
+        verify.breaks("a shove no wider than the harm", verify.check_compare<Layout, Vec<u32>>(.{ name: "no gust", trials: 60, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => flung(l, 1.0) }, { l: Layout => flung_twin(l) }), .{})
+        verify.breaks("orcs helped on their way", verify.check(.{ name: "helped", trials: 60, shrink_replays: 8 }) { mut t => none_on(draw_layout(mut t), false) }, .{})
+        verify.breaks("lobs that all go to one pack", verify.check_compare<Layout, u64>(.{ name: "one pack", trials: 100, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, false) }, { l: Layout => lob_at_twin(l) }), .{})
+        verify.breaks("orcs that keep to their road", verify.check(.{ name: "timid", trials: 40, shrink_replays: 8 }) { mut t => all_turn(draw_layout(mut t), true) }, .{})
+        verify.breaks("damage to spare is lost", verify.check_compare<Layout, Close>(.{ name: "waste", trials: 40, shrink_replays: 8 }, { mut t: std.Tape => draw_struck(mut t) }, { l: Layout => wasteful(l) }, { l: Layout => cuts_twin(l) }), .{})
+    ])
+}

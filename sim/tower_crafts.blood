@@ -4,7 +4,7 @@ namespace sim
 /// Tower `k` fires at its goal.
 fn Battle.fire(mut b: Battle, k: u64, t: rules.Turret, g: Gun) {
     let look: Look = .Volley(t.kind)
-    let hit = Hit { from: g.at, damage: t.power }
+    let hit = Hit { from: g.at, damage: t.power, by_harm: true }
     let own = Craft { act: .Fist, look, by: k, until: EVER, at: g.at, from: g.at, to: g.goal, dir: towards(g.at, g.goal), hit }
     match t.kind {
         .Archers => b.loose_arrows(g, look, t.power)
