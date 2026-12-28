@@ -178,8 +178,9 @@ priv fn Bot.cast(mut me: Bot) {
         return
     }
     for i in 0..me.p.skill_slots().len() {
+        let .Some(s) = me.p.skill_slots()[i] else { continue }
         // What isn't ready waits for the next time.
-        if me.p.skill_slots()[i] is .Some(s) && me.run.wait(s) <= 0.0 { let _ = try me.run.cast(mut me.p, s) }
+        me.run.cast(mut me.p, s) catch { sim.NoCast.Cooling { .. } | sim.NoCast.NotFighting | sim.NoCast.Refused(_) => continue }
     }
 }
 
