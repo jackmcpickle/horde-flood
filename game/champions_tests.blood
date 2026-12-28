@@ -149,9 +149,9 @@ test "chests and quests say what else they pay" {
     let b = Bench.leader(.Quests, .Skills)
     b.app.player.profile.pass(60.0, SAMPLE_NOW + 80)
     b.look()
-    assert b.shows("Gems or cash, +5 medals, +5 tokens") && b.shows("Claim all 5 for +25 gems, +25 medals, +50 tokens")
+    assert b.shows("Gems or cash, +5 medals, +8 tokens") && b.shows("Claim all 5 for +25 gems, +25 medals, +50 tokens")
     b.click_on("Open the chest")
-    assert b.app.notice.text.contains("+5 medals, +5 tokens")
+    assert b.app.notice.text.contains("+5 medals, +8 tokens")
 }
 
 test "a prestige promises to keep heroes and towers, and does" {
