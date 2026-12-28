@@ -1,0 +1,79 @@
+/// The game without a window, for checking it without a person. Nothing here touches the save.
+///
+/// HORDE_SHOT=file.png draws one frame into a file. HORDE_SMOKE=seconds plays that much game time
+/// as fast as it goes, with taps, zooms and pans, and prints what each frame cost; with both, the
+/// picture is of the end. HORDE_SIZE=320x600 is the window's size.
+namespace game
+
+/// 60 frames to a second of play.
+priv const FRAME_SECONDS: f64 = 0.016666667
+
+/// What the environment asks for.
+pub struct Errand {
+    shot: Option<str> = .None
+    seconds: u64 = 0
+    w: f32 = WINDOW_W
+    h: f32 = WINDOW_H
+}
+
+/// The errand, or nothing for a normal start.
+pub fn errand() -> Option<Errand> needs { std.sys.Env } {
+    let shot = std.sys.Env.var("HORDE_SHOT")
+    let smoke = std.sys.Env.var("HORDE_SMOKE")
+    if shot is .None && smoke is .None { return .None }
+    let e = Errand { shot, seconds: std.num.parse_u64(smoke ?? "0") ?? 0 }
+    let size = (std.sys.Env.var("HORDE_SIZE") ?? "").split("x")
+    if size.len() == 2 {
+        e.w = (std.num.parse_u64(size[0]) ?? 400).to_f32()
+        e.h = (std.num.parse_u64(size[1]) ?? 860).to_f32()
+    }
+    .Some(e)
+}
+
+/// What the pretend player does on frame `n`, in a field `w` points wide.
+priv fn scripted(n: u64, w: f32) -> Option<ui.Input> {
+    let x = w * 0.6
+    let y = w * 0.5
+    match n % 120 {
+        10 | 30 | 50 => .Some(.Down { x, y })
+        12 | 32 | 52 => .Some(.Up { x, y })
+        60 | 62 | 64 | 66 => .Some(.Wheel { x, y, dy: -60.0 })
+        70 => .Some(.Down { x, y })
+        72 => .Some(.Move { x: x - 20.0, y: y - 12.0 })
+        74 => .Some(.Move { x: x - 60.0, y: y - 30.0 })
+        76 => .Some(.Up { x: x - 80.0, y: y - 40.0 })
+        90 | 92 | 94 => .Some(.Wheel { x, y, dy: 60.0 })
+        _ => .None
+    }
+}
+
+/// Exit status: 0, 2 if there is no offscreen surface, 3 if the picture couldn't be written.
+pub fn run(e: Errand) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
+    let sh = ui.Window.open(e.w, e.h, "Horde Flood", .Dark, .Headless {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let a = App.new(Player {})
+    let scene = ui.Scene.new<Msg>(e.w, e.h)
+    show(mut a, mut sh, mut scene, 0.0, true)
+    let costs: Vec<u64> = []
+    let field_w = field_width(e.w, e.h)
+    for n in 0..e.seconds * 60 {
+        let start = std.sys.Clock.now()
+        if scripted(n, field_w) is .Some(input) {
+            scene.input_with(mut a, input, draw, on)
+        }
+        a.pass(FRAME_SECONDS)
+        show(mut a, mut sh, mut scene, FRAME_SECONDS.to_f32(), true)
+        costs.push(std.sys.Clock.now() - start)
+    }
+    if costs.len() > 0 { std.sys.Stdio.eprintln(summary(mut costs)) }
+    if e.shot is .Some(path) { if !sh.screenshot(path) { return 3 } }
+    0
+}
+
+/// `600 frames: median 1.2 ms, 95% under 2.0 ms, worst 3.1 ms`
+pub fn summary(mut costs: Vec<u64>) -> str requires costs.len() > 0 {
+    costs.sort()
+    let ms = [std.text.fmt_f64_fixed(costs[(costs.len() - 1) * pc / 100].to_f64() / 1e6, 2) for pc in [50u64, 95, 100]]
+    "${costs.len()} frames: median ${ms[0]} ms, 95% under ${ms[1]} ms, worst ${ms[2]} ms"
+}

@@ -1,0 +1,33 @@
+/// Why an action was refused. A refused action changes nothing.
+namespace rules
+
+@derive(Copy, Eq, Show)
+pub enum Refusal {
+    NotEnoughCash, NotEnoughCrowns, NotEnoughGems, NotEnoughCopies
+    NoSuchRow, Maxed
+    NotOffered, NoReroll
+    StillHidden, AllRevealed, PathClosed, PathOpen
+    LevelTooLow, ZoneClosed, AlreadyThere
+    SkillUnknown, SlotClosed, AllSlotsOpen
+    NoSuchQuest, QuestUnfinished, QuestClaimed
+    ChestNotReady, NoChestsToday
+    BoostFull, NothingToClaim
+}
+
+/// The reason in words, for the player.
+pub fn Refusal.text(r: Refusal) -> str {
+    match r {
+        .NotEnoughCash => "Not enough cash", .NotEnoughCrowns => "Not enough crowns"
+        .NotEnoughGems => "Not enough gems", .NotEnoughCopies => "Summon more copies first"
+        .NoSuchRow => "No unit there", .Maxed => "Already at the top"
+        .NotOffered => "That unit is not on offer", .NoReroll => "No reroll left"
+        .StillHidden => "Not revealed yet", .AllRevealed => "Everything is revealed"
+        .PathClosed => "Open this path first", .PathOpen => "This path is already open"
+        .LevelTooLow => "Reach level 10 first", .ZoneClosed => "Clear level 20 of the zone before"
+        .AlreadyThere => "You are already there", .SkillUnknown => "Summon this skill first"
+        .SlotClosed => "Buy this slot first", .AllSlotsOpen => "Every slot is open"
+        .NoSuchQuest => "No such quest", .QuestUnfinished => "Not finished yet", .QuestClaimed => "Already claimed"
+        .ChestNotReady => "The chest is not ready", .NoChestsToday => "No more chests today"
+        .BoostFull => "The Boost is full", .NothingToClaim => "Nothing to claim"
+    }
+}

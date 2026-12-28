@@ -1,0 +1,221 @@
+/// The tables of docs/balance.md, copied here as text: every number in the code has to print the same row.
+namespace rules
+
+/// A number as the document writes it.
+priv fn plain(x: f64) -> str {
+    let s = "$x"
+    if s.ends_with(".0") { s[0..s.len() - 2].clone() } else { s }
+}
+
+/// An f32 back to the decimals it was written with.
+priv fn cell(x: f32) -> str { plain(std.f64.round(x.to_f64() * 1000.0) / 1000.0) }
+
+priv fn stats_row(name: str, s: Stats) -> str {
+    let cells: Vec<str> = [name.clone()]
+    for x in [s.hp, s.damage, s.interval, s.reach, s.aggro, s.splash, s.knockback] { cells.push(cell(x)) }
+    cells.push("${s.pierce}")
+    for x in [s.spread, s.shot_speed, s.shot_life, s.stun, s.speed, s.radius, s.mass] { cells.push(cell(x)) }
+    table_row(cells)
+}
+
+priv fn table_row(cells: Vec<str>) -> str { "| ${std.text.join(cells, " | ")} |" }
+
+test "every soldier starts with the numbers of the balance table" {
+    let table = [
+        "| Warrior | 30 | 5 | 0.8 | 0.06 | 1.6 | 0 | 0.3 | 1 | 0.06 | 11 | 0.45 | 0 | 1.45 | 0.13 | 1.6 |"
+        "| Archer | 12 | 4 | 0.85 | 0.06 | 3.8 | 0 | 0.15 | 2 | 0.05 | 10 | 0.45 | 0 | 1.45 | 0.11 | 0.9 |"
+        "| Wizard | 14 | 7 | 1.6 | 0.06 | 3.4 | 0.55 | 3 | 1 | 0.05 | 6 | 0.45 | 0 | 1.35 | 0.12 | 1 |"
+        "| Grenadier | 16 | 7 | 1.5 | 0.06 | 3.6 | 0.6 | 4.5 | 1 | 0.12 | 7 | 0.45 | 0 | 1.35 | 0.12 | 1.1 |"
+        "| Flamer | 20 | 3.1 | 0.15 | 0.06 | 0.9 | 0 | 0 | 1 | 0.32 | 3.2 | 0.32 | 0 | 1.3 | 0.13 | 1.3 |"
+        "| Ninja | 14 | 2.45 | 0.75 | 0.06 | 3.4 | 0 | 0.12 | 6 | 0.06 | 9 | 0.45 | 0 | 1.6 | 0.11 | 0.9 |"
+        "| Valkyrie | 45 | 7.7 | 1 | 0.1 | 1.9 | 0.45 | 0.35 | 1 | 0.06 | 11 | 0.45 | 0 | 1.55 | 0.14 | 2 |"
+        "| Minigunner | 34 | 1.86 | 0.1 | 0.06 | 2.5 | 0 | 0.04 | 2 | 0.1 | 15 | 0.45 | 0 | 1.15 | 0.14 | 1.8 |"
+        "| Shocker | 16 | 2.75 | 1.8 | 0.06 | 3.4 | 0.75 | 0.12 | 1 | 0.1 | 6.5 | 0.45 | 0.9 | 1.35 | 0.12 | 1 |"
+        "| Sapper | 20 | 27 | 0.2 | 0.06 | 2.6 | 1 | 7 | 1 | 0.06 | 11 | 0.45 | 0 | 1.9 | 0.12 | 1 |"
+    ]
+    for i in 0..SOLDIERS.len() { assert stats_row(SOLDIERS[i].name(), SOLDIERS[i].stats()) == table[i] }
+}
+
+test "soldiers fight the way the balance table says" {
+    let attacks: [Attack; 10] = [.Melee, .Shot, .Lob, .Lob, .Cone, .Shot, .Spin, .Shot, .Lob, .Suicide]
+    let rates: [f64; 10] = [0.8, 0.5, 0.35, 0.3, 0.28, 0.32, 0.24, 0.22, 0.2, 0.9]
+    for i in 0..SOLDIERS.len() {
+        assert SOLDIERS[i].ix() == i
+        assert SOLDIERS[i].stats().attack == attacks[i]
+        assert SOLDIERS[i].stats().burns == (SOLDIERS[i] is .Flamer)
+        assert SOLDIERS[i].stats().shots == 1
+        assert SOLDIERS[i].base_rate() == rates[i]
+    }
+}
+
+priv fn foe_name(f: Foe) -> str {
+    match f { .Orc => "Orc", .Thrower => "Thrower", .Spear => "Spear", .Horned => "Horned", .Club => "Club", .Brute => "Brute", .Elite => "Elite" }
+}
+
+test "every orc starts with the numbers of the balance tables" {
+    let table = [
+        "| Orc | 10.3 | 2.57 | 0.9 | 0.05 | 3 | 0 | 0 | 1 | 0.06 | 11 | 0.45 | 0 | 1.25 | 0.14 | 1 |"
+        "| Thrower | 12.3 | 5.13 | 3 | 0.05 | 3 | 0.3 | 0.8 | 1 | 0.1 | 6 | 0.45 | 0 | 1.2 | 0.14 | 1 |"
+        "| Spear | 41 | 9 | 1.1 | 0.3 | 3 | 0 | 0 | 1 | 0.06 | 11 | 0.45 | 0 | 1.1 | 0.18 | 2.5 |"
+        "| Horned | 51.3 | 9 | 1.25 | 0.1 | 3 | 0 | 0.15 | 1 | 0.06 | 11 | 0.45 | 0 | 1.05 | 0.19 | 3 |"
+        "| Club | 51.3 | 9 | 1.25 | 0.1 | 3 | 0 | 0.15 | 1 | 0.06 | 11 | 0.45 | 0 | 1.05 | 0.19 | 3 |"
+        "| Brute | 51.3 | 9 | 1.25 | 0.1 | 3 | 0 | 0.15 | 1 | 0.06 | 11 | 0.45 | 0 | 1.05 | 0.19 | 3 |"
+        "| Elite | 328 | 15.4 | 1.7 | 0.14 | 3 | 0.4 | 6 | 1 | 0.06 | 11 | 0.45 | 0 | 0.9 | 0.29 | 10 |"
+    ]
+    let waves = [
+        "| Orc | 1 | 12 | 1 | 1 |"
+        "| Thrower | 6 | 0.6 | 2 | 1 |"
+        "| Spear | 8 | 0.25 | 6 | 2 |"
+        "| Horned | 4 | 0.3 | 6 | 2 |"
+        "| Club | 4 | 0.3 | 6 | 2 |"
+        "| Brute | 4 | 0.3 | 6 | 2 |"
+        "| Elite | 10 | 0.08 | 40 | 5 |"
+    ]
+    for i in 0..FOES.len() {
+        let f = FOES[i]
+        let r = f.row()
+        assert stats_row(foe_name(f), f.stats()) == table[i]
+        assert table_row([foe_name(f), "${r.from}", plain(r.weight), plain(r.gold), cell(r.base_damage)]) == waves[i]
+        assert f.stats().attack == (match f { .Thrower => .Lob, .Elite => .Spin, _ => .Melee })
+    }
+}
+
+/// Costs as the document lists them.
+priv fn upgrade_costs(u: Upgrade) -> str {
+    let out: Vec<str> = []
+    let rank: u32 = 0
+    while u.price(rank) is .Some(n) {
+        out.push("$n")
+        rank += 1
+    }
+    std.text.join(out, ", ")
+}
+
+test "every general upgrade has the reveal cost, strength and prices of the balance table" {
+    let table = [
+        "| Unit Slots | 10 | 7 | linear | 1 | 7 | 20, 130, 230, 500, 850, 1300, 5000 |"
+        "| Cash Multiplier | 10 | 20 | geometric | 1.25 | 10 | 15, 16, 18, 19, 21, 24, 35, 45, 65, 90, 120, 170, 240, 330, 460, 630, 1700, 5400, 17000, 54000 |"
+        "| Spawn Rate | 10 | 20 | linear | 1.05 | 2 | 12, 13, 14, 16, 17, 20, 27, 35, 50, 70, 100, 140, 190, 260, 370, 510, 1400, 4300, 14000, 43000 |"
+        "| Offline Duration | 15 | 16 | linear | 0.25 | 4 | 10, 10, 10, 11, 13, 20, 30, 45, 70, 100, 160, 240, 360, 1400, 5800, 23000 |"
+        "| Offline Income | 25 | 15 | linear | 1.2 | 4 | 10, 11, 13, 14, 19, 29, 45, 70, 110, 170, 260, 410, 1600, 6300, 25000 |"
+        "| Move Speed | 40 | 8 | linear | 1.1 | 2 | 10, 10, 10, 14, 35, 80, 320, 1300 |"
+        "| Attack Speed | 65 | 20 | linear | 1.1 | 3 | 10, 11, 12, 13, 14, 16, 23, 30, 45, 60, 85, 110, 160, 220, 300, 420, 1100, 3600, 11000, 36000 |"
+        "| Skill Cooldown | 100 | 20 | linear | 0.975 | 0.5 | 10, 11, 12, 13, 14, 16, 23, 30, 45, 60, 85, 110, 160, 220, 300, 420, 1100, 3600, 11000, 36000 |"
+        "| Army Health | 160 | 20 | geometric | 1.25 | 10 | 12, 13, 14, 16, 17, 20, 27, 35, 50, 70, 100, 140, 190, 260, 370, 510, 1400, 4300, 14000, 43000 |"
+        "| Fortified Base | 260 | 10 | linear | 5 | 50 | 10, 10, 10, 10, 15, 30, 60, 120, 470, 1900 |"
+        "| Damage Multiplier | 410 | 20 | geometric | 1.25 | 10 | 15, 16, 18, 19, 21, 24, 35, 45, 65, 90, 120, 170, 240, 330, 460, 630, 1700, 5400, 17000, 54000 |"
+    ]
+    let known = [u for u in UPGRADES if u != .HeavyHand]
+    for i in 0..known.len() {
+        let u = known[i]
+        let last = u.max()
+        let shape = if u is .CashMultiplier | .ArmyHealth | .DamageMultiplier { "geometric" } else { "linear" }
+        // The middle of the scale tells the two shapes apart.
+        let mid = (last + 1) / 2
+        let t = (mid - 1).to_f64() / (last - 1).to_f64()
+        let (a, b) = (u.value(1), u.value(last))
+        let expected = if shape == "linear" { a + (b - a) * t } else { a * std.f64.pow(b / a, t) }
+        assert std.f64.is_finite(expected) && near(u.value(mid), expected, 1.0e-12)
+        assert table_row([u.name(), "${u.reveal_price()}", "$last", shape.clone(), plain(u.value(1)), plain(std.f64.round(u.value(last) * 1.0e9) / 1.0e9), upgrade_costs(u)]) == table[i]
+    }
+}
+
+test "Heavy Hand costs and grows like the Cash Multiplier" {
+    assert Upgrade.HeavyHand.reveal_price() == 10 && Upgrade.HeavyHand.max() == 20
+    assert upgrade_costs(.HeavyHand) == upgrade_costs(.CashMultiplier)
+    for rank in 0..=20u32 { assert Upgrade.HeavyHand.value(rank) == Upgrade.CashMultiplier.value(rank) }
+}
+
+test "an upgrade that is not bought changes nothing" {
+    for u in UPGRADES { assert u.value(0) == (if u is .UnitSlots | .OfflineDuration | .FortifiedBase { 0.0 } else { 1.0 }) }
+}
+
+priv fn step_text(s: Step) -> str {
+    let n = plain(s.amount)
+    let what = match s.gain {
+        .Area | .Splash => "area $n", .Damage => "damage x $n", .AttackSpeed => "attack speed x $n", .Health => "health x $n"
+        .Range => "range x $n", .Speed => "speed x $n", .Knockback => "knockback x $n", .Cone => "cone width = $n"
+        .Pierce => "pierce = $n", .Shots => "shots = $n"
+    }
+    "$what (${s.price})"
+}
+
+test "every crown path has the steps and prices of the balance list" {
+    let order: [Soldier; 10] = [.Warrior, .Archer, .Ninja, .Wizard, .Grenadier, .Flamer, .Valkyrie, .Minigunner, .Shocker, .Sapper]
+    let list = [
+        "- **Warrior** (unlock 0): area 0.2 (10); damage x 1.6 (11); attack speed x 1.1 (12); health x 1.5 (13); damage x 2.5 (15); attack speed x 1.2 (20); area 0.3 (28); damage x 4 (40); attack speed x 1.3 (60); health x 2 (85); damage x 6.3 (120); attack speed x 1.5 (170); area 0.4 (250); damage x 10 (360); attack speed x 1.7 (750); health x 3 (2700); damage x 16 (9900); attack speed x 2 (36000)"
+        "- **Archer** (unlock 10): pierce = 3 (12); damage x 1.6 (13); attack speed x 1.1 (14); shots = 2 (15); damage x 2.5 (17); attack speed x 1.2 (23); pierce = 4 (35); damage x 4 (45); attack speed x 1.3 (65); shots = 3 (95); damage x 6.3 (140); attack speed x 1.5 (200); pierce = 5 (290); damage x 10 (420); attack speed x 1.7 (870); shots = 4 (3100); damage x 16 (11000); attack speed x 2 (41000)"
+        "- **Ninja** (unlock 12): shots = 2 (13); damage x 1.6 (14); attack speed x 1.1 (16); pierce = 8 (17); damage x 2.5 (19); attack speed x 1.2 (26); shots = 3 (35); damage x 4 (55); attack speed x 1.3 (75); pierce = 10 (110); damage x 6.3 (160); attack speed x 1.5 (230); shots = 4 (330); damage x 10 (470); attack speed x 1.7 (980); pierce = 14 (3600); damage x 16 (13000); attack speed x 2 (47000)"
+        "- **Wizard** (unlock 13): area 0.65 (14); damage x 1.6 (16); attack speed x 1.1 (18); shots = 2 (19); damage x 2.5 (21); attack speed x 1.2 (29); area 0.8 (40); damage x 4 (60); attack speed x 1.3 (85); shots = 3 (120); damage x 6.3 (180); attack speed x 1.5 (250); area 1 (360); damage x 10 (520); attack speed x 1.7 (1100); shots = 4 (4000); damage x 16 (14000); attack speed x 2 (52000)"
+        "- **Grenadier** (unlock 14): shots = 2 (16); damage x 1.6 (18); attack speed x 1.1 (19); area 0.7 (21); damage x 2.5 (23); attack speed x 1.2 (30); shots = 3 (45); damage x 4 (65); attack speed x 1.3 (95); area 0.85 (140); damage x 6.3 (190); attack speed x 1.5 (280); shots = 4 (400); damage x 10 (580); attack speed x 1.7 (1200); area 1 (4400); damage x 16 (16000); attack speed x 2 (58000)"
+        "- **Flamer** (unlock 16): range x 1.2 (18); damage x 1.6 (19); health x 1.1 (21); cone width = 0.416 (23); damage x 2.5 (26); health x 1.2 (35); range x 1.4 (50); damage x 4 (70); health x 1.3 (100); cone width = 0.512 (150); damage x 6.3 (210); health x 1.5 (310); range x 1.7 (440); damage x 10 (630); health x 1.7 (1300); cone width = 0.64 (4800); damage x 16 (17000); health x 2 (63000)"
+        "- **Valkyrie** (unlock 17): area 0.55 (19); damage x 1.6 (21); attack speed x 1.1 (23); health x 1.5 (25); damage x 2.5 (28); attack speed x 1.2 (35); area 0.65 (55); damage x 4 (75); attack speed x 1.3 (110); health x 2 (160); damage x 6.3 (230); attack speed x 1.5 (330); area 0.8 (480); damage x 10 (690); attack speed x 1.7 (1400); health x 3 (5200); damage x 16 (19000); attack speed x 2 (68000)"
+        "- **Minigunner** (unlock 18): range x 1.15 (20); damage x 1.6 (23); health x 1.1 (25); shots = 2 (27); damage x 2.5 (30); health x 1.2 (40); range x 1.3 (60); damage x 4 (85); health x 1.3 (120); shots = 3 (170); damage x 6.3 (250); health x 1.5 (360); range x 1.5 (520); damage x 10 (740); health x 1.7 (1500); shots = 4 (5600); damage x 16 (20000); health x 2 (74000)"
+        "- **Shocker** (unlock 20): area 0.9 (22); damage x 1.6 (24); attack speed x 1.1 (27); shots = 2 (29); damage x 2.5 (30); attack speed x 1.2 (45); area 1.05 (60); damage x 4 (90); attack speed x 1.3 (130); shots = 3 (190); damage x 6.3 (270); attack speed x 1.5 (380); area 1.25 (550); damage x 10 (800); attack speed x 1.7 (1700); shots = 4 (6000); damage x 16 (22000); attack speed x 2 (79000)"
+        "- **Sapper** (unlock 21): area 1.15 (23); damage x 1.6 (26); area 1.3 (28); speed x 1.25 (30); damage x 2.5 (35); knockback x 1.25 (45); area 1.45 (65); damage x 4 (95); area 1.6 (140); speed x 1.5 (200); damage x 6.3 (290); knockback x 1.5 (410); area 1.8 (590); damage x 10 (850); area 2 (1800); speed x 2 (6400); damage x 16 (23000); knockback x 2 (85000)"
+    ]
+    for i in 0..order.len() {
+        let steps = std.text.join([step_text(s) for s in order[i].path()], "; ")
+        assert "- **${order[i].name()}** (unlock ${order[i].path_price()}): $steps" == list[i]
+    }
+}
+
+test "every skill has the numbers of the balance table" {
+    let order: [Skill; 15] = [.Airstrike, .ArrowRain, .Meteor, .Gale, .Lightning, .Log, .Missiles, .Snowball, .Static, .Domino, .GhostArmy, .Rage, .Dragon, .Freeze, .Reinforcements]
+    let table = [
+        "| Common | 50 | 50 | 7 | 2.2 | 2 |"
+        "| Common | 32 | 17 | 16 | 1 | 1.4 |"
+        "| Common | 42 | 52 | 4 | 1.2 | 2 |"
+        "| Uncommon | 35 | 4.5 | 0 | 1.6 | 2 |"
+        "| Uncommon | 40 | 50 | 3 | 0.8 | 2 |"
+        "| Uncommon | 22 | 600 | 1 | 4 | 2.4 |"
+        "| Rare | 45 | 60 | 12 | 0.12 | 1.9 |"
+        "| Rare | 45 | 30 | 5 | 1.2 | 2 |"
+        "| Rare | 40 | 50 | 4 | 6 | 1.4 |"
+        "| Legendary | 50 | 70 | 6 | 6 | 2 |"
+        "| Legendary | 50 | 0 | 0 | 15 | 2 |"
+        "| Legendary | 45 | 0 | 0 | 6 | 1.8 |"
+        "| Mythic | 45 | 21 | 0 | 4.5 | 1.4 |"
+        "| Mythic | 55 | 0 | 0 | 5 | 2 |"
+        "| Mythic | 63 | 25 | 2 | 1 | 0.7 |"
+    ]
+    for i in 0..order.len() {
+        let r = order[i].row()
+        let rarity = match order[i].rarity() { .Common => "Common", .Uncommon => "Uncommon", .Rare => "Rare", .Legendary => "Legendary", .Mythic => "Mythic" }
+        assert table_row([rarity, plain(r.cooldown), plain(r.power), "${r.count}", plain(r.seconds), plain(r.radius)]) == table[i]
+        assert SKILLS[order[i].ix()] == order[i]
+    }
+}
+
+test "the summoner has the odds of the balance table" {
+    let table = [
+        "| 1 | 5 | 100 | 0 | 0 | 0 | 0 |"
+        "| 2 | 10 | 80 | 20 | 0 | 0 | 0 |"
+        "| 3 | 15 | 50 | 50 | 0 | 0 | 0 |"
+        "| 4 | 15 | 30 | 60 | 10 | 0 | 0 |"
+        "| 5 | 20 | 20 | 45 | 35 | 0 | 0 |"
+        "| 6 | 25 | 20 | 30 | 50 | 0 | 0 |"
+        "| 7 | 35 | 20 | 20 | 50 | 10 | 0 |"
+        "| 8 | 55 | 20 | 20 | 30 | 30 | 0 |"
+        "| 9 | 90 | 20 | 20 | 20 | 30 | 10 |"
+        "| 10 | 0 | 20 | 20 | 20 | 20 | 20 |"
+    ]
+    for i in 0..SUMMONER.len() {
+        let row = SUMMONER[i]
+        let cells: Vec<str> = ["${i + 1}", "${row.summons}"]
+        let sum: u64 = 0
+        for c in row.chance {
+            cells.push("$c")
+            sum += c
+        }
+        assert table_row(cells) == table[i]
+        assert sum == 100
+    }
+}
+
+test "the daily quests want what the balance list says" {
+    let list = "login 1; playtime 900; orcs_killed 1000; big_orcs_killed 50; cash_earned 20000; cash_spent 10000; unit_upgrades 20; unit_unlock 1; skills_summoned 2; skills_cast 10; levels_cleared 3; chests_opened 1; skill_upgrades 1; prestige 1; gems_spent 100; boost_activated 1"
+    let wants = list.split("; ")
+    assert wants.len() == GOALS.len()
+    for i in 0..GOALS.len() { assert wants[i].ends_with(" ${plain(GOALS[i].target())}") && GOALS[i].text().len() > 0 }
+}

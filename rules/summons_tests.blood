@@ -1,0 +1,101 @@
+/// Skills: summoning, levelling, equipping and casting. `player` and `funded` live in actions_tests.blood.
+namespace rules
+
+test "the first summon is free, then one costs 100 gems and ten cost 900" {
+    let p = player()
+    assert (try p.summon(.Ten)) == .Err(.NotEnoughGems)
+    assert p.summon(.One)?.len() == 1
+    assert (try p.summon(.One)) == .Err(.NotEnoughGems)
+    p.gems = 1000
+    p.summon(.One)?
+    assert p.gems() == 900
+    assert p.summon(.Ten)?.len() == 10
+    assert p.gems() == 0 && p.summoner() == SummonerLevel { level: 2, done: 7 }
+}
+
+test "the first of a kind teaches a skill, and each later one is a copy" {
+    let p = funded(0.0, 0, 900)
+    let got: [u32; 15] = [0; 15]
+    for s in p.summon(.Ten)? { got[s.ix()] += 1 }
+    for s in SKILLS {
+        let n = got[s.ix()]
+        assert p.mastery(s) == (if n == 0 { .Unknown } else { .Known { level: 1, copies: n - 1 } })
+    }
+}
+
+test "luck moves on, so two pulls differ" {
+    let p = funded(0.0, 0, 1800)
+    p.summons = 300
+    let first = p.summon(.Ten)?
+    assert p.summon(.Ten)? != first
+}
+
+test "the summoner levels after 5, 15, 30, 45, 65, 90, 125, 180 and 270 summons" {
+    let marks: [u64; 9] = [5, 15, 30, 45, 65, 90, 125, 180, 270]
+    for i in 0..marks.len() {
+        assert summoner_after(marks[i] - 1).level == i.to_u32() + 1
+        assert summoner_after(marks[i]) == SummonerLevel { level: i.to_u32() + 2, done: 0 }
+    }
+    assert summoner_after(5000).level == 10
+}
+
+test "luck draws rarities by the odds" {
+    let seen: [u64; 5] = [0; 5]
+    for luck in 0..100u64 {
+        for r in 0..RARITIES.len() { if drawn(9, luck, 1).rarity() == RARITIES[r] { seen[r] += 1 } }
+    }
+    assert seen == [20, 20, 20, 30, 10]
+    assert drawn(1, 99, 2) == .Meteor && drawn(10, 99, 0) == .Dragon
+}
+
+test "a skill's next level takes as many copies as the level it has" {
+    let p = player()
+    assert (try p.level_skill(.Log)) == .Err(.SkillUnknown)
+    p.skills[Skill.Log.ix()] = .Known { level: 1, copies: 2 }
+    p.level_skill(.Log)?
+    assert p.mastery(.Log) == .Known { level: 2, copies: 1 }
+    p.skills[Skill.Rage.ix()] = .Known { level: 2, copies: 2 }
+    p.level_skill(.Rage)?
+    assert p.mastery(.Rage) == .Known { level: 3, copies: 0 }
+    assert (try p.level_skill(.Log)) == .Err(.NotEnoughCopies)
+    p.skills[Skill.Log.ix()] = .Known { level: MAX_SKILL_LEVEL, copies: MAX_COPIES }
+    assert (try p.level_skill(.Log)) == .Err(.Maxed)
+}
+
+test "known skills go in open slots, and swap" {
+    let p = funded(0.0, 0, 1200)
+    p.skills[Skill.Log.ix()] = .Known { level: 1, copies: 0 }
+    p.skills[Skill.Gale.ix()] = .Known { level: 1, copies: 0 }
+    assert (try p.equip(0, .Rage)) == .Err(.SkillUnknown)
+    assert (try p.equip(1, .Log)) == .Err(.SlotClosed)
+    p.equip(0, .Log)?
+    assert p.skill_slot_price() == .Some(300)
+    p.buy_skill_slot()?
+    p.equip(1, .Gale)?
+    p.equip(0, .Gale)?
+    assert p.skill_slots()[0] == .Some(.Gale) && p.skill_slots()[1] == .Some(.Log)
+    p.buy_skill_slot()?
+    assert p.gems() == 0 && p.skill_slots().len() == 3
+    assert (try p.buy_skill_slot()) == .Err(.AllSlotsOpen)
+}
+
+test "a third slot costs 900 gems" {
+    let p = funded(0.0, 0, 1199)
+    p.buy_skill_slot()?
+    assert (try p.buy_skill_slot()) == .Err(.NotEnoughGems)
+    assert p.gems() == 899
+}
+
+test "a spell deals its share of Army Damage and grows 5% a level" {
+    let p = player()
+    assert (try p.spell(.Log)).is_err() && p.army_damage() == 5.0
+    p.skills[Skill.Log.ix()] = .Known { level: 3, copies: 0 }
+    p.skills[Skill.Freeze.ix()] = .Known { level: 3, copies: 0 }
+    let log = p.spell(.Log)?
+    assert near(log.damage.to_f64(), 33.0, 1.0e-6) && log.count == 1 && log.seconds == 4.0 && log.radius == 2.4
+    let freeze = p.spell(.Freeze)?
+    assert freeze.damage == 0.0 && freeze.seconds == 5.5
+    assert p.cooldown(.Log) == 22.0
+    p.ranks[Upgrade.SkillCooldown.ix()] = 20
+    assert p.cooldown(.Log) == 11.0
+}

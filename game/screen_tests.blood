@@ -1,0 +1,200 @@
+/// The window as a player meets it: real layout and input, no window.
+namespace game
+
+priv struct Bench {
+    app: App
+    scene: ui.Scene<Msg>
+    shell: ui.FakeShell = ui.FakeShell {}
+}
+
+priv fn Bench.new(w: f32, h: f32) -> Bench {
+    let b = Bench { app: App.new(Player {}), scene: ui.Scene.new<Msg>(w, h) }
+    b.look()
+    b
+}
+
+priv fn Bench.look(mut b: Bench) {
+    b.scene.invalidate()
+    let _ = b.scene.step_with(b.app, mut b.shell, ui.OutlineText {}, draw)
+}
+
+priv fn Bench.feel(mut b: Bench, input: ui.Input) {
+    b.scene.input_with(mut b.app, input, draw, on)
+    b.look()
+}
+
+priv fn Bench.press(mut b: Bench, ch: u32) { b.feel(.Key { key: .Char { ch } }) }
+
+priv fn Bench.click(mut b: Bench, x: f32, y: f32) {
+    b.feel(.Down { x, y })
+    b.feel(.Up { x, y })
+}
+
+/// The visible buttons as a screen reader gets them: name, and where they are.
+priv fn Bench.buttons(b: Bench) -> Vec<(str, ui.Rect)> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = b.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    let out: Vec<(str, ui.Rect)> = []
+    for n in nodes {
+        if n.role != ui.engine.Role.Button.raw() { continue }
+        let from = n.label_at.to_u64()
+        let name = std.text.from_utf8_slice(bytes.view_of()[from..from + n.label_len.to_u64()]) ?? ""
+        out.push((move name, b.scene.rect_of(ui.Id { bits: n.id }) ?? ui.Rect.zero()))
+    }
+    out
+}
+
+priv fn Bench.click_on(mut b: Bench, name: str) needs { std.test.Asserts } {
+    for button in b.buttons() {
+        if button.0 == name {
+            b.click(button.1.x + button.1.w / 2.0, button.1.y + button.1.h / 2.0)
+            return
+        }
+    }
+    std.test.fail_msg("no button called $name")
+}
+
+priv fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.01 }
+
+test "every button is named, and at least a fingertip in size, at every window size" {
+    for size in [(400.0f32, 860.0f32), (320.0, 600.0), (900.0, 700.0), (1600.0, 1200.0)] {
+        let b = Bench.new(size.0, size.1)
+        let buttons = b.buttons()
+        assert buttons.len() == 9
+        for button in buttons {
+            assert !button.0.is_empty()
+            assert button.1.w >= TOUCH && button.1.h >= TOUCH
+            assert button.1.x >= 0.0 && button.1.right() <= size.0 && button.1.y >= 0.0 && button.1.bottom() <= size.1
+        }
+    }
+}
+
+test "the field keeps its shape and fits, and the panel keeps its room" {
+    verify.property(seed: 5, trials: 300) { mut t =>
+        let w = WINDOW_MIN_W + t.pick(1600).to_f32()
+        let h = WINDOW_MIN_H + t.pick(1200).to_f32()
+        let field_w = field_width(w, h)
+        let left = h - field_w * 4.0 / 3.0 - BASE_H - SKILLS_H - TABS_H
+        field_w <= w && field_w > 3.0 * TOUCH && left >= PANEL_MIN - 0.01 && (near(field_w, w) || near(left, PANEL_MIN))
+    }
+    assert near(field_width(WINDOW_W, WINDOW_H), WINDOW_W)
+}
+
+test "a tap strikes the world under the finger" {
+    let b = Bench.new(400.0, 860.0)
+    b.click(100.0, 200.0)
+    let (x, y) = b.app.field.struck ?? (0.0, 0.0)
+    assert near(x, 3.75) && near(y, 7.5)
+    // The words over the field are not in the way.
+    b.click(40.0, 25.0)
+    let (px, py) = b.app.field.struck ?? (0.0, 0.0)
+    assert near(px, 1.5) && near(py, 0.9375)
+}
+
+test "zoomed in, a tap still strikes what is seen there" {
+    let b = Bench.new(400.0, 860.0)
+    b.feel(.Wheel { x: 100.0, y: 200.0, dy: -100.0 })
+    assert b.app.field.lens.zoom > 1.3
+    // The pointer was at 100, 200, so that spot stayed where it was.
+    b.click(100.0, 200.0)
+    let (x, y) = b.app.field.struck ?? (0.0, 0.0)
+    assert near(x, 3.75) && near(y, 7.5)
+}
+
+test "a drag moves the picture and strikes nothing, even over a button" {
+    let b = Bench.new(400.0, 860.0)
+    b.feel(.Wheel { x: 200.0, y: 260.0, dy: -200.0 })
+    let before = b.app.field.lens
+    b.feel(.Down { x: 200.0, y: 260.0 })
+    b.feel(.Move { x: 260.0, y: 300.0 })
+    b.feel(.Move { x: 370.0, y: 410.0 })
+    b.feel(.Up { x: 370.0, y: 410.0 })
+    assert b.app.field.struck is .None
+    assert b.app.field.lens.x < before.x && b.app.field.lens.y < before.y
+    assert b.app.field.lens.zoom == before.zoom && b.app.gesture is .Idle
+}
+
+test "losing the pointer ends the press without a strike" {
+    let b = Bench.new(400.0, 860.0)
+    b.feel(.Down { x: 100.0, y: 200.0 })
+    b.feel(.Cancel)
+    assert b.app.gesture is .Idle && b.app.field.struck is .None
+}
+
+test "the buttons and the keys zoom, and reset shows the whole field" {
+    let b = Bench.new(400.0, 860.0)
+    b.click_on("Zoom in")
+    assert near(b.app.field.lens.zoom, 1.5)
+    b.press(43)
+    assert near(b.app.field.lens.zoom, 2.25)
+    b.click_on("Zoom out")
+    b.press(45)
+    assert near(b.app.field.lens.zoom, 1.0)
+    b.press(61)
+    b.click_on("Show the whole field")
+    assert b.app.field.lens == Lens {}
+    // A button over the field is not the field.
+    assert b.app.field.struck is .None
+}
+
+test "the plus key zooms towards the mouse" {
+    let b = Bench.new(400.0, 860.0)
+    b.feel(.Move { x: 0.0, y: 0.0 })
+    b.press(43)
+    assert near(b.app.field.lens.x, 0.0) && near(b.app.field.lens.y, 0.0)
+    // Off the field it aims for the middle again.
+    b.feel(.Move { x: 200.0, y: 700.0 })
+    b.press(43)
+    assert b.app.field.lens.x > 1.0
+}
+
+test "tabs answer to clicks, number keys and the keyboard's focus" {
+    let b = Bench.new(400.0, 860.0)
+    b.click_on("Map")
+    assert b.app.tab is .Map
+    b.press(50)
+    assert b.app.tab is .Skills
+    // Tab walks over every button in turn, and Enter presses it.
+    let visited: Set<u64> = Set.new<u64>()
+    for _ in 0..9u64 {
+        b.feel(.Key { key: .Tab })
+        let _ = visited.insert(b.scene.focused().bits)
+    }
+    assert visited.len() == 9
+    for _ in 0..9u64 {
+        b.feel(.Key { key: .Tab })
+        b.feel(.Key { key: .Enter })
+    }
+    // The last one was the tab clicked first; the battlefield was among the others.
+    assert b.app.tab is .Map && b.app.field.struck is .Some(_)
+}
+
+/// Whether a random pointer, after random zooms and pans, points into the world.
+priv fn lands(mut t: std.Tape, clamped: bool) -> bool {
+    let width = 1.0 + t.pick(2000).to_f32()
+    let x = t.int_span(-3000, 3000).to_f32()
+    let y = t.int_span(-3000, 3000).to_f32()
+    let lens = Lens {}
+    for _ in 0..t.pick(8) {
+        if t.bool() { lens.zoom_at(t.pick(601).to_f32(), t.pick(801).to_f32(), 0.25 + t.pick(400).to_f32() / 100.0) }
+        else { lens.pan(t.int_span(-900, 900).to_f32(), t.int_span(-900, 900).to_f32()) }
+    }
+    let (px, py) = if clamped { pixel_at(x, y, width) } else { (x * 600.0 / width, y * 600.0 / width) }
+    let (wx, wy) = lens.to_world(px, py)
+    wx >= -0.001 && wx <= 15.001 && wy >= -0.001 && wy <= 20.001
+}
+
+test "a pointer anywhere, at any zoom, lands inside the field" {
+    verify.property(seed: 9, trials: 500) { mut t => lands(mut t, true) }
+    verify.breaks("unclamped pointer", verify.check(.{ seed: 9, trials: 500 }) { mut t => lands(mut t, false) }, .{}).assert_caught()
+}
+
+test "trouble with saving is on the screen" {
+    let b = Bench.new(400.0, 860.0)
+    let runs = b.shell.runs
+    b.app.save_trouble = "Progress couldn't be saved"
+    b.look()
+    assert b.shell.runs > runs
+}

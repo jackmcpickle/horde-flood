@@ -1,0 +1,95 @@
+/// The plan that goes into a battle.
+namespace rules
+
+test "the first battle is 270 orcs against one Warrior" {
+    let plan = player().plan(9)
+    assert plan.seed == 9 && plan.level == 1 && plan.zone == 1 && plan.budget == 270 && plan.pour == 6.0 && plan.base_hp == 75.0
+    assert plan.troops.len() == 1 && plan.troops[0].kind == .Warrior && plan.troops[0].rate == 0.8
+    assert plan.troops[0].stats.hp == 30.0 && plan.troops[0].stats.damage == 5.0
+    assert plan.bands.len() == 1 && plan.bands[0].kind == .Orc && near(plan.bands[0].gold, 0.667, 1.0e-12)
+    assert plan.bands[0].stats.hp == 10.3 && plan.tap.damage == 2.0
+}
+
+test "orcs join at their level" {
+    let p = player()
+    for (level, kinds) in [(3u32, 1u64), (4, 4), (6, 5), (8, 6), (10, 7)] {
+        p.level = level
+        assert p.plan(0).bands.len() == kinds
+    }
+}
+
+test "a level's orcs carry the gold of the level, times zone and Cash Multiplier" {
+    let p = player()
+    p.level = 30
+    p.zone = 2
+    p.ranks[Upgrade.CashMultiplier.ix()] = 20
+    let plan = p.plan(0)
+    let (gold, weight): (f64, f64) = (0.0, 0.0)
+    for b in plan.bands {
+        gold += b.gold * b.weight.to_f64()
+        weight += b.weight.to_f64()
+    }
+    assert near(gold / weight * plan.budget.to_f64(), level_gold(30) * 2.4 * 10.0, 1.0e-6)
+}
+
+test "every crown upgrade reaches the battle" {
+    let p = player()
+    p.army.push(Row { kind: .Archer, level: 25 })
+    let before = p.plan(0)
+    p.ranks = [0, 0, 20, 20, 0, 0, 8, 20, 0, 20, 10, 20]
+    let after = p.plan(0)
+    for i in 0..2u64 {
+        let (a, b) = (before.troops[i], after.troops[i])
+        assert near((b.rate / a.rate).to_f64(), 2.0, 1.0e-5) && near((b.stats.speed / a.stats.speed).to_f64(), 2.0, 1.0e-5)
+        assert near((a.stats.interval / b.stats.interval).to_f64(), 3.0, 1.0e-5)
+        assert near((b.stats.hp / a.stats.hp).to_f64(), 10.0, 1.0e-5) && near((b.stats.damage / a.stats.damage).to_f64(), 10.0, 1.0e-5)
+    }
+    assert after.base_hp == 125.0
+    // Ten times the damage and ten times the hand.
+    assert near((after.tap.damage / before.tap.damage).to_f64(), 100.0, 1.0e-5)
+}
+
+test "a later slot, stars and a path make a soldier stronger" {
+    let p = player()
+    p.army.push(Row { kind: .Archer, level: 50 })
+    p.paths[Soldier.Archer.ix()] = .Open(5)
+    let s = p.soldier_stats(1)
+    // Damage steps replace each other: the fifth step is x2.5, not 1.6 times 2.5.
+    assert near(s.damage.to_f64(), 4.0 * 3.3 * 1.69 * 2.5, 1.0e-6) && near(s.hp.to_f64(), 12.0 * 3.3 * 1.69, 1.0e-6)
+    assert s.pierce == 3 && s.shots == 2 && near(s.interval.to_f64(), 0.85 / 1.1, 1.0e-6)
+}
+
+priv fn done(s: Soldier) -> Stats {
+    let out = s.stats()
+    Path.Open(STEPS).improve(s, mut out)
+    out
+}
+
+test "finished paths end on their last steps" {
+    let w = done(.Warrior)
+    assert w.splash == 0.4 && w.hp == 90.0 && w.damage == 80.0 && w.interval == 0.4
+    let f = done(.Flamer)
+    assert f.spread == 0.64 && f.hp == 40.0 && near(f.aggro.to_f64(), 0.9 * 1.7, 1.0e-6) && near(f.shot_life.to_f64(), 0.32 * 1.7, 1.0e-6)
+    let s = done(.Sapper)
+    assert s.splash == 2.0 && s.knockback == 14.0 && s.speed == 3.8 && s.damage == 432.0
+    assert done(.Ninja).pierce == 14 && done(.Ninja).shots == 4
+}
+
+test "Army Damage is one soldier of each unit" {
+    let p = player()
+    p.army.push(Row { kind: .Sapper })
+    assert near(p.army_damage(), 5.0 + 27.0 * 3.3, 1.0e-6)
+    assert near(p.tap().damage.to_f64(), p.army_damage() * 0.4, 1.0e-6)
+}
+
+test "kills pay the gold they carry, and nonsense pays nothing" {
+    let p = player()
+    p.killed(.Orc, 2.5)
+    p.killed(.Orc, -1.0)
+    p.killed(.Orc, std.f64.NAN)
+    assert p.cash() == 2.5 && p.run_gold() == 2.5
+    p.killed(.Orc, 0.5)
+    assert p.cash() == 3.0
+    p.killed(.Orc, std.f64.INFINITY)
+    assert p.cash() == MAX_CASH && impossible(p) == .None
+}

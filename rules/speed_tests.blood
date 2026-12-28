@@ -1,0 +1,90 @@
+/// What planning and buying cost: `blood bench rules`, and how often they may allocate.
+namespace rules
+
+/// A full army at a high level, with half of everything bought.
+priv fn general() -> Profile {
+    let p = funded(1.0e15, 1000000, 100000)
+    p.ranks = [7, 10, 10, 10, 8, 8, 4, 10, 10, 10, 5, 10]
+    p.revealed = 12
+    for i in 0..10u64 {
+        p.paths[i] = .Open(9)
+        if i > 0 { p.army.push(Row { kind: SOLDIERS[i], level: 60 }) }
+    }
+    p.army[0].level = 200
+    p.offer = .Full
+    p.level = 40
+    p.peak = 40
+    p
+}
+
+pub fn bench_plan(mut b: std.perf.Bencher) -> u64 {
+    let p = general()
+    let acc: u64 = 0
+    while b.step() { acc += p.plan(acc).troops.len() }
+    acc
+}
+
+pub fn bench_buy_one(mut b: std.perf.Bencher) -> u64 {
+    let p = general()
+    let acc: u64 = 0
+    while b.step() {
+        p.army[0].level = 200
+        p.cash = 1.0e15
+        if (try p.buy_levels(0, .One)) is .Ok(x) { acc += x.levels.to_u64() }
+    }
+    acc
+}
+
+/// From level 1 with a run's worth of cash: about 550 levels.
+pub fn bench_buy_max(mut b: std.perf.Bencher) -> u64 {
+    let p = general()
+    let acc: u64 = 0
+    while b.step() {
+        p.army[0].level = 1
+        p.cash = 1.0e14
+        if (try p.buy_levels(0, .Max)) is .Ok(x) { acc += x.levels.to_u64() }
+    }
+    acc
+}
+
+pub fn bench_spell(mut b: std.perf.Bencher) -> u64 {
+    let p = general()
+    p.skills = [.Known { level: 5, copies: 0 }; 15]
+    let acc: u64 = 0
+    while b.step() { if (try p.spell(.Log)) is .Ok(x) { acc += x.count.to_u64() } }
+    acc
+}
+
+pub fn bench_encode(mut b: std.perf.Bencher) -> u64 {
+    let p = general()
+    let acc: u64 = 0
+    while b.step() { acc += p.encode().len() }
+    acc
+}
+
+/// A plan owns two lists, and that is all it allocates.
+@budget(max_heap_allocs: 2)
+priv fn planned(p: Profile) -> Plan { p.plan(1) }
+
+@budget(max_heap_allocs: 0)
+priv fn shopping(mut p: Profile) -> bool {
+    let bought = (try p.buy_levels(0, .One)).is_ok() && (try p.buy_levels(3, .Ten)).is_ok() && (try p.buy_levels(1, .Max)).is_ok()
+    p.killed(.Elite, 5.0)
+    bought && (try p.buy_upgrade(.AttackSpeed)).is_ok() && (try p.buy_step(.Ninja)).is_ok() && (try p.start_boost()).is_ok()
+}
+
+test "a plan allocates its two lists, and buying allocates nothing" {
+    let p = general()
+    assert impossible(p) == .None
+    assert planned(p).troops.len() == 10
+    assert shopping(mut p)
+}
+
+/// Warms up on nothing and measures a single turn.
+priv fn once() -> std.perf.Bencher { std.perf.Bencher.with_config("once", .{ warmup_batches: 0, samples: 1, fixed_batch_iters: .Some(1) }) }
+
+test "every benchmark measures work that is really done" {
+    let b = [once(), once(), once(), once(), once()]
+    assert bench_plan(mut b[0]) >= 10 && bench_buy_one(mut b[1]) >= 1 && bench_buy_max(mut b[2]) > 400
+    assert bench_spell(mut b[3]) >= 1 && bench_encode(mut b[4]) > 500
+}

@@ -1,0 +1,80 @@
+/// The bodies: what every soldier and orc is before upgrades and levels.
+namespace rules
+
+/// The soldiers in table order.
+pub const SOLDIERS: [Soldier; 10] = [.Warrior, .Archer, .Wizard, .Grenadier, .Flamer, .Ninja, .Valkyrie, .Minigunner, .Shocker, .Sapper]
+/// The orcs in table order.
+pub const FOES: [Foe; 7] = [.Orc, .Thrower, .Spear, .Horned, .Club, .Brute, .Elite]
+
+/// The soldier's place in `SOLDIERS`.
+pub fn Soldier.ix(s: Soldier) -> u64 {
+    match s {
+        .Warrior => 0, .Archer => 1, .Wizard => 2, .Grenadier => 3, .Flamer => 4
+        .Ninja => 5, .Valkyrie => 6, .Minigunner => 7, .Shocker => 8, .Sapper => 9
+    }
+}
+
+pub fn Soldier.name(s: Soldier) -> str {
+    match s {
+        .Warrior => "Warrior", .Archer => "Archer", .Wizard => "Wizard", .Grenadier => "Grenadier", .Flamer => "Flamer"
+        .Ninja => "Ninja", .Valkyrie => "Valkyrie", .Minigunner => "Minigunner", .Shocker => "Shocker", .Sapper => "Sapper"
+    }
+}
+
+/// Bodies a second out of the base at unit level 1.
+pub fn Soldier.base_rate(s: Soldier) -> f64 {
+    match s {
+        .Warrior => 0.8, .Archer => 0.5, .Wizard => 0.35, .Grenadier => 0.3, .Flamer => 0.28
+        .Ninja => 0.32, .Valkyrie => 0.24, .Minigunner => 0.22, .Shocker => 0.2, .Sapper => 0.9
+    }
+}
+
+/// Before any upgrade, star or slot.
+pub fn Soldier.stats(s: Soldier) -> Stats {
+    match s {
+        .Warrior => Stats { attack: .Melee, hp: 30.0, damage: 5.0, interval: 0.8, knockback: 0.3, spread: 0.06, speed: 1.45, mass: 1.6 }
+        .Archer => Stats { attack: .Shot, hp: 12.0, damage: 4.0, interval: 0.85, aggro: 3.8, knockback: 0.15, pierce: 2, spread: 0.05, shot_speed: 10.0, speed: 1.45, radius: 0.11, mass: 0.9 }
+        .Wizard => Stats { attack: .Lob, hp: 14.0, damage: 7.0, interval: 1.6, aggro: 3.4, splash: 0.55, knockback: 3.0, spread: 0.05, shot_speed: 6.0, speed: 1.35, radius: 0.12 }
+        .Grenadier => Stats { attack: .Lob, hp: 16.0, damage: 7.0, interval: 1.5, aggro: 3.6, splash: 0.6, knockback: 4.5, spread: 0.12, shot_speed: 7.0, speed: 1.35, radius: 0.12, mass: 1.1 }
+        .Flamer => Stats { attack: .Cone, hp: 20.0, damage: 3.1, interval: 0.15, aggro: 0.9, spread: 0.32, shot_speed: 3.2, shot_life: 0.32, burns: true, speed: 1.3, mass: 1.3 }
+        .Ninja => Stats { attack: .Shot, hp: 14.0, damage: 2.45, interval: 0.75, aggro: 3.4, knockback: 0.12, pierce: 6, spread: 0.06, shot_speed: 9.0, speed: 1.6, radius: 0.11, mass: 0.9 }
+        .Valkyrie => Stats { attack: .Spin, hp: 45.0, damage: 7.7, interval: 1.0, reach: 0.1, aggro: 1.9, splash: 0.45, knockback: 0.35, spread: 0.06, speed: 1.55, radius: 0.14, mass: 2.0 }
+        .Minigunner => Stats { attack: .Shot, hp: 34.0, damage: 1.86, interval: 0.1, aggro: 2.5, knockback: 0.04, pierce: 2, spread: 0.1, shot_speed: 15.0, speed: 1.15, radius: 0.14, mass: 1.8 }
+        .Shocker => Stats { attack: .Lob, hp: 16.0, damage: 2.75, interval: 1.8, aggro: 3.4, splash: 0.75, knockback: 0.12, spread: 0.1, shot_speed: 6.5, stun: 0.9, speed: 1.35, radius: 0.12 }
+        .Sapper => Stats { attack: .Suicide, hp: 20.0, damage: 27.0, interval: 0.2, aggro: 2.6, splash: 1.0, knockback: 7.0, spread: 0.06, speed: 1.9, radius: 0.12 }
+    }
+}
+
+/// When a kind of orc comes, how often, and what it is worth.
+@derive(Copy)
+pub struct FoeRow {
+    /// The first level it appears in.
+    from: u32
+    weight: f64
+    gold: f64
+    base_damage: f32
+}
+
+pub fn Foe.row(f: Foe) -> FoeRow {
+    match f {
+        .Orc => FoeRow { from: 1, weight: 12.0, gold: 1.0, base_damage: 1.0 }
+        .Thrower => FoeRow { from: 6, weight: 0.6, gold: 2.0, base_damage: 1.0 }
+        .Spear => FoeRow { from: 8, weight: 0.25, gold: 6.0, base_damage: 2.0 }
+        .Horned | .Club | .Brute => FoeRow { from: 4, weight: 0.3, gold: 6.0, base_damage: 2.0 }
+        .Elite => FoeRow { from: 10, weight: 0.08, gold: 40.0, base_damage: 5.0 }
+    }
+}
+
+/// Whether the quest for big orcs counts it: everything but the plain orc and the thrower.
+pub fn Foe.big(f: Foe) -> bool { !(f is .Orc | .Thrower) }
+
+/// At level 1 of zone 1.
+pub fn Foe.stats(f: Foe) -> Stats {
+    match f {
+        .Orc => Stats { attack: .Melee, hp: 10.3, damage: 2.57, interval: 0.9, reach: 0.05, aggro: 3.0, spread: 0.06, speed: 1.25, radius: 0.14 }
+        .Thrower => Stats { attack: .Lob, hp: 12.3, damage: 5.13, interval: 3.0, reach: 0.05, aggro: 3.0, splash: 0.3, knockback: 0.8, spread: 0.1, shot_speed: 6.0, speed: 1.2, radius: 0.14 }
+        .Spear => Stats { attack: .Melee, hp: 41.0, damage: 9.0, interval: 1.1, reach: 0.3, aggro: 3.0, spread: 0.06, speed: 1.1, radius: 0.18, mass: 2.5 }
+        .Horned | .Club | .Brute => Stats { attack: .Melee, hp: 51.3, damage: 9.0, interval: 1.25, reach: 0.1, aggro: 3.0, knockback: 0.15, spread: 0.06, speed: 1.05, radius: 0.19, mass: 3.0 }
+        .Elite => Stats { attack: .Spin, hp: 328.0, damage: 15.4, interval: 1.7, reach: 0.14, aggro: 3.0, splash: 0.4, knockback: 6.0, spread: 0.06, speed: 0.9, radius: 0.29, mass: 10.0 }
+    }
+}

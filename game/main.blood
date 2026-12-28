@@ -1,4 +1,13 @@
-/// The program. The window arrives with the UI work.
+/// The program. A normal start opens the window; see offscreen.blood for the two that don't.
 namespace game
 
-pub fn main() -> u8 { 0 }
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    let asked = errand()
+    let dir = save_dir()
+    provide { ui.WindowHost } {
+        match asked {
+            .Some(e) => run(e)
+            .None => play(dir)
+        }
+    }
+}

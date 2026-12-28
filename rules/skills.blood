@@ -1,0 +1,123 @@
+/// The fifteen skills, and the summoner that hands them out.
+namespace rules
+
+pub const SKILLS: [Skill; 15] = [
+    .ArrowRain, .Airstrike, .Meteor, .Gale, .Lightning, .Log, .Missiles, .Snowball
+    .Static, .Domino, .GhostArmy, .Rage, .Dragon, .Freeze, .Reinforcements
+]
+
+@derive(Copy, Eq, Show)
+pub enum Rarity { Common, Uncommon, Rare, Legendary, Mythic }
+
+pub const RARITIES: [Rarity; 5] = [.Common, .Uncommon, .Rare, .Legendary, .Mythic]
+/// Skills of each rarity; `SKILLS` has them side by side.
+pub const PER_RARITY: u64 = 3
+
+pub struct SkillRow {
+    name: str
+    /// Seconds between casts, before Skill Cooldown.
+    cooldown: f64
+    /// Percent of Army Damage at skill level 1.
+    power: f64
+    count: u32
+    seconds: f64
+    radius: f64
+    /// How hard it throws or pulls. Ours: the reference has no number for it.
+    force: f32 = 0.0
+}
+
+pub fn Skill.ix(s: Skill) -> u64 {
+    match s {
+        .ArrowRain => 0, .Airstrike => 1, .Meteor => 2, .Gale => 3, .Lightning => 4, .Log => 5, .Missiles => 6, .Snowball => 7
+        .Static => 8, .Domino => 9, .GhostArmy => 10, .Rage => 11, .Dragon => 12, .Freeze => 13, .Reinforcements => 14
+    }
+}
+
+pub fn Skill.rarity(s: Skill) -> Rarity { RARITIES[s.ix() / PER_RARITY] }
+
+pub fn Skill.row(s: Skill) -> SkillRow {
+    match s {
+        .Airstrike => SkillRow { name: "Airstrike", cooldown: 50.0, power: 50.0, count: 7, seconds: 2.2, radius: 2.0, force: 5.0 }
+        .ArrowRain => SkillRow { name: "Arrow Rain", cooldown: 32.0, power: 17.0, count: 16, seconds: 1.0, radius: 1.4 }
+        .Meteor => SkillRow { name: "Meteor Shower", cooldown: 42.0, power: 52.0, count: 4, seconds: 1.2, radius: 2.0, force: 5.0 }
+        .Gale => SkillRow { name: "Gale", cooldown: 35.0, power: 4.5, count: 0, seconds: 1.6, radius: 2.0, force: 3.0 }
+        .Lightning => SkillRow { name: "Lightning", cooldown: 40.0, power: 50.0, count: 3, seconds: 0.8, radius: 2.0 }
+        .Log => SkillRow { name: "Log", cooldown: 22.0, power: 600.0, count: 1, seconds: 4.0, radius: 2.4, force: 6.0 }
+        .Missiles => SkillRow { name: "Missile Barrage", cooldown: 45.0, power: 60.0, count: 12, seconds: 0.12, radius: 1.9, force: 4.0 }
+        .Snowball => SkillRow { name: "Snowball", cooldown: 45.0, power: 30.0, count: 5, seconds: 1.2, radius: 2.0, force: 4.0 }
+        .Static => SkillRow { name: "Static", cooldown: 40.0, power: 50.0, count: 4, seconds: 6.0, radius: 1.4 }
+        .Domino => SkillRow { name: "Domino", cooldown: 50.0, power: 70.0, count: 6, seconds: 6.0, radius: 2.0, force: 5.0 }
+        .GhostArmy => SkillRow { name: "Ghost Army", cooldown: 50.0, power: 0.0, count: 0, seconds: 15.0, radius: 2.0 }
+        .Rage => SkillRow { name: "Rage", cooldown: 45.0, power: 0.0, count: 0, seconds: 6.0, radius: 1.8 }
+        .Dragon => SkillRow { name: "Dragon", cooldown: 45.0, power: 21.0, count: 0, seconds: 4.5, radius: 1.4 }
+        .Freeze => SkillRow { name: "Freeze", cooldown: 55.0, power: 0.0, count: 0, seconds: 5.0, radius: 2.0 }
+        .Reinforcements => SkillRow { name: "Reinforcements", cooldown: 63.0, power: 25.0, count: 2, seconds: 1.0, radius: 0.7 }
+    }
+}
+
+pub fn Skill.name(s: Skill) -> str { s.row().name.clone() }
+
+/// What a skill level adds, as a share of the first level.
+priv const PER_LEVEL: f64 = 0.05
+pub const MAX_SKILL_LEVEL: u32 = 1000
+
+/// One cast. Levels add damage; a skill that deals none lasts longer instead.
+pub fn Skill.spell(s: Skill, level: u32, army_damage: f64) -> Spell {
+    let row = s.row()
+    let grown = 1.0 + PER_LEVEL * (level - 1).to_f64()
+    let longer = if row.power > 0.0 { 1.0 } else { grown }
+    Spell {
+        kind: s, damage: (army_damage * row.power / 100.0 * grown).to_f32(), count: row.count
+        seconds: (row.seconds * longer).to_f32(), radius: row.radius.to_f32(), force: row.force
+    }
+}
+
+/// One level of the summoner. `summons` made here lead to the next; 0 at the last.
+@derive(Copy)
+pub struct Odds {
+    summons: u64
+    /// Percent for each of `RARITIES`.
+    chance: [u64; 5]
+}
+
+pub const SUMMONER: [Odds; 10] = [
+    .{ summons: 5, chance: [100, 0, 0, 0, 0] }
+    .{ summons: 10, chance: [80, 20, 0, 0, 0] }
+    .{ summons: 15, chance: [50, 50, 0, 0, 0] }
+    .{ summons: 15, chance: [30, 60, 10, 0, 0] }
+    .{ summons: 20, chance: [20, 45, 35, 0, 0] }
+    .{ summons: 25, chance: [20, 30, 50, 0, 0] }
+    .{ summons: 35, chance: [20, 20, 50, 10, 0] }
+    .{ summons: 55, chance: [20, 20, 30, 30, 0] }
+    .{ summons: 90, chance: [20, 20, 20, 30, 10] }
+    .{ summons: 0, chance: [20, 20, 20, 20, 20] }
+]
+
+/// Where the summoner stands: its level from 1, and the summons made towards the next.
+@derive(Copy, Eq, Show)
+pub struct SummonerLevel {
+    level: u32
+    done: u64
+}
+
+/// The summoner after `made` summons.
+pub fn summoner_after(made: u64) -> SummonerLevel {
+    let at = SummonerLevel { level: 1, done: made }
+    for row in SUMMONER {
+        if row.summons == 0 || at.done < row.summons { break }
+        at.done -= row.summons
+        at.level += 1
+    }
+    at
+}
+
+/// The skill for `luck` (0 to 99, which picks the rarity) and `which` (0 to 2) at a summoner level.
+pub fn drawn(level: u32, luck: u64, which: u64) -> Skill {
+    let left = luck
+    for r in 0..RARITIES.len() {
+        let chance = SUMMONER[(level - 1).to_u64()].chance[r]
+        if left < chance { return SKILLS[r * PER_RARITY + which] }
+        left -= chance
+    }
+    SKILLS[which]
+}

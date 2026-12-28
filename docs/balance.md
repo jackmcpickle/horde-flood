@@ -15,6 +15,17 @@ Change a number in `rules/`, not here, once the game has its own balance.
   zone opens the next. Ten zones, then they repeat, ever harder.
 - Kill gold = gold * 0.667 * (1 + 0.25(L-1)). A level's total gold is at least 1.65 times the level
   before (1.3313 from level 14), so gold per kill rises once the budget stops growing.
+- **Maps.** Flow = gate cells / 6 (a gate three units wide is 1). It multiplies the pour and the budget,
+  never gold per kill, so a wide map has more orcs and pays more. To keep it fair, orc health is
+  multiplied by `flow^-0.834` and damage by `flow^-0.637`, both times a tuning factor per map, found by
+  the bots (0.55 to 1.45 in the reference). Checks: level 11 on flow 4 has 21,600 orcs; level 7 on 1.33
+  has about 3,200.
+- **Breakthrough.** The army pushes up from the start. Once 25 soldiers have walked out through the
+  gates the level is won, and every orc not yet killed pays its gold as if it had been. Killing the
+  whole budget wins too.
+- **Faucet.** The pour follows the battle. Take how far up their road the last 30 orcs died, as a median
+  (0 at the base, 1 at the gates). An even fight is about 0.75; from there to 0.98 the pour rises in a
+  line to 1.5 times. It only spends the budget sooner. Smooth it over 2.5 seconds.
 - Base health 75. At 0 the game drops one level (never below 1) and keeps the cash. An orc that gets
   through costs its base damage. The next level starts 2 seconds after a clear.
 - An alive cap of 1,200 soldiers; spawning waits while it is full.
