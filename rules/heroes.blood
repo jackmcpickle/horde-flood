@@ -64,7 +64,7 @@ pub fn Role.stats(r: Role) -> Stats {
     match r {
         .Front => Stats { attack: .Melee, damage: 0.7, hp: 1.6, interval: 0.9, reach: 0.1, aggro: 2.2, splash: 0.35, knockback: 1.2, speed: 1.55, radius: 0.26, mass: 6.4 }
         .Ranged => Stats { attack: .Shot, damage: 1.6, hp: 0.6, interval: 1.1, reach: 0.1, aggro: 4.4, knockback: 0.8, pierce: 2, speed: 1.5, radius: 0.26, mass: 6.4 }
-        .Area => Stats { attack: .Lob, damage: 1.0, hp: 1.0, interval: 1.4, reach: 0.1, aggro: 4.0, splash: 0.5, knockback: 3.0, speed: 1.5, radius: 0.26, mass: 6.4 }
+        .Area => Stats { attack: .Lob, damage: 1.0, hp: 1.0, interval: 1.4, reach: 0.1, aggro: 4.0, splash: 0.5, depth: 1.5, knockback: 3.0, speed: 1.5, radius: 0.26, mass: 6.4 }
     }
 }
 

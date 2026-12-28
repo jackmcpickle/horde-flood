@@ -56,7 +56,7 @@ priv fn draw_ride(mut t: std.Tape, steps: u64) -> Ride {
 
 /// A deliberate mistake in the running battle.
 @derive(Copy, Eq, Show)
-priv enum Bug { None, CountTwice, LoseOne, IntoWall, NotANumber, WildShove, FeatherElite, OwnChance, Loiterer, OutTwice, PaidTwice, ShortPaid, OldRows, FreeHealing, HeroDrafted, HeroThrown, HeroLost, LeftTag, HeroOut }
+priv enum Bug { None, CountTwice, LoseOne, IntoWall, NotANumber, WildShove, FeatherElite, OwnChance, Loiterer, OutTwice, PaidTwice, ShortPaid, OldRows, FreeHealing, HeroDrafted, HeroThrown, HeroLost, LeftTag, HeroOut, GhostBlast }
 
 priv fn start(r: Ride) -> Battle {
     let army = all_troops(0.5)
@@ -106,6 +106,7 @@ priv fn plant(mut b: Battle, bug: Bug) {
         .HeroThrown => { for h in b.leaders { if h.id != 0 { b.bodies.kx[h.at] = 1.0 } } }
         .HeroLost => { for h in mut b.leaders { h.at += 1 } }
         .HeroOut => { for h in b.leaders { if h.id != 0 { b.out += 1 } } }
+        .GhostBlast => b.falling[100] += 1
         .LeftTag => b.tags = b.tags | 1024
         .Loiterer => {
             for i in 0..b.bodies.n {
@@ -155,6 +156,9 @@ priv fn broken(b: Battle) -> str {
         if c.at.x < -1.0 || c.at.y < -1.0 || c.at.x > WIDE + 1.0 || c.at.y > TALL + 1.0 { return "a craft off the field" }
     }
     if tags != b.tags { return "tags" }
+    let coming = Vec.filled<u16>(CELLS, 0)
+    for d in b.drops { if d.foes { for c in 0..CELLS { if touching(cell_at(d.to.x, d.to.y), c) { coming[c] += 1 } } } }
+    if coming != b.falling { return "blasts on their way" }
     if b.crafts.len() > 100 || b.shots.len() >= MAX_SHOTS || b.drops.len() >= MAX_DROPS { return "bounded" }
     for g in b.guns { if !std.f32.is_finite(g.turn) || !std.f32.is_finite(g.clock) { return "finite tower" } }
     ""
@@ -281,6 +285,7 @@ test "a planted bug in a battle breaks a law" {
         verify.breaks("a hero mistaken for another body", law_with(.HeroLost), .{})
         verify.breaks("a hero counted out", law_with(.HeroOut), .{})
         verify.breaks("a mark on bodies never given back", law_with(.LeftTag), .{})
+        verify.breaks("a blast that is expected for ever", law_with(.GhostBlast), .{})
         verify.breaks("chance from outside the seed", twin, .{})
     ])
 }

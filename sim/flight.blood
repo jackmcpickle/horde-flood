@@ -62,7 +62,49 @@ pub fn Drop.lift(d: Drop) -> f32 {
     d.high * (1.0 - t) + d.arc * 4.0 * t * (1.0 - t)
 }
 
-fn Battle.throw(mut b: Battle, d: Drop) { if b.drops.len() < MAX_DROPS { b.drops.push(d) } }
+fn Battle.throw(mut b: Battle, d: Drop) {
+    if b.drops.len() >= MAX_DROPS { return }
+    b.drops.push(d)
+    if d.foes { b.expect(d.to, true) }
+}
+
+/// Counts a blast in or out of the cells round the one it falls on.
+priv fn Battle.expect(mut b: Battle, at: Spot, coming: bool) {
+    let c = cell_at(at.x, at.y)
+    let x = c % COLS
+    for j in (if c < COLS { 0 } else { c / COLS - 1 })..std.num.min(c / COLS + 2, ROWS) {
+        for i in (if x == 0 { 0 } else { x - 1 })..std.num.min(x + 2, COLS) {
+            if coming { b.falling[j * COLS + i] += 1 } else { b.falling[j * COLS + i] -= 1 }
+        }
+    }
+}
+
+/// Where a lob from `me` should fall: the thickest pack within `range`, of equals the furthest, then the first.
+/// A pack of orcs is shared out among the blasts already on their way to it. That is ours, not the reference's:
+/// without it everybody throws at one pack, the first blast scatters it, and the rest hit bare ground.
+fn Battle.lob_cell(b: Battle, foes: bool, me: Spot, range: f32) -> Option<u64> {
+    let side: u64 = if foes { CELLS } else { 0 }
+    let best: u32 = 0
+    let shared: u32 = 1
+    let away: f32 = 0.0
+    let found: u64 = 0
+    for j in axis_y(fmax(me.y - range, 0.0))..axis_y(me.y + range) + 1 {
+        for i in axis_x(fmax(me.x - range, 0.0))..axis_x(me.x + range) + 1 {
+            let c = j * COLS + i
+            if b.grid.count(foes, c) == 0 { continue }
+            let n = b.grid.thick[side + c].to_u32()
+            let by: u32 = if foes { 1 + b.falling[c].to_u32() } else { 1 }
+            if n * shared < best * by { continue }
+            let d2 = near2(centre(c), me)
+            if d2 > range * range || (n * shared == best * by && d2 <= away) { continue }
+            best = n
+            shared = by
+            away = d2
+            found = c
+        }
+    }
+    if best > 0 { .Some(found) } else { .None }
+}
 
 fn Battle.shoot(mut b: Battle, look: Look, me: Spot, to: Spot, s: rules.Stats, hit: Hit) {
     let n = std.num.max(s.shots, 1)
@@ -77,15 +119,12 @@ fn Battle.shoot(mut b: Battle, look: Look, me: Spot, to: Spot, s: rules.Stats, h
     }
 }
 
-/// Soldiers lob into the thickest pack they can reach, orcs over the heads of the front rank.
+/// A lob falls on the thickest pack up to a depth behind the nearest enemy, even a little out of aggro range.
 fn Battle.lob(mut b: Battle, i: u64, t: u64, s: rules.Stats, hit: Hit) {
     let foe = b.bodies.foe[i]
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     let it = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
-    let d = fmax(std.f32.sqrt(near2(me, it)), 0.001)
-    let past = fmin(d + 0.9, s.aggro) / d
-    let look = if foe { Spot { x: me.x + (it.x - me.x) * past, y: me.y + (it.y - me.y) * past } } else { me }
-    let cell = b.grid.thickest(!foe, look, if foe { 0.8 } else { s.aggro }, it, if foe { 0.6 } else { 0.0 })
+    let cell = b.lob_cell(!foe, me, between(me, it) + s.depth)
     let mark = if cell is .Some(c) { b.grid.order[b.grid.run(!foe, c, c + 1).0].to_u64() } else { t }
     let speed = fmax(s.shot_speed, 0.5)
     for k in 0..std.num.max(s.shots, 1) {
@@ -188,6 +227,7 @@ fn Battle.land(mut b: Battle) {
         let last = b.drops.len() - 1
         b.drops.swap(k, last)
         b.drops.truncate(last)
+        if d.foes { b.expect(d.to, false) }
         let _ = b.sweep(d.to, d.radius, d.foes, Hit { from: d.to, ..d.hit }, d.most, MAX_BODIES)
         b.show(.Blast { x: d.to.x, y: d.to.y, radius: d.radius })
         if d.net { b.spread_net(d) }

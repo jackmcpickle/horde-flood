@@ -133,16 +133,20 @@ priv fn wasteful(l: Layout) -> Close {
 
 // Orcs that turn on soldiers.
 
+/// How far left an orc has gone after a while, with a soldier standing at `x` beside its road or with nobody.
+priv fn led_astray(x: Option<f32>) -> f32 {
+    let b = still(RANGE)
+    for t in 0..9u64 { b.stats[b.troop_row(t)] = rules.Stats { speed: 0.0, aggro: 0.0, ..b.stats[b.troop_row(t)] } }
+    let orc = put_foe(mut b, 0, 7.0, 3.0)
+    if x is .Some(at) { let _ = put_man(mut b, 0, at, 3.0) }
+    run(mut b, 30)
+    if who(b, orc) is .Some(i) { 7.0 - b.bodies.x[i] } else { 0.0 }
+}
+
 test "an orc leaves its road for a soldier it can see 2.5 metres off, and not for one out of its aggro range" {
-    for (x, turns) in [(4.5f32, true), (3.1, false)] {
-        let b = still(RANGE)
-        for t in 0..9u64 { b.stats[b.troop_row(t)] = rules.Stats { speed: 0.0, aggro: 0.0, ..b.stats[b.troop_row(t)] } }
-        let orc = put_foe(mut b, 0, 7.0, 6.0)
-        let _ = put_man(mut b, 0, x, 6.0)
-        run(mut b, 40)
-        let .Some(i) = who(b, orc) else { return assert false }
-        assert (b.bodies.x[i] < 6.2) == turns
-    }
+    let road = led_astray(.None)
+    assert led_astray(.Some(4.5)) > road + 0.4
+    assert led_astray(.Some(2.6)) == road
 }
 
 /// Whether every orc that knows of a soldier in its aggro range, sees him and can't reach him walks straight at
@@ -176,8 +180,79 @@ test "every orc goes straight for the soldier it is after" {
     verify.property(.{ name: "aggro", seed: 22, trials: 40 }) { mut t => all_turn(draw_layout(mut t), false) }
 }
 
+// Lobs.
+
+test "a lob falls on the thickest pack behind the front, but no deeper than the thrower can lob" {
+    for (y, struck) in [(8.2f32, true), (6.8, false)] {
+        let b = dummies(1000.0)
+        // Nearest 2.1 metres off; the pack 2.8 metres off, or 4.2 with a depth of 1.2.
+        let _ = put_foe(mut b, 0, 7.1, 8.9)
+        let pack = [put_foe(mut b, 0, 7.1, y), put_foe(mut b, 0, 7.3, y), put_foe(mut b, 0, 7.2, y - 0.2)]
+        let _ = put_man(mut b, 2, 7.1, 10.8)
+        b.stats[b.troop_row(2)].speed = 0.0
+        b.bodies.cool[4] = 0.0
+        run(mut b, 30)
+        for id in pack { assert (lost(b, id, 1000.0) > 0.0) == struck }
+    }
+}
+
+test "two wizards share out two packs instead of throwing at one" {
+    let b = dummies(1000.0)
+    let left = [put_foe(mut b, 0, 6.1, 8.9), put_foe(mut b, 0, 6.3, 8.9)]
+    let right = [put_foe(mut b, 0, 8.6, 8.9), put_foe(mut b, 0, 8.8, 8.9)]
+    for x in [7.4f32, 7.5] { let _ = put_man(mut b, 2, x, 10.8) }
+    b.stats[b.troop_row(2)].speed = 0.0
+    b.stats[b.troop_row(2)].interval = 100.0
+    b.bodies.cool[4] = 0.0
+    b.bodies.cool[5] = 0.0
+    run(mut b, 30)
+    assert lost(b, left[0], 1000.0) > 0.0 && lost(b, right[0], 1000.0) > 0.0
+}
+
+/// Throws a few blasts at the crowd first, then asks where the next lob should fall.
+priv fn lob_at(l: Layout, share: bool) -> u64 {
+    let b = set(l)
+    let r = Rng.new(l.salt)
+    let me = Spot { x: l.x, y: l.y }
+    for _ in 0..l.salt % 6 { b.throw(Drop { look: .Javelin, from: me, to: spot_near(mut r, me), time: 1.0, radius: 0.5, hit: Hit { from: me } }) }
+    if !share { for v in mut b.falling { v = 0 } }
+    b.lob_cell(true, me, 3.0) ?? CELLS
+}
+priv fn spot_near(mut r: Rng, p: Spot) -> Spot { Spot { x: clampf(p.x + r.span(-2.0, 2.0), 0.1, WIDE - 0.1), y: clampf(p.y + r.span(-2.0, 2.0), 0.1, TALL - 0.1) } }
+
+priv fn lob_at_twin(l: Layout) -> u64 {
+    let r = Rng.new(l.salt)
+    let me = Spot { x: l.x, y: l.y }
+    let blasts = [spot_near(mut r, me) for _ in 0..l.salt % 6]
+    let best: f64 = 0.0
+    let found: u64 = CELLS
+    for c in 0..CELLS {
+        let away = near2(centre(c), me)
+        if away > 9.0 { continue }
+        let here: u64 = 0
+        let near: f64 = 0.0
+        for p in l.pins {
+            if p.foe && cell_at(p.x, p.y) == c { here += 1 }
+            if p.foe && touching(cell_at(p.x, p.y), c) { near += 1.0 }
+        }
+        let coming: f64 = 1.0
+        for q in blasts { if touching(cell_at(q.x, q.y), c) { coming += 1.0 } }
+        let share = near / coming
+        if here == 0 || share < best - 1.0e-9 { continue }
+        if share < best + 1.0e-9 && away <= near2(centre(found), me) { continue }
+        best = share
+        found = c
+    }
+    found
+}
+
+test "a lob falls where a slow search finds the largest share of orcs" {
+    verify.compare<Layout, u64>(.{ name: "lob", seed: 23, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, true) }, { l: Layout => lob_at_twin(l) })
+}
+
 test "a planted bug in a blow is noticed" {
     verify.assert_all_break([
+        verify.breaks("lobs that all go to one pack", verify.check_compare<Layout, u64>(.{ name: "one pack", trials: 100, shrink_replays: 8 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, false) }, { l: Layout => lob_at_twin(l) }), .{})
         verify.breaks("orcs that keep to their road", verify.check(.{ name: "timid", trials: 40, shrink_replays: 8 }) { mut t => all_turn(draw_layout(mut t), true) }, .{})
         verify.breaks("damage to spare is lost", verify.check_compare<Layout, Close>(.{ name: "waste", trials: 40, shrink_replays: 8 }, { mut t: std.Tape => draw_struck(mut t) }, { l: Layout => wasteful(l) }, { l: Layout => cuts_twin(l) }), .{})
     ])
