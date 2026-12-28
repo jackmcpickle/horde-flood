@@ -1,0 +1,150 @@
+/// The tabs come one by one and stay, and the light on one means that something waits there.
+namespace game
+
+/// One thing that can happen to a player, on any screen, or a level won or lost.
+priv fn happen(mut a: App, mut t: std.Tape) {
+    match t.pick(6) {
+        0 | 1 => {
+            let tabs = a.tabs()
+            for _ in 0..1 + t.pick(6) { let _ = a.player.profile.level_cleared() }
+            a.announce(tabs)
+        }
+        2 => a.player.profile.base_lost()
+        3 => a.player.profile.killed(.Elite, [1.0f64, 1.0e3, 1.0e6, 1.0e12][t.pick(4)])
+        _ => {
+            let msg = any_msg(mut t)
+            // Before the Arsenal there is no button that summons a skill.
+            if msg is .Did(.Summon(_)) && !a.tabs().contains(.Arsenal) { return }
+            let _ = on(mut a, msg, ui.Cmds.new<Msg>())
+        }
+    }
+}
+
+/// Plays, and says whether every tab stayed where it was. `fickle` plants the mistake of going by the level now.
+priv fn stays(mut t: std.Tape, fickle: bool) -> bool {
+    let a = App.new(Player.new(t.pick(1000), SAMPLE_NOW), 1)
+    a.allow(rules.SHIPPED)
+    let before = a.tabs()
+    for _ in 0..1 + t.pick(30) {
+        a.notice = Notice {}
+        happen(mut a, mut t)
+        let now = a.tabs()
+        if fickle && a.player.profile.level() < 5 { now = [tab for tab in now if tab is .Quests] }
+        for i in 0..before.len() { if i >= now.len() || now[i] != before[i] { return false } }
+        // What is new is told, and nothing else is.
+        if a.notice.text.starts_with("New: ") != (now.len() > before.len()) { return false }
+        if a.tab != .Battle && !now.contains(a.tab) { return false }
+        before = move now
+    }
+    let .Some(again) = Player.from_save(a.player.to_save()) else { return false }
+    let b = App.new(move again, 1)
+    b.allow(rules.SHIPPED)
+    b.tabs() == a.tabs()
+}
+
+test "a tab that has come never goes, nor moves, whatever the player does" {
+    verify.property(seed: 17, trials: 150) { mut t => stays(mut t, false) }
+    verify.breaks("tabs by the level of this run", verify.check(.{ seed: 17, trials: 300 }) { mut t => stays(mut t, true) }, .{}).assert_caught()
+}
+
+test "tabs come one by one, each at its level, and each is told of once" {
+    let b = Bench.plain(375.0, 667.0)
+    b.app.allow(rules.SHIPPED)
+    let told: Vec<str> = []
+    for run in 0..2u64 {
+        for _ in 0..16u64 {
+            b.app.notice = Notice {}
+            b.app.field.battle.outcome = .Cleared
+            b.app.pass(0.05, SAMPLE_NOW + 20)
+            if b.app.notice.text.starts_with("New: ") { told.push("${b.app.player.profile.level()} ${b.app.notice.text}") }
+            b.look()
+            assert b.app.notice.text.is_empty() || b.shows(b.app.notice.text)
+            while !b.app.fighting() { b.app.pass(0.9, SAMPLE_NOW + 20) }
+        }
+        assert b.app.tabs() == PAGES.to_vec()
+        if run == 0 { b.app.player.profile.prestige()? }
+    }
+    assert told.len() == 4 && told[0].starts_with("5 New: Arsenal") && told[1].starts_with("8 New: Prestige")
+    assert told[2].starts_with("10 New: Heroes") && told[3].starts_with("15 New: Map")
+}
+
+/// Whether the deed happens and costs nothing.
+priv fn free(p: rules.Profile, deed: Deed) -> bool {
+    let q = p.clone()
+    deed.attempt(mut q) is .None && q.gems() == p.gems() && q.tokens() == p.tokens()
+}
+
+/// What waits on a page, found by trying it on a copy. The rules decide, and not the reasons that buttons give.
+priv fn worth_a_visit(p: Player, tab: Tab) -> bool {
+    match tab {
+        .Battle | .Map => false
+        .Quests => {
+            for i in 0..rules.DAILY {
+                let q = p.profile.clone()
+                if Deed.ClaimQuest(i).attempt(mut q) is .None { return true }
+            }
+            false
+        }
+        .Arsenal => free(p.profile, .Summon(.One)) || free(p.profile, .SummonTowers(.One))
+        .Heroes => free(p.profile, .SummonHeroes(.One))
+        .Prestige => {
+            let q = p.profile.clone()
+            if (q.prestige() ?? 0) > p.last_pay { return true }
+            for u in rules.UPGRADES {
+                q = p.profile.clone()
+                if Deed.BuyUpgrade(u).attempt(mut q) is .None { return true }
+            }
+            false
+        }
+    }
+}
+
+/// Plays, and says whether each light on the screen is on just when something waits. `greedy` plants the mistake of
+/// forgetting what the last run paid.
+priv fn lit_well(mut t: std.Tape, rich: Player, mut b: Bench, greedy: bool) -> bool {
+    b.app = App.new(if t.bool() { rich.clone() } else { Player.new(t.pick(1000), SAMPLE_NOW) }, 1)
+    b.app.allow(rules.SHIPPED)
+    for _ in 0..1 + t.pick(8) {
+        happen(mut b.app, mut t)
+        if t.bool() { for u in rules.UPGRADES { while Deed.BuyUpgrade(u).attempt(mut b.app.player.profile) is .None {} } }
+        b.app.player.last_pay = t.pick(500)
+        let truth = b.app.player.clone()
+        if greedy { b.app.player.last_pay = 0 }
+        b.app.asked = .None
+        b.app.tuning = false
+        let _ = Deed.ClaimAway.attempt(mut b.app.player.profile)
+        let _ = Deed.ClaimAway.attempt(mut truth.profile)
+        b.look()
+        for tab in b.app.tabs() {
+            if b.shows("${tab.name()}: ") != worth_a_visit(truth, tab) { return false }
+        }
+        b.app.player = move truth
+    }
+    true
+}
+
+test "a light is on exactly when something waits on the page" {
+    let rich = sample_leader()
+    let b = Bench.plain(375.0, 667.0)
+    verify.property(seed: 23, trials: 60) { mut t => lit_well(mut t, rich, mut b, false) }
+    let greedy = verify.check(.{ seed: 23, trials: 300, shrink_replays: 40 }) { mut t => lit_well(mut t, rich, mut b, true) }
+    verify.breaks("a light for every prestige", greedy, .{}).assert_caught()
+}
+
+test "every light can be put out" {
+    let a = App.new(sample_leader(), 1)
+    a.allow(rules.SHIPPED)
+    let _ = on(mut a, .Did(.Prestige), ui.Cmds.new<Msg>())
+    for i in 0..rules.DAILY { let _ = Deed.ClaimQuest(i).attempt(mut a.player.profile) }
+    for u in rules.UPGRADES { while Deed.BuyUpgrade(u).attempt(mut a.player.profile) is .None {} }
+    for tab in PAGES { std.test.assert_eq(tab.name(), a.player.waiting(tab) is .None, true) }
+}
+
+test "a save from before the last pay was kept still opens" {
+    let p = sample_player()
+    assert p.last_pay > 0 && (Player.from_save(p.to_save()) ?? Player.new(1, 0)).last_pay == p.last_pay
+    let old: Vec<u8> = [3, 4, 5, 1]
+    old.push_str(p.profile.encode())
+    let .Some(q) = Player.from_save(old) else { std.test.fail_msg("refused"); return }
+    assert q.auto && q.volumes == Volumes { music: 4, effects: 5, muted: true } && q.last_pay == 0 && q.profile == p.profile
+}

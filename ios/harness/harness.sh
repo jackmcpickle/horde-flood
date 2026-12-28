@@ -37,8 +37,8 @@ if ls "$work"/play/damaged-* >/dev/null 2>&1; then echo "FAIL  the Mac game foun
 shots=build/ios/shots
 mkdir -p "$shots"
 for size in 375x667 393x759 402x778 440x860; do
-  for tab in Army Heroes Arsenal Prestige Map Quests; do
-    [ "$tab" = Army ] || [ "$size" = 375x667 ] || continue
+  for tab in Battle Heroes Arsenal Prestige Map Quests; do
+    [ "$tab" = Battle ] || [ "$size" = 375x667 ] || continue
     lower=$(printf %s "$tab" | tr '[:upper:]' '[:lower:]')
     "$harness" shot "$(fresh)" "$size" 300 "$tab" "$shots/$size-$lower-phone.png" >/dev/null || status=1
     HORDE_SAVE=$(fresh) HORDE_SMOKE=5 HORDE_SIZE=$size HORDE_TAB=$lower HORDE_SHOT=$shots/$size-$lower-mac.png "$game" 2>/dev/null

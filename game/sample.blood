@@ -18,7 +18,7 @@ pub fn sample_player() -> Player {
     // A first run through all of zone 1.
     for _ in 0..20u64 { p.level_cleared() }
     p.killed(.Elite, 1.0e15)
-    let _ = Deed.Prestige.attempt(mut p)
+    let last_pay = p.prestige() ?? 0
     for u in [rules.Upgrade.UnitSlots, .UnitSlots, .UnitSlots, .CashMultiplier, .CashMultiplier, .SpawnRate] { let _ = Deed.BuyUpgrade(u).attempt(mut p) }
     for _ in 0..3u64 { let _ = Deed.Reveal.attempt(mut p) }
     let _ = Deed.BuyUpgrade(.HeavyHand).attempt(mut p)
@@ -45,7 +45,7 @@ pub fn sample_player() -> Player {
     p.pass(20.0, SAMPLE_NOW + 20)
     let _ = Deed.StartBoost.attempt(mut p)
     let _ = Deed.ClaimQuest(0).attempt(mut p)
-    Player { profile: move p, auto: true }
+    Player { profile: move p, auto: true, last_pay }
 }
 
 /// Gives a sample player heroes and towers, by summoning them with what weeks of chests bring.

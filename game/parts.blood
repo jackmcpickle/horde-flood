@@ -47,18 +47,19 @@ pub fn action(mut v: ui.View<Msg>, name: str, style: ui.Style, chosen: bool, msg
 
 /// Whose picture an icon is.
 @derive(Copy)
-pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill), Hero(rules.Hero), Tower(rules.Tower) }
+pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill), Hero(rules.Hero), Tower(rules.Tower), Badge(art.Badge) }
 
 /// Pixels across an uploaded icon: sharp at 40 points on a dense screen.
 priv const ICON_PIXELS: u64 = 96
 
-/// Draws and uploads every icon to the window `host`: the soldiers, the skills, the heroes, then the towers.
+/// Draws and uploads every icon to the window `host`: the soldiers, the skills, the heroes, the towers, then the badges.
 pub fn icons(host: u64) -> Vec<ui.ImageId> needs { ui.WindowHost } {
     let out: Vec<ui.ImageId> = []
     for s in rules.SOLDIERS { out.push(hang(host, ui.ImageId.none(), art.icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     for s in rules.SKILLS { out.push(hang(host, ui.ImageId.none(), art.skill_icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     for h in rules.HEROES { out.push(hang(host, ui.ImageId.none(), art.hero_icon(h, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     for t in rules.TOWERS { out.push(hang(host, ui.ImageId.none(), art.tower_icon(t, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    for b in art.BADGES { out.push(hang(host, ui.ImageId.none(), art.badge_icon(b, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     out
 }
 
@@ -69,9 +70,12 @@ pub fn hang(host: u64, old: ui.ImageId, rgba: [u8], w: u64, h: u64) -> ui.ImageI
 
 /// The picture of anything that has one. The name is always beside it, so a screen reader skips it.
 pub fn icon(a: App, mut v: ui.View<Msg>, key: str, who: Portrait, size: f32) {
+    let skills = rules.SOLDIERS.len
+    let heroes = skills + rules.SKILLS.len
+    let towers = heroes + rules.HEROES.len
     let ix = match who {
-        .Unit(s) => s.ix(), .Skill(s) => rules.SOLDIERS.len + s.ix()
-        .Hero(h) => rules.SOLDIERS.len + rules.SKILLS.len + h.ix(), .Tower(t) => rules.SOLDIERS.len + rules.SKILLS.len + rules.HEROES.len + t.ix()
+        .Unit(s) => s.ix(), .Skill(s) => skills + s.ix(), .Hero(h) => heroes + h.ix(), .Tower(t) => towers + t.ix()
+        .Badge(b) => towers + rules.TOWERS.len + b.ix()
     }
     v.image(key, ui.Size { w: size, h: size }, if ix < a.icons.len() { a.icons[ix] } else { ui.ImageId.none() })
     v.decorative()

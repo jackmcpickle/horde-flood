@@ -18,7 +18,7 @@ pub struct Errand {
     seconds: u64 = 0
     w: f32 = WINDOW_W
     h: f32 = WINDOW_H
-    tab: Tab = .Army
+    tab: Tab = .Battle
     /// The other side of the Arsenal.
     towers: bool = false
     sample: bool = false
@@ -48,7 +48,7 @@ pub fn errand() -> Option<Errand> needs { std.sys.Env } {
         e.h = (std.num.parse_u64(size[1]) ?? 860).to_f32()
     }
     let tab = std.sys.Env.var("HORDE_TAB") ?? ""
-    for t in ALL_TABS { if t.name().lower() == tab { e.tab = t } }
+    for t in PAGES { if t.name().lower() == tab { e.tab = t } }
     if tab == "skills" || tab == "towers" { e.tab = .Arsenal }
     e.towers = tab == "towers"
     e.sample = std.sys.Env.var("HORDE_SAMPLE") is .Some(_)

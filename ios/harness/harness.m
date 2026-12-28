@@ -495,7 +495,7 @@ int main(int argc, char *argv[]) {
         else if ([what isEqual:@"time"] && argc == 5) timeFrames(@(argv[2]), sizeOf(argv[3]), (NSUInteger)atoi(argv[4]));
         else if ([what isEqual:@"shot"] && argc == 7) {
             Box *box = [[Box alloc] initWithFolder:@(argv[2]) size:sizeOf(argv[3])];
-            if (strcmp(argv[5], "Army")) [box tap:middle([box spoken:@(argv[5])])];
+            if (strcmp(argv[5], "Battle")) [box tap:middle([box spoken:@(argv[5])])];
             [box frames:(NSUInteger)atoi(argv[4])];
             check(ui_metal_screenshot(box.surface.renderer, argv[6]), [NSString stringWithFormat:@"%s drawn", argv[6]]);
         } else {

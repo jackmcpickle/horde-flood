@@ -1,0 +1,95 @@
+/// The tabs: which are there, which want the player, and the bar at the foot of the window.
+namespace game
+
+/// What fills the window: the battle, or a page over it.
+@derive(Copy, Eq, Show)
+pub enum Tab { Battle, Quests, Arsenal, Prestige, Heroes, Map }
+
+/// The pages in the order they come to a new player, so a new tab never moves the ones before it.
+pub const PAGES: [Tab; 5] = [.Quests, .Arsenal, .Prestige, .Heroes, .Map]
+
+/// The levels that bring a page. Heroes come when `rules` says so.
+const ARSENAL_LEVEL: u32 = 5
+priv const PRESTIGE_TAB_LEVEL: u32 = 8
+/// Near enough to zone 2 to look ahead.
+priv const MAP_LEVEL: u32 = 15
+
+/// The highest level ever reached. A level is reached by clearing the one before, and zone 1 comes first; what
+/// was cleared stays through every prestige, so a tab that has come stays too.
+priv fn reached(p: rules.Profile) -> u32 { p.cleared_in(1) + 1 }
+
+/// Whether the tab is of use to this player yet.
+pub fn Tab.open(t: Tab, p: rules.Profile) -> bool {
+    match t {
+        .Battle => false
+        .Quests => true
+        // Who has a skill already may always reach it.
+        .Arsenal => reached(p) >= ARSENAL_LEVEL || p.summon_price(.One) > 0
+        .Prestige => reached(p) >= PRESTIGE_TAB_LEVEL
+        .Heroes => p.heroes_closed() is .None
+        .Map => reached(p) >= MAP_LEVEL || p.zones_open() > 1
+    }
+}
+
+pub fn App.tabs(a: App) -> Vec<Tab> { [t for t in PAGES if t.open(a.player.profile)] }
+
+/// What waits for the player on a page, in words, or nothing. The dot on its tab.
+pub fn Player.waiting(p: Player, t: Tab) -> Option<str> {
+    let q = p.profile
+    if !t.open(q) { return .None }
+    match t {
+        .Battle | .Map => .None
+        .Quests => {
+            for quest in q.quests() { if quest.ready() { return .Some("a quest to claim") } }
+            .None
+        }
+        .Arsenal => {
+            if q.summon_price(.One) == 0 { return .Some("a free skill") }
+            if q.towers_closed() is .None && q.tower_price(.One) == 0 { .Some("a free tower") } else { .None }
+        }
+        .Heroes => if q.hero_price(.One) == 0 { .Some("a free hero") } else { .None }
+        .Prestige => {
+            if q.crowns_due() > p.last_pay { return .Some("more crowns than last time") }
+            for u in rules.UPGRADES { if Deed.BuyUpgrade(u).refusal(q) is .None { return .Some("an upgrade to buy") } }
+            .None
+        }
+    }
+}
+
+/// Says which tabs have come since `before`.
+pub fn App.announce(mut a: App, before: Vec<Tab>) {
+    for t in a.tabs() { if !before.contains(t) { a.notice = Notice { text: "New: ${t.name()}. ${t.story()}", left: NEWS_SECONDS } } }
+}
+
+priv fn Tab.badge(t: Tab) -> art.Badge {
+    match t { .Quests => .Chest, .Arsenal => .Swords, .Prestige => .Crown, .Heroes => .Helm, .Battle | .Map => .Map }
+}
+
+/// The bar, `w` points wide. Every tab keeps its place whether the others have come or not.
+pub fn tab_bar(a: App, mut v: ui.View<Msg>, w: f32) {
+    let places: f32 = if a.champions() { 5.0 } else { 4.0 }
+    let size = ui.Box { w: .Fixed { pt: (w - 2.0 * GAP_SMALL) / places }, h: .Fill }
+    v.row("tabs", ui.Box { h: .Fixed { pt: TABS_H }, pad: ui.Insets.xy(GAP_SMALL, 1.0) }) { mut v =>
+        for tab in a.tabs() {
+            let chosen = tab == a.tab
+            let waits = a.player.waiting(tab)
+            v.stack(tab.name(), size) { mut v =>
+                action(mut v, if waits is .Some(what) { "${tab.name()}: $what" } else { tab.name() }, tab_style(chosen), chosen, .Chose(tab))
+                v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.decorative()
+                    icon(a, mut v, "badge", .Badge(tab.badge()), BADGE)
+                    v.text("word", tab.name(), v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, if chosen { TORCH } else { INK_DIM })))
+                }
+                if waits is .Some(_) { dot(mut v) }
+            }
+        }
+    }
+}
+
+/// A small light at the upper right of the badge.
+priv fn dot(mut v: ui.View<Msg>) {
+    v.col("wait", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: BADGE + DOT, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.decorative()
+        v.rect("dot", ui.Box { style: v.style(ui.Style { bg: .Some(colour(DANGER)), corners: .Capsule }), ..ui.Box.fixed(DOT, DOT) })
+    }
+}

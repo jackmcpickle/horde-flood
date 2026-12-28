@@ -2,10 +2,12 @@
 namespace game
 
 test "every button is named, and at least a fingertip in size, on every tab at every size" {
-    let b = Bench.over(App.new(sample_player(), 1), 400.0, 860.0)
+    let a = App.new(sample_player(), 1)
+    a.allow(rules.SHIPPED)
+    let b = Bench.over(move a, 400.0, 860.0)
     for size in [(400.0f32, 860.0f32), (320.0, 600.0), (900.0, 700.0), (375.0, 667.0), (393.0, 759.0), (440.0, 860.0)] {
         b.scene = ui.Scene.new<Msg>(size.0, size.1)
-        for tab in TABS {
+        for tab in PAGES {
             b.app.tab = tab
             b.look()
             std.test.assert_eq("buttons on ${tab.name()}", b.buttons().len() > 6, true)
@@ -109,11 +111,13 @@ test "the plus key zooms towards the mouse" {
 
 test "tabs answer to clicks and number keys, and the keyboard reaches every button" {
     let b = Bench.new(400.0, 860.0)
+    for _ in 0..16u64 { b.app.player.profile.level_cleared() }
+    b.look()
     b.click_on("Map")
     assert b.app.tab is .Map
     b.press(.Char { ch: '2' })
     assert b.app.tab is .Arsenal
-    b.press(.Char { ch: '1' })
+    b.press(.Escape)
     let visited: Set<u64> = Set.new<u64>()
     for _ in 0..40u64 {
         b.press(.Tab)
@@ -195,7 +199,7 @@ test "a page covers the battle, which goes on, and every way of closing it leads
         b.wait()
         assert b.app.field.battle.time > before
         match how { 0 => b.click_on(BACK), 1 => b.press(.Escape), _ => b.click_on("Map") }
-        assert b.app.tab is .Army && b.shows("Zoom in") && b.shows("orcs left") && !b.shows(BACK)
+        assert b.app.tab is .Battle && b.shows("Zoom in") && b.shows("orcs left") && !b.shows(BACK)
     }
 }
 
@@ -216,7 +220,7 @@ priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
     a.allow(rules.SHIPPED)
     for _ in 0..t.pick(20) {
         match t.pick(5) {
-            0 => a.go(ALL_TABS[t.pick(6)])
+            0 => a.go(PAGES[t.pick(5)])
             1 => a.field.step()
             2 => a.field.zoom_at(300.0, 400.0, 1.2)
             3 => a.field.forget()
@@ -224,7 +228,7 @@ priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
             _ => { if a.field.shows_change() { a.field.stale = false } }
         }
         let painted = if always { a.field.stale } else { a.field.shows_change() }
-        if painted != (a.field.stale && a.tab is .Army) { return false }
+        if painted != (a.field.stale && a.tab is .Battle) { return false }
     }
     true
 }

@@ -2,28 +2,28 @@
 namespace game
 
 test "with the flag off no word, tab or button tells of heroes or towers" {
-    let b = Bench.tall(.Army)
-    for tab in TABS {
+    let b = Bench.tall(.Battle)
+    assert b.app.tabs() == [Tab.Quests, .Arsenal, .Prestige, .Map]
+    for tab in b.app.tabs() {
         b.app.tab = tab
         b.look()
-        for word in ["Hero", "hero", "Tower", "tower", "medal", "token", "Arsenal"] { std.test.assert_eq("$word on ${tab.name()}", b.shows(word), false) }
-        assert b.shows("Skills")
+        for word in ["Hero", "hero", "Tower", "tower", "medal", "token"] { std.test.assert_eq("$word on ${tab.name()}", b.shows(word), false) }
     }
     b.press(.Char { ch: '2' })
     assert b.app.tab is .Arsenal && b.shows("Summon a skill")
     // Turning it off on a hero's panel leads back to the army.
     let c = Bench.leader(.Heroes, .Towers)
     c.app.allow(rules.Flags {})
-    assert c.app.tab is .Army && c.app.side is .Skills
+    assert c.app.tab is .Battle && c.app.side is .Skills
 }
 
-test "six tabs fit the narrowest window, and every button on them is a fingertip" {
+test "all tabs fit the narrowest window, and every button on them is a fingertip" {
     let a = App.new(sample_leader(), 1)
     a.side = .Towers
     let b = Bench.over(move a, 320.0, 600.0)
     for size in [(320.0f32, 600.0f32), (400.0, 860.0), (900.0, 700.0)] {
         b.scene = ui.Scene.new<Msg>(size.0, size.1)
-        for tab in ALL_TABS {
+        for tab in [Tab.Battle, .Quests, .Arsenal, .Prestige, .Heroes, .Map] {
             b.app.tab = tab
             b.look()
             for f in b.buttons() {
@@ -32,22 +32,24 @@ test "six tabs fit the narrowest window, and every button on them is a fingertip
                     std.test.fail_msg("${f.name} is ${f.rect.w} by ${f.rect.h} at ${f.rect.x} in ${size.0}")
                 }
             }
-            for t in ALL_TABS { assert b.shows(t.name()) }
+            for t in PAGES { assert b.shows(t.name()) }
         }
     }
     // The last page is open, and its own key closes it.
-    b.press(.Char { ch: '6' })
-    assert b.app.tab is .Army
-    b.press(.Char { ch: '6' })
-    assert b.app.tab is .Quests
+    b.press(.Char { ch: '5' })
+    assert b.app.tab is .Battle
+    b.press(.Char { ch: '5' })
+    assert b.app.tab is .Map
 }
 
-test "before level 10 the tab says when heroes come, and towers say so too" {
+test "heroes have no tab before level 10, and towers say when they come" {
     let b = Bench.plain(400.0, 3000.0)
     b.app.allow(rules.Flags { champions: true })
+    for _ in 0..8u64 { b.app.player.profile.level_cleared() }
     b.look()
-    b.click_on("Heroes")
-    assert b.shows(HEROES_WAIT) && !b.shows("Summon a hero")
+    assert !b.shows("Heroes")
+    b.press(.Char { ch: '4' })
+    assert b.app.tab is .Battle
     b.click_on("Arsenal")
     b.click_on("Show towers")
     assert b.shows(TOWERS_WAIT) && !b.shows("Summon a tower")

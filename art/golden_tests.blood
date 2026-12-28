@@ -46,3 +46,16 @@ test "golden: the icons of heroes and towers" {
     for t in rules.TOWERS { all.append_copy(tower_icon(t, 40)) }
     same("champion icons", print_of(all), 16587545394012357133)
 }
+
+test "golden: the badges, no two alike and none cut off" {
+    let all: Vec<u8> = []
+    let seen: Set<u64> = Set.new<u64>()
+    for i in 0..BADGES.len {
+        let px = badge_icon(BADGES[i], 40)
+        assert BADGES[i].ix() == i && seen.insert(print_of(px))
+        // The outermost pixels are clear.
+        for k in 0..40u64 { for at in [k, 39 * 40 + k, k * 40, k * 40 + 39] { assert px[at * 4 + 3] < 128 } }
+        all.append_copy(px)
+    }
+    same("badges", print_of(all), 705698802922950870)
+}

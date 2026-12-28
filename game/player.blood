@@ -6,32 +6,35 @@ pub struct Player {
     /// Whether skills cast themselves.
     auto: bool = false
     volumes: Volumes = Volumes {}
+    /// The crowns that the last run paid; 0 before the first, and for a save from before this was kept.
+    last_pay: u64 = 0
 }
 
 /// A new game. `seed` decides its luck; `now` is in seconds since 1970, local time.
 pub fn Player.new(seed: u64, now: u64) -> Player { Player { profile: rules.Profile.new(seed, now) } }
 
-/// The bytes that save.blood wraps: the choices, then the profile's own. The first byte is 1 with AUTO on, and 2 more
-/// since the volumes are kept too, in the three bytes after it.
+/// The bytes that save.blood wraps: the choices, then the profile's own. The first byte is 1 with AUTO on, 2 more
+/// since the volumes are kept too, in the three bytes after it, and 4 more since the last pay is, in eight more.
 pub fn Player.to_save(p: Player) -> Vec<u8> {
-    let out: Vec<u8> = [if p.auto { 3 } else { 2 }, p.volumes.music, p.volumes.effects, if p.volumes.muted { 1 } else { 0 }]
+    let out: Vec<u8> = [if p.auto { 7 } else { 6 }, p.volumes.music, p.volumes.effects, if p.volumes.muted { 1 } else { 0 }]
+    out.push_u64_le(p.last_pay)
     out.push_str(p.profile.encode())
     out
 }
 
 /// Nothing if these are not the bytes of a sound profile.
 pub fn Player.from_save(bytes: [u8]) -> Option<Player> {
-    if bytes.len == 0 || bytes[0] > 3 { return .None }
+    if bytes.len == 0 || bytes[0] > 7 || bytes[0] / 2 == 2 { return .None }
     // Saves from before the volumes have the profile straight after the first byte.
-    let head: u64 = if bytes[0] >= 2 { 4 } else { 1 }
+    let head: u64 = if bytes[0] >= 6 { 12 } else if bytes[0] >= 2 { 4 } else { 1 }
     if bytes.len < head { return .None }
     let volumes = Volumes {}
-    if head == 4 {
+    if head >= 4 {
         if bytes[1] > VOLUME_MAX || bytes[2] > VOLUME_MAX || bytes[3] > 1 { return .None }
         volumes = Volumes { music: bytes[1], effects: bytes[2], muted: bytes[3] == 1 }
     }
     let profile = rules.Profile.decode(bytes[head..bytes.len]) catch { rules.SaveError.NotASave | rules.SaveError.Damaged | rules.SaveError.Newer { .. } | rules.SaveError.Invalid { .. } => return .None }
-    .Some(Player { profile, auto: bytes[0] % 2 == 1, volumes })
+    .Some(Player { profile, auto: bytes[0] % 2 == 1, volumes, last_pay: if head == 12 { std.bytes.load_u64_le(bytes, 4) } else { 0 } })
 }
 
 /// Tells the profile what happened in one step of a battle.

@@ -53,7 +53,7 @@ priv fn any_msg(mut t: std.Tape) -> Msg {
         3 => .ZoomedIn
         4 => .ZoomedOut
         5 => .ZoomReset
-        6 => .Chose(ALL_TABS[t.pick(6)])
+        6 => .Chose(PAGES[t.pick(5)])
         7 => .ChoseLot(any_lot(mut t))
         8 => .ChoseSlot { kit: any_kit(mut t), slot: t.pick(4) }
         9 => .Cast(t.pick(4))

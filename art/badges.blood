@@ -1,0 +1,85 @@
+/// The badges on the tabs and on the button that shows the whole field, drawn like everything else. On nothing, so
+/// that they lie on any colour. About 2 units wide; up is -y.
+namespace art
+
+@derive(Copy, Eq, Show)
+pub enum Badge { Chest, Swords, Crown, Helm, Map, Whole }
+
+/// In this order.
+pub const BADGES: [Badge; 6] = [.Chest, .Swords, .Crown, .Helm, .Map, .Whole]
+
+pub fn Badge.ix(b: Badge) -> u64 { match b { .Chest => 0, .Swords => 1, .Crown => 2, .Helm => 3, .Map => 4, .Whole => 5 } }
+
+const GILT: u32 = 0xf2b541
+const TIMBER: u32 = 0x9a6432
+const PARCHMENT: u32 = 0xead7a8
+
+/// Straight-alpha RGBA, `size` by `size`.
+pub fn badge_icon(b: Badge, size: u64) -> Vec<u8> {
+    let pen = Pen.new()
+    badge_shapes(mut pen, b)
+    let px = Vec.filled(size * size * 4, 0u8)
+    fit(mut px, size, pen, 0.0, 0.82)
+    straight(mut px)
+    px
+}
+
+priv fn badge_shapes(mut p: Pen, b: Badge) {
+    match b {
+        .Chest => {
+            p.block(-0.95, -0.1, 0.95, 0.75, TIMBER)
+            p.quad([-0.95, -0.12, -0.75, -0.72, 0.75, -0.72, 0.95, -0.12], 0xb87a40)
+            p.paint()
+            p.block(-0.95, -0.2, 0.95, -0.02, GILT)
+            p.block(-0.72, -0.7, -0.5, 0.75, GILT)
+            p.block(0.5, -0.7, 0.72, 0.75, GILT)
+            p.solid()
+            p.block(-0.2, -0.3, 0.2, 0.22, GILT)
+            p.paint()
+            p.dot(0.0, -0.02, 0.09, 0x4a3018)
+        }
+        .Swords => {
+            for side in [-1.0f32, 1.0] {
+                p.turn(0.0, 0.0, -1.5708 + side * 0.72)
+                p.rod(-1.05, 0.0, -0.6, 0.0, 0.1, TIMBER)
+                p.block(-0.55, -0.13, 0.75, 0.13, STEEL)
+                p.spike(0.75, 1.1, 0.0, 0.13, STEEL)
+                p.rod(-0.58, -0.32, -0.58, 0.32, 0.09, GILT)
+            }
+        }
+        .Crown => {
+            p.quad([-0.85, 0.55, -0.98, -0.5, -0.9, -0.5, -0.2, 0.55], GILT)
+            p.quad([0.85, 0.55, 0.98, -0.5, 0.9, -0.5, 0.2, 0.55], GILT)
+            p.quad([-0.5, 0.55, -0.04, -0.8, 0.04, -0.8, 0.5, 0.55], GILT)
+            p.block(-0.86, 0.4, 0.86, 0.78, GILT)
+            for at in [(-0.94f32, -0.55f32), (0.0, -0.85), (0.94, -0.55)] { p.dot(at.0, at.1, 0.13, GILT) }
+            p.paint()
+            p.dot(0.0, 0.58, 0.12, 0xd8433a)
+            p.dot(-0.5, 0.58, 0.09, 0x3f7fe0)
+            p.dot(0.5, 0.58, 0.09, 0x3f7fe0)
+        }
+        .Helm => {
+            p.bar(0.0, -0.95, 0.0, -0.6, 0.2, 0.26, 0xd8433a)
+            p.bar(0.0, -0.1, 0.0, 0.45, 0.72, 0.6, STEEL)
+            p.paint()
+            p.block(-0.52, -0.12, 0.52, 0.1, 0x20262f)
+            p.block(-0.1, -0.12, 0.1, 0.85, 0x20262f)
+            p.block(-0.05, -0.7, 0.05, -0.12, GILT)
+        }
+        .Map => {
+            p.quad([-0.98, -0.72, -0.33, -0.5, -0.33, 0.82, -0.98, 0.6], PARCHMENT)
+            p.quad([-0.33, -0.5, 0.33, -0.72, 0.33, 0.6, -0.33, 0.82], 0xcdb67f)
+            p.quad([0.33, -0.72, 0.98, -0.5, 0.98, 0.82, 0.33, 0.6], PARCHMENT)
+            p.paint()
+            for at in [(-0.7f32, 0.35f32), (-0.35, 0.1), (0.02, 0.2)] { p.dot(at.0, at.1, 0.09, 0x6b421e) }
+            p.rod(0.42, -0.25, 0.8, 0.13, 0.08, 0xd8433a)
+            p.rod(0.8, -0.25, 0.42, 0.13, 0.08, 0xd8433a)
+        }
+        .Whole => {
+            for x in [-1.0f32, 1.0] { for y in [-1.0f32, 1.0] {
+                p.rod(x * 0.8, y * 0.8, x * 0.3, y * 0.8, 0.13, IVORY)
+                p.rod(x * 0.8, y * 0.8, x * 0.8, y * 0.3, 0.13, IVORY)
+            } }
+        }
+    }
+}

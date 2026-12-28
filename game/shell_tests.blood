@@ -34,7 +34,7 @@ test "a save in the middle of a run brings back the same screen on every tab" {
     let .Some(kept) = Player.from_save(a.player.to_save()) else { std.test.fail_msg("the save can't be read"); return }
     let before = Bench.over(move a, 400.0, 3000.0)
     let after = Bench.over(App.new(move kept, 2), 400.0, 3000.0)
-    for tab in TABS {
+    for tab in PAGES {
         before.app.tab = tab
         after.app.tab = tab
         before.look()
@@ -47,8 +47,10 @@ test "a save in the middle of a run brings back the same screen on every tab" {
 test "bytes that are no player are refused" {
     let good = Player.new(1, 0).to_save()
     assert Player.from_save(good) is .Some(_) && Player.from_save([]) is .None
-    good[0] = 4
-    assert Player.from_save(good) is .None
+    for first in [4u8, 5, 8] {
+        good[0] = first
+        assert Player.from_save(good) is .None
+    }
     good[0] = 0
     good[30] = good[30] ^ 1
     assert Player.from_save(good) is .None
@@ -203,7 +205,7 @@ test "closing the window saves, and pays for the time since the last frame" {
         let wire = Wire.deaf()
         live(mut sh, mut a, .Some(FOLDER), mut wire)
         wire.close()
-        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len() + rules.HEROES.len() + rules.TOWERS.len()
+        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len() + rules.HEROES.len() + rules.TOWERS.len() + art.BADGES.len()
         assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
     }
 }

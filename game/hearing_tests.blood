@@ -9,7 +9,7 @@ priv fn heard(mut a: App) -> Vec<sound.Cue> {
 }
 
 test "what the player does is answered, and a refusal sounds like one" {
-    let b = Bench.tall(.Army)
+    let b = Bench.tall(.Battle)
     let _ = heard(mut b.app)
     b.click_on("Buy 1 level of Warrior")
     assert heard(mut b.app).contains(.Buy)

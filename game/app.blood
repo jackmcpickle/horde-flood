@@ -1,13 +1,6 @@
 /// The state behind the window, and what each message and each moment does to it.
 namespace game
 
-@derive(Copy, Eq, Show)
-pub enum Tab { Army, Heroes, Arsenal, Prestige, Map, Quests }
-
-/// The tabs, and those with `Flags.champions` on.
-pub const TABS: [Tab; 5] = [.Army, .Arsenal, .Prestige, .Map, .Quests]
-pub const ALL_TABS: [Tab; 6] = [.Army, .Heroes, .Arsenal, .Prestige, .Map, .Quests]
-
 /// The two sides of the Arsenal. Towers only show with `Flags.champions`.
 @derive(Copy, Eq, Show)
 pub enum Side { Skills, Towers }
@@ -51,6 +44,8 @@ pub const ZOOM_STEP: f32 = 1.5
 /// Seconds that a banner and a notice stay.
 priv const BANNER_SECONDS: f64 = 2.5
 priv const NOTICE_SECONDS: f64 = 2.5
+/// A new tab comes once, so its notice stays longer.
+const NEWS_SECONDS: f64 = 6.0
 /// A new player has the hints for this long at most.
 priv const LESSON_SECONDS: f64 = 60.0
 
@@ -72,7 +67,7 @@ pub struct App {
     field: Field
     /// Makes each battle different; it counts up.
     seed: u64
-    tab: Tab = .Army
+    tab: Tab = .Battle
     lot: rules.Lot = .One
     /// The skill slot that the equip buttons fill, and the same for heroes and towers.
     slot: u64 = 0
@@ -125,8 +120,6 @@ pub fn App.new(move player: Player, seed: u64) -> App {
 
 pub fn App.champions(a: App) -> bool { a.player.profile.flags().champions }
 
-pub fn App.tabs(a: App) -> Vec<Tab> { if a.champions() { ALL_TABS.to_vec() } else { TABS.to_vec() } }
-
 /// Shows the hints of the first minute.
 pub fn App.teach(mut a: App) {
     a.lesson = if a.player.profile.flags().taps { .Tap } else { .Zoom }
@@ -137,7 +130,7 @@ pub fn App.teach(mut a: App) {
 pub fn App.allow(mut a: App, flags: rules.Flags) {
     a.player.profile.set_flags(flags)
     if !flags.champions {
-        if a.tab is .Heroes { a.go(.Army) }
+        if a.tab is .Heroes { a.go(.Battle) }
         a.side = .Skills
     }
     // Heroes and towers join only when a battle is planned, so one that hasn't begun is planned again.
@@ -158,11 +151,13 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .ZoomedOut => a.zoom(1.0 / ZOOM_STEP)
         .ZoomReset => a.field.reset()
         .Chose(tab) => {
-            a.go(if tab == a.tab { .Army } else { tab })
+            // A message may be older than the screen.
+            if !tab.open(a.player.profile) { return cmds }
+            a.go(if tab == a.tab { .Battle } else { tab })
             a.director.news(.Tab)
         }
         .Closed => {
-            a.go(.Army)
+            a.go(.Battle)
             a.director.news(.Tab)
         }
         .ChoseLot(lot) => { a.lot = lot; a.director.news(.Tick) }
@@ -232,7 +227,8 @@ priv fn App.act(mut a: App, deed: Deed) {
     let news = fruit.text()
     if !news.is_empty() { a.tell(move news) }
     match move fruit {
-        .NewRun(_) => {
+        .NewRun(pay) => {
+            if pay > 0 { a.player.last_pay = pay }
             a.banner = .None
             a.fight()
             a.save_now = true
@@ -254,18 +250,18 @@ priv fn App.act(mut a: App, deed: Deed) {
 /// The army changed in the middle of a battle.
 priv fn App.reinforce(mut a: App) { a.field.reinforce(a.player.profile.troops(), a.player.profile.tap()) }
 
-/// The next battle, whatever became of this one.
-/// Shows the battle (`.Army`) or a page over it. A battle that nobody sees isn't painted.
+/// Shows the battle (`.Battle`) or a page over it. A battle that nobody sees isn't painted.
 pub fn App.go(mut a: App, tab: Tab) {
     a.tab = tab
     a.field.cover(a.paged())
 }
 
 /// Whether a page covers the battle.
-pub fn App.paged(a: App) -> bool { !(a.tab is .Army) }
+pub fn App.paged(a: App) -> bool { !(a.tab is .Battle) }
 /// Whether a card waits for an answer.
 pub fn App.carded(a: App) -> bool { a.tuning || a.asked is .Some(_) || a.player.profile.offline_cash() > 0.0 }
 
+/// The next battle, whatever became of this one.
 priv fn App.fight(mut a: App) {
     a.seed = a.seed.wrapping_add(1)
     a.rest = 0.0
@@ -276,6 +272,7 @@ priv fn App.fight(mut a: App) {
 priv fn App.cast(mut a: App, slot: u64) {
     if slot >= a.player.profile.skill_slots().len() { a.refuse(rules.Refusal.SlotClosed.text()); return }
     let .Some(skill) = a.player.profile.skill_slots()[slot] else {
+        if !Tab.Arsenal.open(a.player.profile) { a.refuse(skills_wait()); return }
         a.slot = slot
         a.go(.Arsenal)
         a.side = .Skills
@@ -335,7 +332,12 @@ priv fn App.step(mut a: App) {
             if a.player.auto { a.cast_ready() }
             return
         }
-        .Cleared => won_by(a.field.events(), a.field.level(), a.player.profile.level_cleared())
+        .Cleared => {
+            let tabs = a.tabs()
+            let won = won_by(a.field.events(), a.field.level(), a.player.profile.level_cleared())
+            a.announce(tabs)
+            won
+        }
         .Lost => {
             a.player.profile.base_lost()
             .BaseLost { back_to: a.player.profile.level() }

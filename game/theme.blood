@@ -18,10 +18,12 @@ pub const RADIUS: f32 = 8.0
 pub const BASE_H: f32 = 32.0
 pub const BAR_H: f32 = 10.0
 pub const SKILLS_H: f32 = 60.0
-pub const TABS_H: f32 = 56.0
+pub const TABS_H: f32 = 46.0
+/// The picture on a tab, and the light beside it.
+pub const BADGE: f32 = 24.0
+pub const DOT: f32 = 8.0
 /// The army panel always has room for its tools and two rows.
 pub const PANEL_MIN: f32 = 176.0
-/// The other panels take this share of the window, for they are read rather than glanced at.
 /// The buttons that buy.
 pub const BUY_W: f32 = 88.0
 pub const ICON: f32 = 40.0
@@ -76,7 +78,7 @@ pub fn button_style() -> ui.Style {
 
 pub fn tab_style(chosen: bool) -> ui.Style {
     ui.Style {
-        bg: .Some(colour(if chosen { SLATE_LINE } else { SLATE_RAISED }))
+        bg: .Some(if chosen { colour(SLATE_LINE) } else { ui.Color.clear() })
         hover_bg: .Some(colour(SLATE_LINE))
         pressed_bg: .Some(colour(BLUE_DEEP))
         radius: RADIUS

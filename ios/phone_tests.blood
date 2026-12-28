@@ -127,7 +127,7 @@ test "two fingers on a page don't move the battle under it" {
         p.app.go(.Map)
         p.pinch(150.0, 100.0, 1.6)
         assert p.app.field.camera.zoom == 1.0
-        p.app.go(.Army)
+        p.app.go(.Battle)
         p.pinch(150.0, 100.0, 1.6)
         assert p.app.field.camera.zoom > 1.5
         p.close()

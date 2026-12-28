@@ -22,7 +22,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                     skill_row(a, mut v)
                 }
                 panel(a, mut v, column - 2.0 * EDGE)
-                tabs(a, mut v, column)
+                tab_bar(a, mut v, column)
             }
         }
         card(a, mut v, w)
@@ -151,12 +151,12 @@ priv fn base(a: App, mut v: ui.View<Msg>, column: f32) {
 /// The chosen tab, `w` points wide inside its edges. What is used all the time stays put above the rows.
 priv fn panel(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
-    let name = if a.tab is .Arsenal && a.side is .Towers { "Towers" } else { a.tab_name(a.tab) }
+    let name = if a.tab is .Arsenal { if a.side is .Towers { "Towers" } else { "Skills" } } else { a.tab.name() }
     v.col("panel", ui.Box { h: .Fill, gap: GAP_SMALL }) { mut v =>
         v.row("top", ui.Box { pad: ui.Insets.xy(EDGE, GAP_SMALL), gap: GAP, align: .Center }) { mut v =>
             v.col("title", ui.Box {}) { mut v =>
                 match a.tab {
-                    .Army => army_tools(a, mut v)
+                    .Battle => army_tools(a, mut v)
                     .Heroes => heading(mut v, name, "${gems(p.gems())}, ${medals(p.medals())}")
                     .Arsenal => if a.champions() { arsenal_top(a, mut v) } else { heading(mut v, name, gems(p.gems())) }
                     .Quests => heading(mut v, name, gems(p.gems()))
@@ -171,7 +171,7 @@ priv fn panel(a: App, mut v: ui.View<Msg>, w: f32) {
                 v.text_box("trouble", a.save_trouble, .Fill, .Hug, v.style(text_style(TEXT, ui.FACE_MEDIUM, DANGER_INK)))
             }
             match a.tab {
-                .Army => army_rows(a, mut v, w)
+                .Battle => army_rows(a, mut v, w)
                 .Heroes => heroes_rows(a, mut v)
                 .Arsenal => if a.side is .Towers { towers_rows(a, mut v) } else { skills_rows(a, mut v) }
                 .Prestige => prestige_rows(a, mut v)
@@ -180,25 +180,5 @@ priv fn panel(a: App, mut v: ui.View<Msg>, w: f32) {
             }
         }
         if a.paged() { page_notice(a, mut v) }
-    }
-}
-
-/// Six tabs are a tight fit in a narrow window, so each is as wide as its word asks: at 320 points the
-/// shortest are a fingertip. They keep these shares in a wider one.
-priv fn tab_share(t: Tab) -> f32 { match t { .Army | .Map => 44.0, .Prestige => 54.0, .Heroes | .Arsenal | .Quests => 47.0 } }
-
-priv fn tabs(a: App, mut v: ui.View<Msg>, w: f32) {
-    let all = a.tabs()
-    let shares: f32 = 0.0
-    for t in all { shares += tab_share(t) }
-    let room = w - 2.0 * GAP - (all.len() - 1).to_f32() * GAP_SMALL
-    v.row("tabs", ui.Box { h: .Fixed { pt: TABS_H }, gap: GAP_SMALL, pad: ui.Insets.xy(GAP, 6.0) }) { mut v =>
-        for tab in all {
-            let chosen = tab == a.tab
-            let name = a.tab_name(tab)
-            // Five have room to be alike.
-            let size = if a.champions() { ui.Box { w: .Fixed { pt: room * tab_share(tab) / shares }, h: .Fill } } else { ui.Box.fill() }
-            faced_button(mut v, tab.name(), name, name, size, tab_style(chosen), chosen, .Chose(tab))
-        }
     }
 }

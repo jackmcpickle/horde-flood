@@ -2,7 +2,7 @@
 namespace game
 
 test "buying levels takes the lot that is chosen, and pays for it" {
-    let b = Bench.tall(.Army)
+    let b = Bench.tall(.Battle)
     let had = b.app.player.profile.army()[0].level
     let cash_before = b.app.player.profile.cash()
     b.click_on("Buy x10")
@@ -15,7 +15,7 @@ test "buying levels takes the lot that is chosen, and pays for it" {
 }
 
 test "a unit bought in the middle of a battle marches in that battle" {
-    let b = Bench.tall(.Army)
+    let b = Bench.tall(.Battle)
     b.wait()
     b.app.player.profile.killed(.Elite, 1.0e9)
     b.look()
@@ -48,7 +48,7 @@ test "the Boost doubles the soldiers of the battle under way, and stops doing so
 test "a refused button says why, and nothing changes" {
     let b = Bench.new(400.0, 3000.0)
     let cases: [(Tab, str, str); 6] = [
-        (.Army, "Buy 1 level", "Not enough cash"), (.Army, "Take the", "Not enough cash"), (.Arsenal, "Summon ten", "Not enough gems")
+        (.Battle, "Buy 1 level", "Not enough cash"), (.Battle, "Take the", "Not enough cash"), (.Arsenal, "Summon ten", "Not enough gems")
         (.Prestige, "Prestige for", "Reach level 10 first"), (.Map, "Travel to zone 2", "Clear level 20"), (.Prestige, "Raise Cash", "Not enough crowns")
     ]
     let before = b.app.player.profile.encode()
@@ -66,6 +66,9 @@ test "a refused button says why, and nothing changes" {
 
 test "a first summons is free, can be equipped, and then cast once until it has cooled" {
     let b = Bench.new(400.0, 3000.0)
+    b.press(.Char { ch: 'q' })
+    assert b.app.tab is .Battle && b.app.notice.text == skills_wait()
+    for _ in 0..4u64 { b.app.player.profile.level_cleared() }
     // An empty slot leads to the skills.
     b.click_on("Skill slot 1")
     assert b.app.tab is .Arsenal
@@ -83,7 +86,7 @@ test "a first summons is free, can be equipped, and then cast once until it has 
 }
 
 test "AUTO casts by itself once there are orcs" {
-    let b = Bench.tall(.Army)
+    let b = Bench.tall(.Battle)
     b.click_on("Cast skills by themselves")
     assert b.app.player.auto && b.app.field.battle.casts_made == 0
     for _ in 0..3u64 { b.wait() }
@@ -166,7 +169,7 @@ test "quests pay once, and the chest makes the player wait" {
 }
 
 test "coming back pays once, through a card that hides the rest" {
-    let b = Bench.tall(.Army)
+    let b = Bench.tall(.Battle)
     let had = b.app.player.profile.cash()
     b.app.pass(7200.0, SAMPLE_NOW + 7220)
     b.look()
@@ -174,13 +177,13 @@ test "coming back pays once, through a card that hides the rest" {
     assert earned > 0.0 && b.shows("Welcome back")
     // Keys behind the card are off.
     b.press(.Char { ch: '3' })
-    assert b.app.tab is .Army
+    assert b.app.tab is .Battle
     b.click_on("Claim")
     assert !b.shows("Welcome back") && b.app.player.profile.cash() == had + earned
 }
 
 test "how a battle ended is over the field for a moment" {
-    let b = Bench.tall(.Army)
+    let b = Bench.tall(.Battle)
     let level_now = b.app.field.level()
     b.app.field.battle.outcome = .Cleared
     b.app.pass(0.05, SAMPLE_NOW + 20)

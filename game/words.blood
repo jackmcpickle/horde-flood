@@ -19,6 +19,8 @@ pub const KEPT_ALL: str = "You keep crowns, upgrades, paths, gems, medals, token
 pub const LOST: str = "You lose cash, your army and your level."
 pub const PRESTIGE_LEAD: str = "Trade this run for crowns, which make every later run stronger."
 
+pub fn skills_wait() -> str { "Skills come at level ${ARSENAL_LEVEL}" }
+
 /// `1.0x` to `4.0x`.
 pub fn times(zoom: f32) -> str {
     let s = std.text.fmt_f32_fixed(zoom, 1)
@@ -43,11 +45,16 @@ pub fn cant_read(path: str) -> str { "The save can't be read, so nothing will be
 pub fn cant_save(path: str) -> str { "Progress couldn't be saved: $path" }
 
 pub fn Tab.name(t: Tab) -> str {
-    match t { .Army => "Army", .Heroes => "Heroes", .Arsenal => "Arsenal", .Prestige => "Prestige", .Map => "Map", .Quests => "Quests" }
+    match t { .Battle => "Battle", .Heroes => "Heroes", .Arsenal => "Arsenal", .Prestige => "Prestige", .Map => "Map", .Quests => "Quests" }
 }
 
-/// Without towers the Arsenal has only skills, and says so.
-pub fn App.tab_name(a: App, t: Tab) -> str { if t is .Arsenal && !a.champions() { "Skills" } else { t.name() } }
+/// What a tab is for, for the player who sees it the first time.
+pub fn Tab.story(t: Tab) -> str {
+    match t {
+        .Battle => "", .Quests => "Gems every day", .Arsenal => "Summon skills and cast them", .Prestige => "Start again, stronger"
+        .Heroes => "They lead your battles", .Map => "Travel to other zones"
+    }
+}
 
 pub fn lot_name(lot: rules.Lot) -> str { match lot { .One => "x1", .Ten => "x10", .Max => "Max" } }
 
