@@ -80,11 +80,10 @@ priv fn flying(look: Look, at: Spot, facing: f32) -> Mark {
 
 priv fn Battle.body_mark(b: Battle, i: u64) -> Mark {
     let row = b.bodies.row[i].to_u64()
-    let men = b.plan.troops.len()
     let foe = b.bodies.foe[i]
     let left = b.bodies.swing[i]
     Mark {
-        look: if foe { .Foe(b.plan.bands[row - men].kind) } else { .Soldier(b.plan.troops[row].kind) },
+        look: if foe { .Foe(b.plan.bands[row].kind) } else { .Soldier(b.kind_of(i)) },
         x: b.bodies.x[i], y: b.bodies.y[i], facing: std.f32.atan2(b.bodies.fy[i], b.bodies.fx[i]),
         stride: b.bodies.stride[i],
         strike: if left > 0.0 { clampf(1.0 - left / swing_time(b.stats[row]), 0.01, 1.0) } else { 0.0 },

@@ -77,4 +77,4 @@ pub fn Field.outcome(f: Field) -> sim.Outcome { f.battle.outcome }
 pub fn Field.events(f: Field) -> [sim.Event] { f.battle.events.view_of() }
 pub fn Field.orcs_left(f: Field) -> u32 { f.battle.left }
 pub fn Field.base_hp(f: Field) -> f32 { f.battle.base_hp }
-pub fn Field.base_full(f: Field) -> f32 { f.battle.plan.base_hp }
+pub fn Field.base_full(f: Field) -> f32 { f.battle.plan().base_hp }

@@ -38,6 +38,7 @@ fn Battle.show(mut b: Battle, e: Event) {
 fn Battle.think(mut b: Battle) {
     b.rage = fmax(b.rage - DT, 0.0)
     b.haunt = fmax(b.haunt - DT, 0.0)
+    let fighting = b.outcome is .Fighting
     for i in 0..b.bodies.n {
         b.crowd.wx[i] = 0.0
         b.crowd.wy[i] = 0.0
@@ -61,7 +62,7 @@ fn Battle.think(mut b: Battle) {
             b.bodies.cold[i] = fmax(b.bodies.cold[i] - DT, 0.0)
             continue
         }
-        b.act(i)
+        if fighting { b.act(i) }
     }
 }
 
@@ -160,7 +161,7 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
             if s.splash > 0.0 { let _ = b.sweep(it, s.splash, !foe, hit, if foe { SWEEP - 1 } else { 1000 }, t) }
         }
         .Spin => { let _ = b.sweep(me, b.bodies.r[i] + s.reach + s.splash, !foe, hit, if foe { SWEEP } else { 1000 }, i) }
-        .Shot => b.shoot(b.plan.troops[std.num.min(b.bodies.row[i].to_u64(), b.plan.troops.len() - 1)].kind, me, to, s, hit)
+        .Shot => if foe { b.lob(i, t, s, hit) } else { b.shoot(b.kind_of(i), me, to, s, hit) }
         .Lob => b.lob(i, t, s, hit)
         .Cone => b.flame(me, to, s, hit)
         .Suicide => {
@@ -212,9 +213,9 @@ fn Battle.burst(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit) {
     b.show(.Blast { x: at.x, y: at.y, radius })
 }
 
-/// The one way to lose health. Orcs that are down or frozen take double.
+/// The one way to lose health, while the battle lasts. Orcs that are down or frozen take double.
 fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
-    if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 { return }
+    if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 || !(b.outcome is .Fighting) { return }
     let helpless = b.bodies.foe[i] && (b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0)
     b.bodies.hp[i] -= if helpless { h.damage * 2.0 } else { h.damage }
     if h.force > 0.0 { b.shove(i, h.from, h.force) }
@@ -248,7 +249,7 @@ priv fn Battle.shove(mut b: Battle, i: u64, from: Spot, force: f32) {
 priv fn Battle.fall(mut b: Battle, i: u64) {
     let row = b.bodies.row[i].to_u64()
     if b.bodies.foe[i] {
-        let band = b.plan.bands[row - b.plan.troops.len()]
+        let band = b.plan.bands[row]
         b.foes -= 1
         b.killed += 1
         b.left -= 1
@@ -267,5 +268,5 @@ priv fn Battle.fall(mut b: Battle, i: u64) {
 fn Battle.spend(mut b: Battle, i: u64) {
     b.bodies.hp[i] = 0.0
     b.soldiers -= 1
-    b.show(.Fallen { kind: b.plan.troops[b.bodies.row[i].to_u64()].kind, x: b.bodies.x[i], y: b.bodies.y[i] })
+    b.show(.Fallen { kind: b.kind_of(i), x: b.bodies.x[i], y: b.bodies.y[i] })
 }
