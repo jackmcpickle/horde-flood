@@ -121,7 +121,7 @@ priv fn battle(mut desk: sound.Desk, dir: str, bands: Vec<[f32; 21]>) needs { st
     settle(mut desk)
     desk.score = sound.Score.new(3)
     desk.stats = sound.Stats {}
-    let h = tools.siege.play(mut desk, 66, 3)
+    let h = tools.siege.play(mut desk, 66, 3, 0.7, 0.8)
     say(tools.ear.line("battle", h.mix))?
     tools.ear.save("$dir/battle.wav", h.mix)?
     tools.ear.draw("$dir/battle.png", h.mix)?
@@ -137,6 +137,12 @@ priv fn battle(mut desk: sound.Desk, dir: str, bands: Vec<[f32; 21]>) needs { st
     let listens = h.listens.clone()
     listens.sort()
     say("10 ms of sound takes ${us(costs[costs.len() / 2])} us, 99% under ${us(costs[costs.len() * 99 / 100])}, worst ${us(costs[costs.len() - 1])}; listening to a step ${us(listens[listens.len() / 2])} us, worst ${us(listens[listens.len() - 1])}\n")?
+    // As loud as a player can make it.
+    settle(mut desk)
+    desk.stats = sound.Stats {}
+    let loud = tools.siege.play(mut desk, 66, 3, 1.0, 1.0)
+    say(tools.ear.line("battle at full volume", loud.mix))?
+    say("limiter in ${desk.stats.limited} of ${loud.mix.len() / 128} blocks\n")?
     // The ten busiest seconds, against each cue on its own.
     let din = tools.ear.thirds(tools.ear.loudest(h.mix[96000 * 20..96000 * 56], 480000))
     say("cue\tasked\tclears the din by dB\tbands of 21\n")?

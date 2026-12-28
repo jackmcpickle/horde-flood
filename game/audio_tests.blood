@@ -34,15 +34,23 @@ fn mix_to(move ch: std.sync.Channel<sound.Say>, move c: std.sync.Shared<Counter>
 fn wire_to(c: std.sync.Shared<Counter>, dead: bool) -> Wire needs { std.sys.Threads } {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
     let sink = ch.sink()
-    match std.sys.Thread.spawn((move ch, c.share(), dead), std.sys.Thread.Options {}, { move a => { let (ch, c, dead) = move a; mix_to(move ch, move c, dead) } }) {
+    match std.sys.Thread.spawn((move ch, c.share(), dead), std.sys.Thread.Options {}, { move a => { let (wire, count, broken) = move a; mix_to(move wire, move count, broken) } }) {
         .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told: sound.Air { heat: -1.0 } }
         .Err(e) => {
-            let (ch, c, _) = move e.arg
-            std.sync.Channel.release(move ch)
-            let_go(move c)
+            let (wire, count, _) = move e.arg
+            std.sync.Channel.release(move wire)
+            let_go(move count)
             Wire { sink: move sink, thread: .None, told: sound.Air {} }
         }
     }
+}
+
+/// A wire with nobody at the other end.
+fn Wire.deaf() -> Wire {
+    let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(1)
+    let sink = ch.sink()
+    std.sync.Channel.release(move ch)
+    Wire { sink: move sink, thread: .None, told: sound.Air {} }
 }
 
 const PATIENCE: u64 = 20_000_000_000

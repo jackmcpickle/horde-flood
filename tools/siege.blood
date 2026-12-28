@@ -23,7 +23,7 @@ priv fn news(at: u64) -> Option<sound.Cue> {
 
 /// Thirty steps make a second. A skill every three, a hero every two, towers all the time, and a closer look from 30
 /// to 42 seconds.
-pub fn play(mut desk: sound.Desk, seconds: u64, seed: u64) -> Heard {
+pub fn play(mut desk: sound.Desk, seconds: u64, seed: u64, music: f32, effects: f32) -> Heard {
     let plan = tools.live.plan(14)
     plan.breakthrough = 0
     let relief = plan.troops.clone()
@@ -31,7 +31,7 @@ pub fn play(mut desk: sound.Desk, seconds: u64, seed: u64) -> Heard {
     let tap = plan.tap
     let b = sim.Battle.new(move plan)
     let d = sound.Director.new(seed)
-    d.volumes(0.7, 0.8)
+    d.volumes(music, effects)
     let out = Heard { mix: [], costs: [], listens: [], asked: Vec.filled<u64>(sound.CUES, 0), heats: [] }
     let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
     let five = Vec.filled<f32>(sound.BLOCK * 10, 0.0)

@@ -50,14 +50,6 @@ pub fn Wire.open() -> Wire needs { std.sys.Threads, Output } {
     }
 }
 
-/// A wire with nobody at the other end.
-pub fn Wire.deaf() -> Wire {
-    let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(1)
-    let sink = ch.sink()
-    std.sync.Channel.release(move ch)
-    Wire { sink: move sink, thread: .None, told: sound.Air {} }
-}
-
 /// Passes on what the director decided. A full or closed wire drops it: the game never waits for sound.
 pub fn Wire.send(mut w: Wire, mut d: sound.Director) {
     if d.air != w.told && w.sink.try_send(.Air(d.air)) is .Ok(_) { w.told = d.air }
