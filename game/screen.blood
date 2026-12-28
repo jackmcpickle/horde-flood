@@ -2,23 +2,25 @@
 namespace game
 
 /// How wide the field is in a window of this size: as large as fits above the controls, always 3 to 4.
-pub fn field_width(w: f32, h: f32, tab: Tab) -> f32 {
-    let panel = if tab is .Army { PANEL_MIN } else { std.f32.max(h * PANEL_SHARE, PANEL_MIN) }
-    let room = h - BASE_H - panel - SKILLS_H - TABS_H
+pub fn field_width(w: f32, h: f32) -> f32 {
+    let room = h - BASE_H - PANEL_MIN - SKILLS_H - TABS_H
     std.f32.max(std.f32.min(w, room * 3.0 / 4.0), 1.0)
 }
 
+/// The battle, or a page that covers all of it but the tabs. The battle goes on beneath.
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let w = v.width()
-    let field_w = field_width(w, v.height(), a.tab)
+    let field_w = field_width(w, v.height())
     let column = std.f32.min(w, COLUMN_MAX)
     let root = v.style(ui.Style { bg: .Some(colour(SLATE)) })
     v.stack("window", ui.Box { style: root, ..ui.Box.fill() }) { mut v =>
         v.col("root", ui.Box { h: .Fill, align: .Center }) { mut v =>
-            stage(a, mut v, column, field_w)
+            if !a.paged() { stage(a, mut v, column, field_w) }
             v.col("controls", ui.Box { w: .Fixed { pt: column }, h: .Fill }) { mut v =>
-                base(a, mut v, column)
-                skill_row(a, mut v)
+                if !a.paged() {
+                    base(a, mut v, column)
+                    skill_row(a, mut v)
+                }
                 panel(a, mut v, column - 2.0 * EDGE)
                 tabs(a, mut v, column)
             }
@@ -30,6 +32,13 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
 
 priv fn keys(a: App, mut v: ui.View<Msg>) {
     let plain = ui.Mods {}
+    let all = a.tabs()
+    for i in 0..all.len() { v.key(.Char { ch: '1' + i.to_u32() }, plain, .Chose(all[i])) }
+    if a.paged() {
+        // A card on top takes Escape for itself.
+        if !a.carded() { v.key(.Escape, plain, .Closed) }
+        return
+    }
     v.key(.Char { ch: '+' }, plain, .ZoomedIn)
     v.key(.Char { ch: '+' }, ui.Mods { shift: true }, .ZoomedIn)
     v.key(.Char { ch: '=' }, plain, .ZoomedIn)
@@ -38,8 +47,6 @@ priv fn keys(a: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'a' }, plain, .ToggledAuto)
     let casts: [u32; 3] = ['q', 'w', 'e']
     for i in 0..casts.len { v.key(.Char { ch: casts[i] }, plain, .Cast(i)) }
-    let all = a.tabs()
-    for i in 0..all.len() { v.key(.Char { ch: '1' + i.to_u32() }, plain, .Chose(all[i])) }
 }
 
 /// The field in the middle, and over it, as wide as the controls, what the player must always see.
@@ -146,14 +153,17 @@ priv fn panel(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
     let name = if a.tab is .Arsenal && a.side is .Towers { "Towers" } else { a.tab_name(a.tab) }
     v.col("panel", ui.Box { h: .Fill, gap: GAP_SMALL }) { mut v =>
-        v.col("top", ui.Box { pad: ui.Insets.xy(EDGE, GAP_SMALL) }) { mut v =>
-            match a.tab {
-                .Army => army_tools(a, mut v)
-                .Heroes => heading(mut v, name, "${gems(p.gems())}, ${medals(p.medals())}")
-                .Arsenal => if a.champions() { arsenal_top(a, mut v) } else { heading(mut v, name, gems(p.gems())) }
-                .Quests => heading(mut v, name, gems(p.gems()))
-                .Prestige | .Map => heading(mut v, name, crowns(p.crowns()))
+        v.row("top", ui.Box { pad: ui.Insets.xy(EDGE, GAP_SMALL), gap: GAP, align: .Center }) { mut v =>
+            v.col("title", ui.Box {}) { mut v =>
+                match a.tab {
+                    .Army => army_tools(a, mut v)
+                    .Heroes => heading(mut v, name, "${gems(p.gems())}, ${medals(p.medals())}")
+                    .Arsenal => if a.champions() { arsenal_top(a, mut v) } else { heading(mut v, name, gems(p.gems())) }
+                    .Quests => heading(mut v, name, gems(p.gems()))
+                    .Prestige | .Map => heading(mut v, name, crowns(p.crowns()))
+                }
             }
+            if a.paged() { round_button(mut v, "close", BACK, "×", TEXT_BIG, .Closed) }
         }
         // A key of its own for each panel, so that each remembers how far it was scrolled.
         v.scroll(name, ui.Box { h: .Fill, gap: GAP, pad: ui.Insets { left: EDGE, right: EDGE, top: 0.0, bottom: GAP } }) { mut v =>
@@ -169,6 +179,7 @@ priv fn panel(a: App, mut v: ui.View<Msg>, w: f32) {
                 .Quests => quests_rows(a, mut v, w)
             }
         }
+        if a.paged() { page_notice(a, mut v) }
     }
 }
 

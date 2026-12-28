@@ -74,6 +74,7 @@ test "a first summons is free, can be equipped, and then cast once until it has 
     let skill = b.app.drawn[0]
     b.click_on("Put ${skill.name()} in slot 1")
     assert b.app.player.profile.skill_slots()[0] == .Some(skill)
+    b.click_on(BACK)
     b.click_on("Cast ${skill.name()}")
     assert b.app.field.battle.casts.len() > 0 && b.app.cooldowns[skill.ix()] > 0.0
     let casts = b.app.field.battle.casts_made

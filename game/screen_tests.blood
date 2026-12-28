@@ -8,7 +8,7 @@ test "every button is named, and at least a fingertip in size, on every tab at e
         for tab in TABS {
             b.app.tab = tab
             b.look()
-            std.test.assert_eq("buttons on ${tab.name()}", b.buttons().len() > 12, true)
+            std.test.assert_eq("buttons on ${tab.name()}", b.buttons().len() > 6, true)
             for f in b.buttons() {
                 assert !f.name.is_empty()
                 if !(f.rect.w >= TOUCH && f.rect.h >= TOUCH && f.rect.x >= 0.0 && f.rect.right() <= size.0) {
@@ -23,12 +23,11 @@ test "the field keeps its shape and fits, and the panel keeps its room" {
     verify.property(seed: 5, trials: 300) { mut t =>
         let w = WINDOW_MIN_W + t.pick(1600).to_f32()
         let h = WINDOW_MIN_H + t.pick(1200).to_f32()
-        let tab = TABS[t.pick(5)]
-        let field_w = field_width(w, h, tab)
+        let field_w = field_width(w, h)
         let left = h - field_w * 4.0 / 3.0 - BASE_H - SKILLS_H - TABS_H
         field_w <= w && field_w > 3.0 * TOUCH && left >= PANEL_MIN - 0.01
     }
-    assert near(field_width(WINDOW_W, WINDOW_H, .Army), WINDOW_W)
+    assert near(field_width(WINDOW_W, WINDOW_H), WINDOW_W)
 }
 
 test "a tap strikes the world under the finger" {
@@ -43,7 +42,7 @@ test "a tap strikes the world under the finger" {
 
 test "beside a field narrower than the window nothing is struck" {
     let b = Bench.new(320.0, 600.0)
-    let margin = (320.0 - field_width(320.0, 600.0, .Army)) / 2.0
+    let margin = (320.0 - field_width(320.0, 600.0)) / 2.0
     assert margin > 40.0
     b.click(margin - 5.0, 150.0)
     assert b.taps().len() == 0
@@ -185,4 +184,52 @@ test "trouble with saving is on the screen" {
     b.app.save_trouble = cant_save("/x")
     b.look()
     assert b.shows("Progress couldn't be saved")
+}
+
+test "a page covers the battle, which goes on, and every way of closing it leads back" {
+    let b = Bench.over(App.new(sample_player(), 1), 375.0, 667.0)
+    for how in 0..3u64 {
+        b.click_on("Map")
+        assert b.app.tab is .Map && !b.shows("Zoom in") && !b.shows("orcs left") && b.shows(BACK)
+        let before = b.app.field.battle.time
+        b.wait()
+        assert b.app.field.battle.time > before
+        match how { 0 => b.click_on(BACK), 1 => b.press(.Escape), _ => b.click_on("Map") }
+        assert b.app.tab is .Army && b.shows("Zoom in") && b.shows("orcs left") && !b.shows(BACK)
+    }
+}
+
+test "from one page to another, and an answer shows on the page" {
+    let b = Bench.over(App.new(sample_player(), 1), 375.0, 667.0)
+    b.click_on("Quests")
+    b.click_on("Prestige")
+    assert b.app.tab is .Prestige
+    b.app.notice = Notice { text: "Not enough crowns", refused: true }
+    b.look()
+    assert b.shows("Not enough crowns")
+}
+
+/// Opens and closes pages, plays, zooms and runs short of memory in any order. Says whether the field is painted
+/// just when it shows and has changed. `always` plants the mistake of painting it under a page.
+priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
+    let a = App.new(Player.new(1, 0), 1)
+    a.allow(rules.SHIPPED)
+    for _ in 0..t.pick(20) {
+        match t.pick(5) {
+            0 => a.go(ALL_TABS[t.pick(6)])
+            1 => a.field.step()
+            2 => a.field.zoom_at(300.0, 400.0, 1.2)
+            3 => a.field.forget()
+            // As if painted: a real painter takes seconds to make in a test.
+            _ => { if a.field.shows_change() { a.field.stale = false } }
+        }
+        let painted = if always { a.field.stale } else { a.field.shows_change() }
+        if painted != (a.field.stale && a.tab is .Army) { return false }
+    }
+    true
+}
+
+test "a battle is painted only while it shows" {
+    verify.property(seed: 13, trials: 60) { mut t => paints_when_seen(mut t, false) }
+    verify.breaks("painting under a page", verify.check(.{ seed: 13, trials: 60 }) { mut t => paints_when_seen(mut t, true) }, .{}).assert_caught()
 }

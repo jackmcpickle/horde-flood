@@ -186,15 +186,16 @@ static void play(NSString *folder) {
     NSString *level = [box find:@"Level 6"].accessibilityLabel;
     [box tap:buy];
     check(level && ![[box find:@"Level 6"].accessibilityLabel isEqual:level], @"a tap on the button buys a level");
-    CGPoint tab = [box middle:@"Skills"];
+    CGPoint tab = [box middle:@"Arsenal"];
     [box tap:tab];
-    check([box find:@"Summon"] != nil, @"a tap on a tab opens its panel");
+    check([box find:@"Summon"] != nil && [box find:@"Zoom in"] == nil, @"a tap on a tab opens its page over the battle");
     CGFloat top = [box middle:@"Summon"].y;
     [box drag:@[ pt(180, 560), pt(180, 540), pt(180, 500), pt(180, 460) ] every:0.016];
     [box still];
     UIAccessibilityElement *after = [box find:@"Summon"];
     check(!after || CGRectGetMidY(after.accessibilityFrameInContainerSpace) < top - 60, @"a drag scrolls the panel, and buys nothing");
-    [box tap:[box middle:@"Army"]];
+    [box tap:[box middle:@"Back to the battle"]];
+    check([box find:@"Zoom in"] != nil && [box find:@"Summon"] == nil, @"and its close button leads back");
 
     // Two fingers. Nothing moves in a battle while the clock stands still, so a picture can be compared with itself.
     [box still];

@@ -3,6 +3,7 @@ namespace game
 
 pub const STRIKE: str = "Battlefield, strike the middle"
 /// While taps strike nothing.
+pub const BACK: str = "Back to the battle"
 pub const FIELD: str = "Battlefield"
 pub const HINT_TAP: str = "Tap the orcs to strike them"
 pub const HINT_ZOOM: str = "Zoom in with + or the wheel"

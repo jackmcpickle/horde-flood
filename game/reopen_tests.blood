@@ -1,0 +1,28 @@
+namespace game
+
+priv fn returns_armed(mut t: std.Tape, player: Player, omit_flags: bool) -> bool {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let dir = "/home/return"
+        std.sys.Clock.TestControl.advance(std.time.nanos(1_800_000_000_000_000_000 + t.pick(1_000_000_000_000_000_000)))
+        let a = App.new(player.clone(), 1)
+        a.allow(rules.SHIPPED)
+        a.player.auto = t.bool()
+        keep(mut a, dir)
+        if !a.save_trouble.is_empty() { return false }
+        std.sys.Clock.TestControl.advance(std.time.nanos(t.pick(604_800_000_000_001)))
+        let b = wake(.Some(dir))
+        if !omit_flags { b.allow(rules.SHIPPED) }
+        let plan = b.field.battle.plan()
+        let heroes = [h for slot in player.profile.hero_slots() if slot is .Some(h)]
+        let towers = [k for slot in player.profile.tower_slots() if slot is .Some(k)]
+        b.save_trouble.is_empty() && b.player.auto == a.player.auto && !heroes.is_empty() && !towers.is_empty()
+            && [h.kind for h in plan.heroes] == heroes && [k.kind for k in plan.towers] == towers
+    }
+}
+
+test "reopening at different times keeps the equipped army in the first battle" {
+    let player = sample_leader()
+    verify.property(seed: 91, trials: 32) { mut t => returns_armed(mut t, player, false) }
+    let missed = verify.check(.{ seed: 91, trials: 2 }) { mut t => returns_armed(mut t, player, true) }
+    verify.breaks("opening without the shipped flags", missed, .{}).assert_caught()
+}

@@ -23,7 +23,10 @@ pub enum Msg {
     ZoomedIn
     ZoomedOut
     ZoomReset
+    /// Opens a page over the battle. The open one's own tab closes it.
     Chose(Tab)
+    /// Back to the battle.
+    Closed
     /// How many levels the buy buttons buy.
     ChoseLot(rules.Lot)
     /// The slot that the equip buttons fill.
@@ -132,10 +135,11 @@ pub fn App.teach(mut a: App) {
 pub fn App.allow(mut a: App, flags: rules.Flags) {
     a.player.profile.set_flags(flags)
     if !flags.champions {
-        if a.tab is .Heroes { a.tab = .Army }
+        if a.tab is .Heroes { a.go(.Army) }
         a.side = .Skills
     }
-    a.reinforce()
+    // Heroes and towers join only when a battle is planned, so one that hasn't begun is planned again.
+    if a.field.battle.time == 0.0 { a.field.fight(a.player.profile.plan(a.seed)) } else { a.reinforce() }
     if !(a.lesson is .Done) { a.teach() }
 }
 
@@ -151,7 +155,14 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .ZoomedIn => a.zoom(ZOOM_STEP)
         .ZoomedOut => a.zoom(1.0 / ZOOM_STEP)
         .ZoomReset => a.field.reset()
-        .Chose(tab) => { a.tab = tab; a.director.news(.Tab) }
+        .Chose(tab) => {
+            a.go(if tab == a.tab { .Army } else { tab })
+            a.director.news(.Tab)
+        }
+        .Closed => {
+            a.go(.Army)
+            a.director.news(.Tab)
+        }
         .ChoseLot(lot) => { a.lot = lot; a.director.news(.Tick) }
         .ChoseSlot { kit, slot } => {
             match kit { .Skills => a.slot = slot, .Heroes => a.hero_slot = slot, .Towers => a.tower_slot = slot }
@@ -242,6 +253,17 @@ priv fn App.act(mut a: App, deed: Deed) {
 priv fn App.reinforce(mut a: App) { a.field.reinforce(a.player.profile.troops(), a.player.profile.tap()) }
 
 /// The next battle, whatever became of this one.
+/// Shows the battle (`.Army`) or a page over it. A battle that nobody sees isn't painted.
+pub fn App.go(mut a: App, tab: Tab) {
+    a.tab = tab
+    a.field.cover(a.paged())
+}
+
+/// Whether a page covers the battle.
+pub fn App.paged(a: App) -> bool { !(a.tab is .Army) }
+/// Whether a card waits for an answer.
+pub fn App.carded(a: App) -> bool { a.tuning || a.asked is .Some(_) || a.player.profile.offline_cash() > 0.0 }
+
 priv fn App.fight(mut a: App) {
     a.seed = a.seed.wrapping_add(1)
     a.rest = 0.0
@@ -253,7 +275,7 @@ priv fn App.cast(mut a: App, slot: u64) {
     if slot >= a.player.profile.skill_slots().len() { a.refuse(rules.Refusal.SlotClosed.text()); return }
     let .Some(skill) = a.player.profile.skill_slots()[slot] else {
         a.slot = slot
-        a.tab = .Arsenal
+        a.go(.Arsenal)
         a.side = .Skills
         a.tell(EMPTY_SLOT.clone())
         return
