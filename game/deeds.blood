@@ -93,92 +93,38 @@ pub fn Deed.attempt(d: Deed, mut p: rules.Profile) -> Option<rules.Refusal> {
 }
 
 /// Why the profile would refuse a deed now, without trying it: a button says so before it is pressed.
-/// The rules decide again when it is.
+/// Asked on every draw, so it neither copies the profile nor allocates.
 pub fn Deed.refusal(d: Deed, p: rules.Profile) -> Option<rules.Refusal> {
-    match d {
-        .BuyLevels { slot, lot } => {
-            let q = p.quote(slot, lot) catch { r => return .Some(r) }
-            short_of(q.price > p.cash(), .NotEnoughCash)
-        }
-        .TakeUnit(kind) => {
-            let offered = match p.offer() { .Full => false, .One(a) => a == kind, .Two { a, b, .. } => a == kind || b == kind }
-            if !offered { .Some(.NotOffered) } else { short_of((p.offer_price() ?? 0.0) > p.cash(), .NotEnoughCash) }
-        }
-        .Reroll => short_of(!(p.offer() is .Two { reroll: true, .. }), .NoReroll)
-        .StartBoost => short_of(p.boost_left() >= rules.BOOST_FULL, .BoostFull)
-        .Summon(pull) => short_of(p.summon_price(pull) > p.gems(), .NotEnoughGems)
-        .LevelSkill(s) => match p.mastery(s) {
-            .Unknown => .Some(.SkillUnknown)
-            .Known { level, copies } => {
-                if level >= rules.MAX_SKILL_LEVEL { .Some(.Maxed) } else { short_of(copies < rules.copies_needed(level), .NotEnoughCopies) }
-            }
-        }
-        .Equip { slot, skill } => {
-            if p.mastery(skill) is .Unknown { .Some(.SkillUnknown) } else { short_of(slot >= p.skill_slots().len(), .SlotClosed) }
-        }
-        .BuySkillSlot => match p.skill_slot_price() {
-            .None => .Some(.AllSlotsOpen)
-            .Some(price) => short_of(price > p.gems(), .NotEnoughGems)
-        }
-        .Reveal => match p.next_reveal() {
-            .None => .Some(.AllRevealed)
-            .Some(u) => short_of(u.reveal_price() > p.crowns(), .NotEnoughCrowns)
-        }
-        .BuyUpgrade(u) => {
-            if !p.is_revealed(u) { return .Some(.StillHidden) }
-            match u.price(p.rank(u)) { .None => .Some(.Maxed), .Some(price) => short_of(price > p.crowns(), .NotEnoughCrowns) }
-        }
-        .OpenPath(s) => match p.path_next(s) {
-            .Opening { price } => short_of(price > p.crowns(), .NotEnoughCrowns)
-            .Buying(_) | .Finished => .Some(.PathOpen)
-        }
-        .BuyStep(s) => match p.path_next(s) {
-            .Opening { .. } => .Some(.PathClosed)
-            .Buying(step) => short_of(step.price > p.crowns(), .NotEnoughCrowns)
-            .Finished => .Some(.Maxed)
-        }
-        .Prestige => short_of(p.peak() < rules.PRESTIGE_LEVEL, .LevelTooLow)
-        .Travel(zone) => {
-            if zone == p.zone() { .Some(.AlreadyThere) } else { short_of(zone == 0 || zone > p.zones_open(), .ZoneClosed) }
-        }
-        .ClaimQuest(ix) => {
-            if ix >= rules.DAILY { return .Some(.NoSuchQuest) }
-            let q = p.quests()[ix]
-            if q.progress is .Claimed { .Some(.QuestClaimed) } else { short_of(!q.ready(), .QuestUnfinished) }
-        }
-        .OpenChest => match p.chest() { .Ready => .None, .Waiting(_) => .Some(.ChestNotReady), .Gone => .Some(.NoChestsToday) }
-        .ClaimAway => short_of(p.offline_cash() <= 0.0, .NothingToClaim)
-        .SummonHeroes(pull) => {
-            if p.heroes_closed() is .Some(r) { return .Some(r) }
-            short_of(p.hero_price(pull) > p.gems(), .NotEnoughGems)
-        }
-        .LevelHero(h) => {
-            if p.heroes_closed() is .Some(r) { return .Some(r) }
-            let .Some(card) = p.hero(h) else { return .Some(.HeroUnknown) }
-            if card.level >= rules.MAX_HERO_LEVEL { return .Some(.Maxed) }
-            if card.level >= rules.level_cap(card.stars()) { .Some(.StarNeeded) } else { short_of(rules.medal_price(card.level) > p.medals(), .NotEnoughMedals) }
-        }
-        .EquipHero { slot, hero } => {
-            if p.heroes_closed() is .Some(r) { return .Some(r) }
-            if p.hero(hero) is .None { .Some(.HeroUnknown) } else { short_of(slot >= p.hero_slots().len(), .SlotClosed) }
-        }
-        .BuyHeroSlot => {
-            if p.heroes_closed() is .Some(r) { return .Some(r) }
-            if p.hero_slot_price() is .Some(price) { short_of(price > p.gems(), .NotEnoughGems) } else { .Some(.AllSlotsOpen) }
-        }
-        .SummonTowers(pull) => {
-            if p.towers_closed() is .Some(r) { return .Some(r) }
-            short_of(p.tower_price(pull) > p.tokens(), .NotEnoughTokens)
-        }
-        .EquipTower { slot, tower } => {
-            if p.towers_closed() is .Some(r) { return .Some(r) }
-            if p.tower(tower) is .None { .Some(.TowerUnknown) } else { short_of(slot >= p.tower_slots().len(), .SlotClosed) }
-        }
-        .BuyTowerSlot => {
-            if p.towers_closed() is .Some(r) { return .Some(r) }
-            if p.tower_slot_price() is .Some(price) { short_of(price > p.gems(), .NotEnoughGems) } else { .Some(.AllSlotsOpen) }
-        }
-    }
+    d.ask(p) catch { r => return .Some(r) }
+    .None
 }
 
-priv fn short_of(lacking: bool, r: rules.Refusal) -> Option<rules.Refusal> { if lacking { .Some(r) } else { .None } }
+/// Puts to the rules the question that `perform` will have answered first.
+priv fn Deed.ask(d: Deed, p: rules.Profile) fails { rules.Refusal } {
+    match d {
+        .BuyLevels { slot, lot } => { let _ = p.may_buy_levels(slot, lot)? }
+        .TakeUnit(kind) => { let _ = p.may_take_unit(kind)? }
+        .Reroll => { let _ = p.may_reroll()? }
+        .StartBoost => p.may_start_boost()?
+        .Summon(pull) => { let _ = p.may_summon(pull)? }
+        .LevelSkill(s) => { let _ = p.may_level_skill(s)? }
+        .Equip { slot, skill } => p.may_equip(slot, skill)?
+        .BuySkillSlot => { let _ = p.may_buy_skill_slot()? }
+        .Reveal => { let _ = p.may_reveal()? }
+        .BuyUpgrade(u) => { let _ = p.may_buy_upgrade(u)? }
+        .OpenPath(s) => { let _ = p.may_open_path(s)? }
+        .BuyStep(s) => { let _ = p.may_buy_step(s)? }
+        .Prestige => p.may_prestige()?
+        .Travel(zone) => p.may_travel(zone)?
+        .ClaimQuest(ix) => p.may_claim_quest(ix)?
+        .OpenChest => p.may_open_chest()?
+        .ClaimAway => p.may_claim_offline()?
+        .SummonHeroes(pull) => { let _ = p.may_summon_heroes(pull)? }
+        .LevelHero(h) => { let _ = p.may_level_hero(h)? }
+        .EquipHero { slot, hero } => p.may_equip_hero(slot, hero)?
+        .BuyHeroSlot => { let _ = p.may_buy_hero_slot()? }
+        .SummonTowers(pull) => { let _ = p.may_summon_towers(pull)? }
+        .EquipTower { slot, tower } => p.may_equip_tower(slot, tower)?
+        .BuyTowerSlot => { let _ = p.may_buy_tower_slot()? }
+    }
+}

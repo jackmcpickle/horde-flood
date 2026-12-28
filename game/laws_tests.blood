@@ -121,11 +121,27 @@ test "any messages in any order leave a sound profile, an up-to-date battle and 
     verify.breaks("a purchase the battle never hears of", sloppy, .{}).assert_caught()
 }
 
-/// Whether a button tells the truth: it looks refused exactly when the rules refuse, for the same reason,
-/// and a refused deed changes nothing.
+/// What a battle or the clock does to the profile between two deeds.
+priv fn befall(mut p: rules.Profile, mut t: std.Tape, mut now: u64) {
+    match t.pick(6) {
+        0 => { for _ in 0..t.pick(21) { p.level_cleared() } }
+        1 => p.killed(.Orc, std.f64.pow(10.0, t.pick(12).to_f64()))
+        2 => {
+            now += t.pick(90000)
+            p.pass(t.pick(900).to_f64(), now)
+        }
+        _ => {}
+    }
+}
+
+/// Whether a button tells the truth: a deed that looks refused is refused, for the same reason, and changes
+/// nothing; any other succeeds.
 priv fn honest(mut t: std.Tape, rich: Player, sloppy: bool) -> bool {
     let p = if t.pick(4) > 0 { rich.profile.clone() } else { rules.Profile.new(t.pick(1000), 0) }
+    p.set_flags(rules.Flags { taps: t.bool(), champions: t.pick(4) > 0 })
+    let now = SAMPLE_NOW + 20
     for _ in 0..1 + t.pick(10) {
+        befall(mut p, mut t, mut now)
         let deed = any_deed(mut t)
         let before = p.clone()
         let said = deed.refusal(p)
@@ -141,4 +157,25 @@ test "a button knows beforehand what the rules will say" {
     verify.property(seed: 8, trials: 300) { mut t => honest(mut t, rich, false) }
     let sloppy = verify.check(.{ seed: 8, trials: 600, shrink_replays: 60 }) { mut t => honest(mut t, rich, true) }
     verify.breaks("a reveal that always looks affordable", sloppy, .{}).assert_caught()
+}
+
+/// One deed of each kind.
+priv const EACH: [Deed; 24] = [
+    .BuyLevels { slot: 0, lot: .Max }, .TakeUnit(.Archer), .Reroll, .StartBoost, .Summon(.Ten), .LevelSkill(.Log), .Equip { slot: 0, skill: .Log }
+    .BuySkillSlot, .Reveal, .BuyUpgrade(.SpawnRate), .OpenPath(.Ninja), .BuyStep(.Warrior), .Prestige, .Travel(1), .ClaimQuest(1), .OpenChest
+    .ClaimAway, .SummonHeroes(.Ten), .LevelHero(.Wick), .EquipHero { slot: 0, hero: .Wick }, .BuyHeroSlot, .SummonTowers(.Ten)
+    .EquipTower { slot: 0, tower: rules.TOWERS[0] }, .BuyTowerSlot
+]
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn count_refused(p: rules.Profile) -> u64 {
+    let n: u64 = 0
+    for d in EACH { if d.refusal(p) is .Some(_) { n += 1 } }
+    n
+}
+
+test "a button can ask on every draw, for asking allocates nothing" {
+    let rich = count_refused(sample_leader().profile)
+    let poor = count_refused(rules.Profile.new(1, SAMPLE_NOW))
+    assert rich < poor && poor < EACH.len()
 }
