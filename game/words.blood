@@ -3,7 +3,7 @@ namespace game
 
 pub const STRIKE: str = "Battlefield, strike the middle"
 pub const HINT_TAP: str = "Tap the orcs to strike them"
-pub const HINT_ZOOM: str = "Now zoom in with +, a pinch or the wheel"
+pub const HINT_ZOOM: str = "Now zoom in with + or the wheel"
 pub const NOT_FIGHTING: str = "Wait for the next battle"
 pub const EMPTY_SLOT: str = "Pick a skill for this slot below"
 pub const NO_HOME: str = "Progress can't be saved: this system has no home folder."

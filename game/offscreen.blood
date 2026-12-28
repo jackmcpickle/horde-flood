@@ -110,7 +110,9 @@ pub fn run(e: Errand) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Stdio 
         at[3] = std.sys.Clock.now()
         present(a, mut sh, mut scene, true)
         at[4] = std.sys.Clock.now()
-        for i in 0..4u64 { costs[i].push(at[i + 1] - at[i]) }
+        // A battle moves 30 times a second, so every other frame has nothing to step, paint or upload.
+        if painted { for i in 0..3u64 { costs[i].push(at[i + 1] - at[i]) } }
+        costs[3].push(at[4] - at[3])
         costs[4].push(at[4] - at[0])
         // A battle and its ground are made in one go.
         if a.seed != battle { costs[5].push(at[3] - at[0]) }
