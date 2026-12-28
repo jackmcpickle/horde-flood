@@ -56,11 +56,11 @@ pub fn Painter.clear(mut p: Painter) {
 
 /// Draws the battle as it stands. `seconds` is wall time since the last call, for effects that fade.
 pub fn Painter.paint(mut p: Painter, b: sim.Battle, seconds: f32) {
-    p.use_map(rules.map_rows(b.plan.map))
+    p.use_map(rules.map_rows(b.plan().map))
     p.notice(b)
     let marks = std.mem.take(mut p.marks)
     b.marks(mut marks)
-    p.draw(rules.map_rows(b.plan.map), marks, [], seconds)
+    p.draw(rules.map_rows(b.plan().map), marks, [], seconds)
     p.marks = move marks
 }
 
