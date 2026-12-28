@@ -1,0 +1,111 @@
+/// Turns real time into fixed battle steps, time away and moments to save. Pure: the loop reads the
+/// clocks and passes the numbers in.
+namespace game
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// More steps than this in one frame would make a slow frame slower still.
+pub const MAX_STEPS: u64 = 4
+/// A gap this long wasn't a slow frame: the player was away.
+pub const AWAY: f64 = 1.0
+/// Autosaves.
+priv const SAVE_EVERY: u64 = 20 * SECOND
+/// Without a tick from the display for this long, nobody can see the window.
+priv const UNSEEN_AFTER: u64 = SECOND / 2
+/// A display that ticks faster than this gains nothing: a battle moves 30 times a second.
+priv const FRAME: u64 = 14_000_000
+
+/// What a stretch of real time asks of the game.
+@derive(Copy, Eq, Show)
+pub enum Span {
+    Play { steps: u64 }
+    /// Seconds for the rules to settle at once. No battle runs for them.
+    Away { seconds: f64 }
+}
+
+@derive(Copy)
+pub struct Pacer {
+    /// Time played but not yet stepped, always less than one step.
+    owed: f64 = 0.0
+}
+
+/// The time for `steps` steps, and never more than MAX_STEPS. What a slow frame couldn't fit is dropped.
+pub fn Pacer.pass(mut p: Pacer, seconds: f64) -> Span {
+    if seconds >= AWAY {
+        p.owed = 0.0
+        return .Away { seconds }
+    }
+    let dt = sim.DT.to_f64()
+    p.owed += std.f64.max(seconds, 0.0)
+    let steps: u64 = 0
+    while p.owed >= dt && steps < MAX_STEPS {
+        p.owed -= dt
+        steps += 1
+    }
+    if p.owed >= dt { p.owed = 0.0 }
+    .Play { steps }
+}
+
+/// A moment by both clocks. The steady one may stop while the machine
+/// sleeps; the wall clock doesn't, but someone can set it.
+@derive(Copy)
+pub struct Instant {
+    /// Nanoseconds that only go forward.
+    steady: u64
+    /// Nanoseconds since 1970.
+    wall: i64
+}
+
+/// Seconds from `then` to `now`. The wall clock only counts when it says the player was away.
+pub fn Instant.since(now: Instant, then: Instant) -> f64 {
+    let steady = now.steady.saturating_sub(then.steady).to_f64() / SECOND.to_f64()
+    let wall = seconds_between(then.wall, now.wall)
+    if wall >= AWAY && wall > steady { wall } else { steady }
+}
+
+/// Seconds from one wall time to a later one, and none if the clock went back.
+pub fn seconds_between(from: i64, to: i64) -> f64 { std.f64.max(to.to_f64() - from.to_f64(), 0.0) / SECOND.to_f64() }
+
+/// What one turn of the window's loop should do.
+@derive(Copy, Eq, Show)
+pub struct Turn {
+    /// Let this many seconds pass and draw a frame, or don't.
+    seconds: Option<f64> = .None
+    save: bool = false
+}
+
+/// Keeps the loop's time: when to draw, when to save, and when nobody is looking.
+///
+/// The display ticks only for a window that is on it. A system without display ticks never sends one,
+/// so silence means nothing until the first.
+@derive(Copy)
+pub struct Watch {
+    priv played: Instant
+    priv saved: u64
+    priv last_tick: Option<u64> = .None
+    seen: bool = true
+}
+
+pub fn Watch.start(now: Instant) -> Watch { Watch { played: now, saved: now.steady } }
+
+/// The loop woke at `now`, perhaps because the display `ticked`.
+pub fn Watch.turn(mut w: Watch, ticked: bool, now: Instant) -> Turn {
+    if ticked { w.last_tick = .Some(now.steady) }
+    let was_seen = w.seen
+    w.seen = if w.last_tick is .Some(at) { now.steady < at + UNSEEN_AFTER } else { true }
+    // Out of sight, time only piles up. It is paid out when the window is back, or closes.
+    if !w.seen { return Turn { save: was_seen } }
+    Turn {
+        seconds: if now.steady.saturating_sub(w.played.steady) >= FRAME { .Some(w.leave(now)) } else { .None }
+        save: now.steady.saturating_sub(w.saved) >= SAVE_EVERY
+    }
+}
+
+/// The seconds not yet played. They count as played from here on.
+pub fn Watch.leave(mut w: Watch, now: Instant) -> f64 {
+    let seconds = now.since(w.played)
+    w.played = now
+    seconds
+}
+
+pub fn Watch.kept(mut w: Watch, now: Instant) { w.saved = now.steady }
