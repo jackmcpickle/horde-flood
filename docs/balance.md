@@ -51,6 +51,24 @@ raises it. Kills by tap pay like any other. Taps are a bonus for playing along, 
 run to level 10, a bot tapping 4 times a second should finish 10% to 25% sooner than one that never
 taps, and every level must stay winnable without a tap. Tune the 40% until that holds.
 
+## Blows
+
+How damage lands, for soldiers and orcs alike unless it says otherwise:
+
+- **Overkill spills.** What a single-target blow (a strike, an arrow, a bullet) has left after killing its target goes
+  on, whole, to the nearest foe within 0.3 units past touching it, and so on through at most 3 more while it
+  keeps killing. So no damage is wasted, and a kill takes damage divided by health, not whole blows. Spins,
+  blasts, cones and sweeps already hit many and don't spill.
+- **Aggro is what the table says.** An orc turns on any soldier it knows of within its aggro range (3), not only
+  on those in its way.
+- **Lobs fall behind the front.** Units that lob look for the thickest pack up to a depth behind the nearest foe:
+  Wizard 1.2 units, Shocker 1.5, Thrower 1.5, Grenadier 2.0.
+- **Blasts shove by harm.** A blast's shove reaches 1.6 times its damage radius. The dead fly in full. A living orc
+  is shoved by the share of its health that the blast is worth, and never on towards the base. Skills and heroes
+  always shove in full.
+- **Fire** keeps burning for 1.6 seconds after it last touched an orc, at half the Flamer's damage a second.
+- A shooter turns to within 14 degrees of its target before it shoots; a striker to within 65.
+
 ## Prestige
 
 - From level 10. Crowns = `max(30, floor(10 * (run gold / 69.034)^0.15))`.
