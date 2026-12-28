@@ -106,16 +106,12 @@ fn Battle.fresh_tag(mut b: Battle) -> u32 {
 
 /// `hit` on every orc that touches the circle and doesn't carry `tag` yet.
 fn Battle.mow(mut b: Battle, at: Spot, radius: f32, tag: u32, hit: Hit) {
-    let far = radius + 0.35
-    for j in axis_y(fmax(at.y - far, 0.0))..axis_y(fmax(at.y + far, 0.0)) + 1 {
-        let run = b.grid.run(true, j * COLS + axis_x(fmax(at.x - far, 0.0)), j * COLS + axis_x(fmax(at.x + far, 0.0)) + 1)
-        for k in run.0..run.1 {
-            let i = b.grid.order[k].to_u64()
-            let reach = radius + b.bodies.r[i]
-            if b.bodies.struck[i] & tag != 0 || near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) > reach * reach { continue }
-            b.bodies.struck[i] = b.bodies.struck[i] | tag
-            b.hurt(i, hit)
-        }
+    let near = Near.touching(true, at, radius)
+    while near.next(b.grid) is .Some(i) {
+        let reach = radius + b.bodies.r[i]
+        if b.bodies.struck[i] & tag != 0 || near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) > reach * reach { continue }
+        b.bodies.struck[i] = b.bodies.struck[i] | tag
+        b.hurt(i, hit)
     }
 }
 
@@ -123,20 +119,17 @@ fn Battle.mow(mut b: Battle, at: Spot, radius: f32, tag: u32, hit: Hit) {
 /// slower. `swirl` is how much of that speed goes round instead.
 fn Battle.drag(mut b: Battle, at: Spot, radius: f32, slow: f32, fast: f32, swirl: f32) {
     if !(b.outcome is .Fighting) { return }
-    for j in axis_y(fmax(at.y - radius, 0.0))..axis_y(at.y + radius) + 1 {
-        let run = b.grid.run(true, j * COLS + axis_x(fmax(at.x - radius, 0.0)), j * COLS + axis_x(at.x + radius) + 1)
-        for k in run.0..run.1 {
-            let i = b.grid.order[k].to_u64()
-            let it = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
-            let d = between(it, at)
-            if d > radius { continue }
-            let pull = (fast + (slow - fast) * d / radius) / std.f32.sqrt(b.bodies.m[i])
-            // Never past the middle.
-            let v = fmin(fmin(pull, FASTEST * 0.8), d / DT)
-            let way = towards(it, at)
-            b.bodies.kx[i] = (way.x - way.y * swirl) * v
-            b.bodies.ky[i] = (way.y + way.x * swirl) * v
-        }
+    let near = Near.middles(true, at, radius)
+    while near.next(b.grid) is .Some(i) {
+        let it = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+        let d = between(it, at)
+        if d > radius { continue }
+        let pull = (fast + (slow - fast) * d / radius) / std.f32.sqrt(b.bodies.m[i])
+        // Never past the middle.
+        let v = fmin(fmin(pull, FASTEST * 0.8), d / DT)
+        let way = towards(it, at)
+        b.bodies.kx[i] = (way.x - way.y * swirl) * v
+        b.bodies.ky[i] = (way.y + way.x * swirl) * v
     }
 }
 

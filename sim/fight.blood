@@ -211,35 +211,27 @@ priv fn Battle.flame(mut b: Battle, me: Spot, to: Spot, s: rules.Stats, hit: Hit
 /// `hit` on every orc in front of `me` that is within `reach`, and within `spread` radians of `to`.
 fn Battle.fan(mut b: Battle, me: Spot, to: Spot, reach: f32, spread: f32, hit: Hit) {
     let edge = std.f32.cos(spread)
-    let far = reach + 0.3
-    for j in axis_y(fmax(me.y - far, 0.0))..axis_y(me.y + far) + 1 {
-        let run = b.grid.run(true, j * COLS + axis_x(fmax(me.x - far, 0.0)), j * COLS + axis_x(me.x + far) + 1)
-        for k in run.0..run.1 {
-            let t = b.grid.order[k].to_u64()
-            let dx = b.bodies.x[t] - me.x
-            let dy = b.bodies.y[t] - me.y
-            let d = std.f32.sqrt(dx * dx + dy * dy)
-            if d > reach + b.bodies.r[t] || dx * to.x + dy * to.y < d * edge { continue }
-            b.hurt(t, hit)
-        }
+    let near = Near.touching(true, me, reach)
+    while near.next(b.grid) is .Some(t) {
+        let dx = b.bodies.x[t] - me.x
+        let dy = b.bodies.y[t] - me.y
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        if d > reach + b.bodies.r[t] || dx * to.x + dy * to.y < d * edge { continue }
+        b.hurt(t, hit)
     }
 }
 
 /// `hit` on up to `most` bodies of a side that touch the circle, apart from body `but`. Returns how many.
 fn Battle.sweep(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit, most: u32, but: u64) -> u32 {
     let n: u32 = 0
-    let far = radius + 0.35
-    for j in axis_y(fmax(at.y - far, 0.0))..axis_y(at.y + far) + 1 {
-        let run = b.grid.run(foes, j * COLS + axis_x(fmax(at.x - far, 0.0)), j * COLS + axis_x(at.x + far) + 1)
-        for k in run.0..run.1 {
-            let t = b.grid.order[k].to_u64()
-            if t == but || b.bodies.hp[t] <= 0.0 { continue }
-            let reach = radius + b.bodies.r[t]
-            if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
-            if n >= most { return n }
-            b.hurt(t, hit)
-            n += 1
-        }
+    let near = Near.touching(foes, at, radius)
+    while near.next(b.grid) is .Some(t) {
+        if t == but || b.bodies.hp[t] <= 0.0 { continue }
+        let reach = radius + b.bodies.r[t]
+        if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
+        if n >= most { return n }
+        b.hurt(t, hit)
+        n += 1
     }
     n
 }
@@ -261,18 +253,14 @@ fn Battle.blast(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit, most
 
 priv fn Battle.fling(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit) {
     if !(b.outcome is .Fighting) { return }
-    let far = radius + 0.35
-    for j in axis_y(fmax(at.y - far, 0.0))..axis_y(at.y + far) + 1 {
-        let run = b.grid.run(foes, j * COLS + axis_x(fmax(at.x - far, 0.0)), j * COLS + axis_x(at.x + far) + 1)
-        for k in run.0..run.1 {
-            let t = b.grid.order[k].to_u64()
-            if b.bodies.hp[t] <= 0.0 || b.bodies.ghost[t] > 0.0 || b.hero_of(t) is .Some(_) { continue }
-            let reach = radius + b.bodies.r[t]
-            if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
-            let tame = foes && hit.by_harm
-            let share = if tame { fmin(hit.damage / b.stats[b.bodies.row[t].to_u64()].hp, 1.0) } else { 1.0 }
-            b.shove(t, at, hit.force * share, tame)
-        }
+    let near = Near.touching(foes, at, radius)
+    while near.next(b.grid) is .Some(t) {
+        if b.bodies.hp[t] <= 0.0 || b.bodies.ghost[t] > 0.0 || b.hero_of(t) is .Some(_) { continue }
+        let reach = radius + b.bodies.r[t]
+        if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
+        let tame = foes && hit.by_harm
+        let share = if tame { fmin(hit.damage / b.stats[b.bodies.row[t].to_u64()].hp, 1.0) } else { 1.0 }
+        b.shove(t, at, hit.force * share, tame)
     }
 }
 
@@ -300,19 +288,15 @@ fn Battle.cut(mut b: Battle, t: u64, h: Hit) {
 /// The living body of the same side nearest to touching body `t`, within `SPILL` of it; of equals the oldest.
 fn Battle.next_to(b: Battle, t: u64) -> Option<u64> {
     let me = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
-    let far = SPILL + b.bodies.r[t] + 0.35
     let best = SPILL
     let found = MAX_BODIES
-    for j in axis_y(fmax(me.y - far, 0.0))..axis_y(me.y + far) + 1 {
-        let run = b.grid.run(b.bodies.foe[t], j * COLS + axis_x(fmax(me.x - far, 0.0)), j * COLS + axis_x(me.x + far) + 1)
-        for k in run.0..run.1 {
-            let i = b.grid.order[k].to_u64()
-            if i == t || b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 { continue }
-            let gap = std.f32.sqrt(near2(me, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })) - b.bodies.r[t] - b.bodies.r[i]
-            if gap > best || (gap == best && found != MAX_BODIES && b.bodies.id[i] > b.bodies.id[found]) { continue }
-            best = gap
-            found = i
-        }
+    let near = Near.touching(b.bodies.foe[t], me, SPILL + b.bodies.r[t])
+    while near.next(b.grid) is .Some(i) {
+        if i == t || b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 { continue }
+        let gap = std.f32.sqrt(near2(me, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })) - b.bodies.r[t] - b.bodies.r[i]
+        if gap > best || (gap == best && found != MAX_BODIES && b.bodies.id[i] > b.bodies.id[found]) { continue }
+        best = gap
+        found = i
     }
     if found == MAX_BODIES { .None } else { .Some(found) }
 }

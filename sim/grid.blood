@@ -5,6 +5,9 @@ namespace sim
 const NONE: u16 = 0xffff
 /// Nobody looks further than this many cells along the ground.
 const SIGHT: u8 = 20
+/// No body is wider than this from its middle to its edge; `Bodies.outfit` sees to it. A search for whom something
+/// touches looks this much further, since the grid knows only where middles are.
+const WIDEST: f32 = 0.35
 
 pub struct Grid {
     /// Body indices by side (soldiers first) and cell, and where each cell's run starts.
@@ -77,6 +80,52 @@ priv fn Grid.count_packs(mut g: Grid, at: u64) {
             g.thick[at + y * COLS + x] = sum.to_u16()
         }
     }
+}
+
+/// A walk over the bodies of one side near a place, row by row and in each row in the order of the grid. It finds
+/// everybody that is asked for and some just outside, dead ones too: the caller still measures. It holds no borrow
+/// of the battle, so the caller may harm whom it finds.
+@derive(Copy)
+struct Near {
+    /// The row of cells to read next and the one to stop at, by the index of the first cell, and the columns to read.
+    row: u64
+    end: u64
+    left: u64
+    right: u64
+    /// What is left of the row being read, in `Grid.order`.
+    at: u64 = 0
+    stop: u64 = 0
+}
+
+priv fn Near.box(foes: bool, lo: Spot, hi: Spot, far: f32) -> Near {
+    let side: u64 = if foes { CELLS } else { 0 }
+    Near {
+        row: side + axis_y(fmax(lo.y - far, 0.0)) * COLS, end: side + (axis_y(fmax(hi.y + far, 0.0)) + 1) * COLS
+        left: axis_x(fmax(lo.x - far, 0.0)), right: axis_x(fmax(hi.x + far, 0.0)) + 1
+    }
+}
+
+/// Whose middle is within `radius` of `at`.
+fn Near.middles(foes: bool, at: Spot, radius: f32) -> Near { Near.box(foes, at, at, radius) }
+/// Who touches the circle.
+fn Near.touching(foes: bool, at: Spot, radius: f32) -> Near { Near.box(foes, at, at, radius + WIDEST) }
+/// Who touches something `wide` to either side that goes straight from `a` to `b`.
+fn Near.path(foes: bool, a: Spot, b: Spot, wide: f32) -> Near {
+    Near.box(foes, Spot { x: fmin(a.x, b.x), y: fmin(a.y, b.y) }, Spot { x: fmax(a.x, b.x), y: fmax(a.y, b.y) }, wide + WIDEST)
+}
+
+/// The next body, until there are no more. The grid must not be sorted again on the way.
+@inline
+fn Near.next(mut n: Near, g: Grid) -> Option<u64> {
+    while n.at == n.stop {
+        if n.row == n.end { return .None }
+        n.at = g.start[n.row + n.left].to_u64()
+        n.stop = g.start[n.row + n.right].to_u64()
+        n.row += COLS
+    }
+    let i = g.order[n.at].to_u64()
+    n.at += 1
+    .Some(i)
 }
 
 /// Spreads outward from every cell that holds an enemy, over ground a body could walk.

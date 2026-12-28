@@ -11,17 +11,6 @@ fn rays() -> Vec<Spot> {
     [Spot { x: std.f32.cos(k.to_f32() * RAY), y: std.f32.sin(k.to_f32() * RAY) } for k in 0..RAYS]
 }
 
-/// The rows, and the columns in each, that hold everybody within `far` of `at`.
-@derive(Copy)
-priv struct Window { top: u64, end: u64, left: u64, right: u64 }
-
-priv fn window(at: Spot, far: f32) -> Window {
-    Window {
-        top: axis_y(fmax(at.y - far, 0.0)) * COLS, end: (axis_y(fmax(at.y + far, 0.0)) + 1) * COLS
-        left: axis_x(fmax(at.x - far, 0.0)), right: axis_x(fmax(at.x + far, 0.0)) + 1
-    }
-}
-
 /// Whether the middle of a body at (dx, dy) from the start of a line lies in it.
 @inline
 fn in_lane(way: Spot, dx: f32, dy: f32, half: f32) -> bool {
@@ -33,32 +22,26 @@ fn in_lane(way: Spot, dx: f32, dy: f32, half: f32) -> bool {
 /// With `clear`, only those that can be seen from there count.
 fn Battle.lanes(b: Battle, at: Spot, run: f32, half: f32, clear: bool) -> [u32; 64] {
     let sum: [u32; 64] = [0; 64]
-    let w = window(at, run)
-    let row = w.top
-    while row < w.end {
-        let cells = b.grid.run(true, row + w.left, row + w.right)
-        row += COLS
-        for k in cells.0..cells.1 {
-            let i = b.grid.order[k].to_u64()
-            let it = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
-            if b.bodies.hp[i] <= 0.0 || near2(at, it) > run * run || (clear && !b.ground.sees(at, it)) { continue }
-            let dx = it.x - at.x
-            let dy = it.y - at.y
-            // From the nearest direction outwards, both ways, as long as the line still holds it.
-            let turn = std.f32.atan2(dy, dx) / RAY
-            let mid = (std.f32.floor(turn + 0.5) + RAYS.to_f32()).to_u64() % RAYS
-            if !in_lane(b.rays[mid], dx, dy, half) { continue }
-            sum[mid] += 1
-            for s in 1..RAYS / 4 + 2 {
-                let r = (mid + s) % RAYS
-                if !in_lane(b.rays[r], dx, dy, half) { break }
-                sum[r] += 1
-            }
-            for s in 1..RAYS / 4 + 2 {
-                let r = (mid + RAYS - s) % RAYS
-                if !in_lane(b.rays[r], dx, dy, half) { break }
-                sum[r] += 1
-            }
+    let near = Near.middles(true, at, run)
+    while near.next(b.grid) is .Some(i) {
+        let it = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+        if b.bodies.hp[i] <= 0.0 || near2(at, it) > run * run || (clear && !b.ground.sees(at, it)) { continue }
+        let dx = it.x - at.x
+        let dy = it.y - at.y
+        // From the nearest direction outwards, both ways, as long as the line still holds it.
+        let turn = std.f32.atan2(dy, dx) / RAY
+        let mid = (std.f32.floor(turn + 0.5) + RAYS.to_f32()).to_u64() % RAYS
+        if !in_lane(b.rays[mid], dx, dy, half) { continue }
+        sum[mid] += 1
+        for s in 1..RAYS / 4 + 2 {
+            let r = (mid + s) % RAYS
+            if !in_lane(b.rays[r], dx, dy, half) { break }
+            sum[r] += 1
+        }
+        for s in 1..RAYS / 4 + 2 {
+            let r = (mid + RAYS - s) % RAYS
+            if !in_lane(b.rays[r], dx, dy, half) { break }
+            sum[r] += 1
         }
     }
     sum
@@ -88,22 +71,16 @@ fn Battle.biggest(b: Battle, at: Spot, range: f32) -> Option<u64> {
     let size: f32 = 0.0
     let best: f32 = FAR
     let found = MAX_BODIES
-    let w = window(at, range)
-    let row = w.top
-    while row < w.end {
-        let cells = b.grid.run(true, row + w.left, row + w.right)
-        row += COLS
-        for k in cells.0..cells.1 {
-            let i = b.grid.order[k].to_u64()
-            let hp = b.stats[b.bodies.row[i].to_u64()].hp
-            if hp < size || b.bodies.hp[i] <= 0.0 { continue }
-            let d2 = near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })
-            if d2 > range * range { continue }
-            if hp == size && (d2 > best || (d2 == best && b.bodies.id[i] > b.bodies.id[found])) { continue }
-            size = hp
-            best = d2
-            found = i
-        }
+    let near = Near.middles(true, at, range)
+    while near.next(b.grid) is .Some(i) {
+        let hp = b.stats[b.bodies.row[i].to_u64()].hp
+        if hp < size || b.bodies.hp[i] <= 0.0 { continue }
+        let d2 = near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })
+        if d2 > range * range { continue }
+        if hp == size && (d2 > best || (d2 == best && b.bodies.id[i] > b.bodies.id[found])) { continue }
+        size = hp
+        best = d2
+        found = i
     }
     if found == MAX_BODIES { .None } else { .Some(found) }
 }
@@ -112,19 +89,13 @@ fn Battle.biggest(b: Battle, at: Spot, range: f32) -> Option<u64> {
 fn Battle.closest(b: Battle, at: Spot, range: f32, tag: u32) -> Option<u64> {
     let best = range * range
     let found = MAX_BODIES
-    let w = window(at, range)
-    let row = w.top
-    while row < w.end {
-        let cells = b.grid.run(true, row + w.left, row + w.right)
-        row += COLS
-        for k in cells.0..cells.1 {
-            let i = b.grid.order[k].to_u64()
-            let d2 = near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })
-            if d2 > best || b.bodies.hp[i] <= 0.0 || b.bodies.struck[i] & tag != 0 { continue }
-            if d2 == best && found != MAX_BODIES && b.bodies.id[i] > b.bodies.id[found] { continue }
-            best = d2
-            found = i
-        }
+    let near = Near.middles(true, at, range)
+    while near.next(b.grid) is .Some(i) {
+        let d2 = near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })
+        if d2 > best || b.bodies.hp[i] <= 0.0 || b.bodies.struck[i] & tag != 0 { continue }
+        if d2 == best && found != MAX_BODIES && b.bodies.id[i] > b.bodies.id[found] { continue }
+        best = d2
+        found = i
     }
     if found == MAX_BODIES { .None } else { .Some(found) }
 }

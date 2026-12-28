@@ -98,7 +98,7 @@ pub fn Bodies.add(mut b: Bodies, foe: bool, row: u64, s: rules.Stats, at: Spot, 
 
 /// The parts of `s` that a body carries itself, but for its health.
 pub fn Bodies.outfit(mut b: Bodies, i: u64, s: rules.Stats) {
-    b.r[i] = clampf(s.radius, 0.05, 0.35)
+    b.r[i] = clampf(s.radius, 0.05, WIDEST)
     b.m[i] = fmax(s.mass, 0.1)
     b.cool[i] = fmin(b.cool[i], s.interval)
 }

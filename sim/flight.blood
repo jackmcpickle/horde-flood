@@ -166,32 +166,26 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
     if speed < 0.01 { return false }
     let ux = s.vel.x / speed
     let uy = s.vel.y / speed
-    // How far to the side the middle of an orc that it touches may be.
-    let side = fmax(0.35, s.wide + 0.31)
+    let path = Near.path(true, s.at, to, s.wide)
     let from: f32 = 0.0
     let from_id: u32 = 0
     // One orc after another along the way, so that the first in line stops the shot. Of two just as far, the older.
     while true {
         let best = speed * DT
         let found = MAX_BODIES
-        let y0 = axis_y(fmax(fmin(s.at.y, to.y) - side, 0.0))
-        for j in y0..axis_y(fmax(s.at.y, to.y) + side) + 1 {
-            let x0 = axis_x(fmax(fmin(s.at.x, to.x) - side, 0.0))
-            let run = b.grid.run(true, j * COLS + x0, j * COLS + axis_x(fmax(s.at.x, to.x) + side) + 1)
-            for n in run.0..run.1 {
-                let i = b.grid.order[n].to_u64()
-                let dx = b.bodies.x[i] - s.at.x
-                let dy = b.bodies.y[i] - s.at.y
-                let along = dx * ux + dy * uy
-                if along < from || along > best { continue }
-                let off = dx * uy - dy * ux
-                let wide = b.bodies.r[i] + s.wide
-                if off * off > wide * wide || b.bodies.hp[i] <= 0.0 || b.bodies.id[i] == s.last { continue }
-                let id = b.bodies.id[i]
-                if (along == from && id <= from_id) || (along == best && (found == MAX_BODIES || id > b.bodies.id[found])) { continue }
-                best = along
-                found = i
-            }
+        let near = path
+        while near.next(b.grid) is .Some(i) {
+            let dx = b.bodies.x[i] - s.at.x
+            let dy = b.bodies.y[i] - s.at.y
+            let along = dx * ux + dy * uy
+            if along < from || along > best { continue }
+            let off = dx * uy - dy * ux
+            let wide = b.bodies.r[i] + s.wide
+            if off * off > wide * wide || b.bodies.hp[i] <= 0.0 || b.bodies.id[i] == s.last { continue }
+            let id = b.bodies.id[i]
+            if (along == from && id <= from_id) || (along == best && (found == MAX_BODIES || id > b.bodies.id[found])) { continue }
+            best = along
+            found = i
         }
         if found == MAX_BODIES { break }
         s.last = b.bodies.id[found]
