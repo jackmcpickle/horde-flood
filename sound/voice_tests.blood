@@ -1,0 +1,80 @@
+/// Voices, loops and the limiter against short, slow, obvious twins.
+namespace sound
+
+/// A recording played at `rate`, frame by frame, by looking each one up from the start.
+priv fn slowly(s: [i16], rate: f64, gain: f32, frames: u64) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..frames {
+        let at = i.to_f64() * rate
+        let k = at.to_u64()
+        if k + 1 >= s.len { out.push(0.0); continue }
+        let part = (at - k.to_f64()).to_f32()
+        out.push((s[k].to_f32() * (1.0 - part) + s[k + 1].to_f32() * part) / 32768.0 * gain)
+    }
+    out
+}
+
+test "a voice plays its recording at any pitch, on the side it is told, and frees its place at the end" {
+    let clip = stand_in(0.05)
+    for rate in [0.5f32, 0.8, 1.0, 1.37, 2.0] {
+        let v = Voice { on: true, rate, left: 0.5, right: 0.25, wet: 0.125 }
+        let twin = slowly(clip.s, rate.to_f64(), 1.0, BLOCK * 90)
+        for n in 0..90u64 {
+            let (mix, send) = (block(), Vec.filled<f32>(BLOCK, 0.0))
+            if v.on { v.run(clip.s, 1.0, 1.0, mut mix, mut send) }
+            for i in 0..BLOCK {
+                let want = twin[n * BLOCK + i]
+                assert (mix[i * 2] - want * 0.5).abs() < 0.002 && (mix[i * 2 + 1] - want * 0.25).abs() < 0.001 && (send[i] - want * 0.125).abs() < 0.001
+            }
+        }
+        assert !v.on
+    }
+}
+
+test "a loop goes round and round, just like its twin" {
+    let s: Vec<i16> = [(sin01(i.to_f32() / 200.0) * 20000.0).to_i16() for i in 0..200u64]
+    let c = Clip { s: s.clone(), loud: 0.5, step: 0.5 }
+    let l = Loop { left: 1.0, right: 0.5 }
+    for n in 0..20u64 {
+        let mix = block()
+        l.run(c, 1.0, 0.5, mut mix)
+        for i in 0..BLOCK {
+            let f = n * BLOCK + i
+            let (a, b) = (s[f / 2 % 200].to_f32(), s[(f / 2 + 1) % 200].to_f32())
+            let want = (if f % 2 == 0 { a } else { (a + b) * 0.5 }) / 32768.0
+            assert (mix[i * 2] - want).abs() < 0.0001 && (mix[i * 2 + 1] - want * 0.5).abs() < 0.0001
+        }
+    }
+}
+
+test "what is quiet enough passes the limiter untouched, one block later" {
+    let l = Limiter.new()
+    let (last, out) = (block(), block())
+    for n in 0..200u64 {
+        let mix = block()
+        // One peak at the start; long after it, the gain is back to what it was.
+        for i in 0..mix.len() { mix[i] = sin01((n * BLOCK * 2 + i).to_f32() * 0.003) * (if n == 0 { 3.0 } else { 0.5 }) }
+        let _ = l.pass(mix, mut out)
+        assert peak(out) <= CEILING + 0.0001
+        if n == 190 { l.edge = 1.0 }
+        if n > 191 { for i in 0..out.len() { assert (out[i] - last[i]).abs() < 0.00001 } }
+        last = mix.clone()
+    }
+}
+
+test "cues are as loud against each other as their table says" {
+    let level: [f32; 3] = [0.0; 3]
+    let cues = [Cue.Horn, .Buy, .Tick]
+    for k in 0..3u64 {
+        let d = plain_desk(0.5)
+        d.hear(levels(0.0, 1.0))
+        let _ = hear_for(mut d, 0.5)
+        d.hear(play(cues[k]))
+        // The first tenth of a second, before the canyon answers.
+        level[k] = power(hear_for(mut d, 0.1)).sqrt()
+    }
+    for k in 1..3u64 {
+        let want = db(cues[0].spec().db - cues[k].spec().db)
+        assert (level[0] / level[k] / want - 1.0).abs() < 0.15
+    }
+}

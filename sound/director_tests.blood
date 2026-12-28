@@ -133,3 +133,37 @@ test "while nobody listens nothing piles up for later" {
     d.hush(false)
     assert !d.air.hush
 }
+
+/// The air after the horde has been let in for a while, seen from `ears`.
+priv fn flooded(ears: Ears) -> (Director, sim.Battle) {
+    let orc = rules.Stats { hp: 100.0, aggro: 3.0, speed: 1.2 }
+    let b = sim.Battle.new(rules.Plan {
+        seed: 1, level: 1, zone: 1, map: 14, base_hp: 1.0e9, budget: 4000, pour: 20.0, breakthrough: 0
+        troops: [], bands: [rules.Band { kind: .Orc, weight: 1.0, gold: 1.0, base_damage: 0.0, stats: orc }]
+    })
+    let d = Director.new(1)
+    for _ in 0..200u64 {
+        b.step()
+        d.listen(b, ears)
+        d.out.clear()
+    }
+    (d, b)
+}
+
+test "the horde is heard from its own side, and news from the middle" {
+    let (left, _) = flooded(Ears { x: 0.0, y: 5.0 })
+    let (right, _) = flooded(Ears { x: 15.0, y: 5.0 })
+    assert left.air.pan[HORDE] > 0.15 && right.air.pan[HORDE] < -0.15 && left.air.pan[HORDE] <= 0.6
+    assert left.air.loops[HORDE] > 0.1 && left.air.loops[WIND] < 0.9
+    let d = Director.new(1)
+    d.news(.Star)
+    assert d.out[0].pan == 0.0 && d.out[0].dull == 0.0 && d.out[0].gain == 1.0 && d.out[0].rate == 1.0
+}
+
+test "once a battle is over the music is told to cool" {
+    let (d, b) = flooded(Ears {})
+    assert d.air.heat > 0.05
+    b.outcome = .Cleared
+    for _ in 0..LOOK_EVERY { d.listen(b, Ears {}) }
+    assert d.air.heat == 0.05
+}
