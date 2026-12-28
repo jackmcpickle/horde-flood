@@ -1,0 +1,77 @@
+/// A minute of battle with everything in it, played by a script and heard as the game would play it.
+namespace tools.siege
+
+/// What came of it.
+pub struct Heard {
+    mix: Vec<f32>
+    /// Nanoseconds that each 10 ms of sound took.
+    costs: Vec<u64>
+    /// Nanoseconds that listening to each step took.
+    listens: Vec<u64>
+    /// How often each cue was asked for.
+    asked: Vec<u64>
+    /// The most of the heat, and its value every second.
+    heats: Vec<f32>
+}
+
+priv fn news(at: u64) -> Option<sound.Cue> {
+    match at {
+        30 => .Some(.Tab), 60 | 66 | 72 => .Some(.Buy), 150 => .Some(.Unit), 240 => .Some(.Refused), 300 => .Some(.Star)
+        420 => .Some(.Claim), 510 => .Some(.Chest), 700 => .Some(.Summon(.Rare)), 1100 => .Some(.Upgrade), 1250 => .Some(.Tick), _ => .None
+    }
+}
+
+/// Thirty steps make a second. A skill every three, a hero every two, towers all the time, and a closer look from 30
+/// to 42 seconds.
+pub fn play(mut desk: sound.Desk, seconds: u64, seed: u64) -> Heard {
+    let plan = tools.live.plan(14)
+    plan.breakthrough = 0
+    let relief = plan.troops.clone()
+    for t in mut plan.troops { t.rate = 0.16 }
+    let tap = plan.tap
+    let b = sim.Battle.new(move plan)
+    let d = sound.Director.new(seed)
+    d.volumes(0.7, 0.8)
+    let out = Heard { mix: [], costs: [], listens: [], asked: Vec.filled<u64>(sound.CUES, 0), heats: [] }
+    let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
+    let five = Vec.filled<f32>(sound.BLOCK * 10, 0.0)
+    for n in 0..seconds * 30 {
+        if n % 90 == 75 { b.cast(tools.live.spell(rules.SKILLS[n / 90 % 15])) }
+        // A thin line is pushed back to the base. Then the army comes.
+        if n == 1080 { b.reinforce(relief.clone(), tap) }
+        b.step()
+        if n > 200 && n % 60 == 20 { b.events.push(.HeroActs { kind: sound.HEROES[n / 60 % 15], x: 6.0, y: 11.0 }) }
+        if n > 100 && n % 17 == 0 { b.events.push(.TowerFires { kind: sound.TOWERS[n / 17 % 15], x: if n % 2 == 0 { 2.0 } else { 13.0 }, y: 9.0 }) }
+        // The army breaks through three seconds before the end.
+        if n == (seconds - 6) * 30 {
+            b.outcome = .Cleared
+            b.events.push(.Breakthrough { orcs: b.left, gold: 1.0 })
+        }
+        let t0 = std.perf.now_ns()
+        d.listen(b, if n >= 900 && n < 1260 { sound.Ears { x: 5.0, y: 12.0, zoom: 3.0 } } else { sound.Ears {} })
+        out.listens.push(std.perf.now_ns() - t0)
+        if news(n) is .Some(c) { d.news(c) }
+        desk.hear(.Air(d.air))
+        if d.turn is .Some(t) {
+            desk.hear(.Turn(t))
+            d.turn = .None
+        }
+        for p in d.out {
+            out.asked[p.cue.ix()] = out.asked[p.cue.ix()] + 1
+            desk.hear(.Play(p))
+        }
+        d.out.clear()
+        if n % 30 == 0 { out.heats.push(d.air.heat) }
+        // 25 blocks of 64 frames are a step; 7.5 of them are 10 ms.
+        for k in 0..5u64 {
+            let t1 = std.perf.now_ns()
+            for i in 0..5u64 {
+                desk.render(mut block)
+                for j in 0..sound.BLOCK * 2 { five[i * sound.BLOCK * 2 + j] = block[j] }
+            }
+            if n > 0 || k > 0 { out.costs.push((std.perf.now_ns() - t1) * 3 / 2) }
+            for x in five { out.mix.push(x) }
+        }
+    }
+    out
+}

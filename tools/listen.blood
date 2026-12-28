@@ -1,0 +1,205 @@
+/// `blood run --release tools.listen.main -- OUTDIR [hour]`: every effect, the music at each heat, and a minute of
+/// battle as WAV files, with a table of measurements and spectrograms. It never plays anything aloud. With `hour`, the
+/// music also plays for an hour of battles, which are measured and not kept.
+namespace tools.listen
+
+priv fn run_for(mut d: sound.Desk, secs: f32, mut out: Vec<f32>) {
+    let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
+    for _ in 0..(secs * sound.RATE).to_u64() / sound.BLOCK {
+        d.render(mut block)
+        for x in block { out.push(x) }
+    }
+}
+
+/// Only what is asked for sounds.
+priv fn quiet(heat: f32, music: f32, effects: f32) -> sound.Say { .Air(sound.Air { heat, music, effects, ..sound.Air {} }) }
+
+/// Lets everything die away.
+priv fn settle(mut d: sound.Desk) {
+    d.hear(.Air(sound.Air { hush: true, ..sound.Air {} }))
+    let waste: Vec<f32> = []
+    run_for(mut d, 1.0, mut waste)
+}
+
+priv fn say(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(s)? }
+
+priv fn loops(desk: sound.Desk, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, audio.Error } {
+    for (k, name) in [(sound.WIND, "wind"), (sound.HORDE, "horde"), (sound.MELEE, "melee")] {
+        let c = desk.bank.clips[desk.bank.loops + k]
+        let once: Vec<f32> = []
+        for i in 0..c.s.len() * 2 {
+            // As the desk plays it: at half the rate, with every other sample drawn between two.
+            let a = c.s[i / 2].to_f32()
+            let b = c.s[(i / 2 + 1) % c.s.len()].to_f32()
+            let x = (if i % 2 == 0 { a } else { (a + b) * 0.5 }) / 32768.0 * 0.5
+            once.push(x)
+            once.push(x)
+        }
+        let r = tools.ear.report(once, .Some(0.05))
+        let clicks = audio.Buffer { sample_rate: audio.SR, samples: once.clone() }.stitched_wrap_clicks()
+        say("loop $name: step at the seam ${audio.fmt_fixed(r.seam_delta, 4)}, largest step inside ${audio.fmt_fixed(r.max_step, 4)}, clicks at the seam $clicks\n")?
+        let twice = once.clone()
+        for x in once { twice.push(x) }
+        tools.ear.save("$dir/loops/$name-twice.wav", twice)?
+    }
+}
+
+priv fn cues(mut desk: sound.Desk, dir: str) -> Vec<[f32; 21]> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, audio.Error, image.Error } {
+    settle(mut desk)
+    desk.hear(quiet(0.0, 0.0, 0.8))
+    let tour: Vec<f32> = []
+    let bands: Vec<[f32; 21]> = []
+    for c in sound.all_cues() {
+        let all: Vec<f32> = []
+        for k in 0..c.spec().takes {
+            desk.hear(.Play(sound.Play { cue: c, take: k.to_u32() }))
+            let clip = desk.bank.clips[desk.bank.cues[c.ix()] + k]
+            run_for(mut desk, clip.s.len().to_f32() / clip.step / sound.RATE + 0.6, mut all)
+        }
+        let name = file_name("$c")
+        say(tools.ear.line(name, all))?
+        tools.ear.save("$dir/cues/$name.wav", all)?
+        bands.push(tools.ear.thirds(tools.ear.loudest(all, 9600)))
+        for x in all { tour.push(x) }
+    }
+    tools.ear.save("$dir/all-effects.wav", tour)?
+    tools.ear.draw("$dir/all-effects.png", tour)?
+    bands
+}
+
+/// `Cue.Attack(Soldier.Archer)` as `attack-archer`.
+priv fn file_name(shown: str) -> str {
+    let out = ""
+    let word = ""
+    for c in std.bytes.of_str(shown) {
+        let letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+        if letter { word.push_byte(c & 127) }
+        if c == 46 { word = "" }
+        if (c == 40 || c == 123) && !word.is_empty() {
+            out.push(word.lower())
+            out.push("-")
+            word = ""
+        }
+    }
+    out.push(word.lower())
+    out
+}
+
+priv fn music(mut desk: sound.Desk, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, audio.Error, image.Error } {
+    for (name, heat) in [("music-dusk", 0.0f32), ("music-march", 0.42), ("music-siege", 0.72), ("music-storm", 1.0)] {
+        settle(mut desk)
+        desk.score = sound.Score.new(5)
+        desk.score.heat = heat
+        desk.hear(quiet(heat, 0.7, 0.8))
+        let all: Vec<f32> = []
+        // Two verses and into the third, so the turn from one to the next is in it twice.
+        run_for(mut desk, 100.0, mut all)
+        say(tools.ear.line(name, all))?
+        tools.ear.save("$dir/$name.wav", all)?
+        tools.ear.draw("$dir/$name.png", all)?
+    }
+    settle(mut desk)
+    desk.score = sound.Score.new(9)
+    let all: Vec<f32> = []
+    for (heat, secs) in [(0.0f32, 14.0f32), (0.3, 14.0), (0.6, 14.0), (0.95, 20.0)] {
+        desk.hear(quiet(heat, 0.7, 0.8))
+        run_for(mut desk, secs, mut all)
+    }
+    for (turn, secs) in [(sound.Turn.Won { great: true }, 24.0f32), (.Won { great: false }, 16.0), (.Lost, 22.0)] {
+        let from = all.len()
+        desk.hear(quiet(0.05, 0.7, 0.8))
+        desk.hear(.Turn(turn))
+        run_for(mut desk, secs, mut all)
+        say(tools.ear.line("turn ${match turn { .Won { great } => if great { "great win" } else { "small win" }, .Lost => "loss" }}", all[from..all.len()].to_vec()))?
+    }
+    say(tools.ear.line("music-journey", all))?
+    tools.ear.save("$dir/music-journey.wav", all)?
+    tools.ear.draw("$dir/music-journey.png", all)?
+}
+
+priv fn battle(mut desk: sound.Desk, dir: str, bands: Vec<[f32; 21]>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, audio.Error, image.Error } {
+    settle(mut desk)
+    desk.score = sound.Score.new(3)
+    desk.stats = sound.Stats {}
+    let h = tools.siege.play(mut desk, 66, 3)
+    say(tools.ear.line("battle", h.mix))?
+    tools.ear.save("$dir/battle.wav", h.mix)?
+    tools.ear.draw("$dir/battle.png", h.mix)?
+    let every = "loudness every 5 s:"
+    for k in 0..h.mix.len() / 480000 { every.push(" ${tools.ear.tenths(audio.measure_lufs(h.mix[k * 480000..(k + 1) * 480000], audio.SR).integrated_lufs)}") }
+    every.push("\nheat every 5 s:")
+    for k in 0..h.heats.len() / 5 { every.push(" ${audio.fmt_fixed(h.heats[k * 5], 2)}") }
+    say("$every\n")?
+    let s = desk.stats
+    say("asked to play ${s.played + s.refused}, refused ${s.refused}, cut short ${s.stolen}; most at once ${s.effects} effects and ${s.music} notes; limiter in ${s.limited} of ${h.mix.len() / 128} blocks\n")?
+    let costs = h.costs.clone()
+    costs.sort()
+    let listens = h.listens.clone()
+    listens.sort()
+    say("10 ms of sound takes ${us(costs[costs.len() / 2])} us, 99% under ${us(costs[costs.len() * 99 / 100])}, worst ${us(costs[costs.len() - 1])}; listening to a step ${us(listens[listens.len() / 2])} us, worst ${us(listens[listens.len() - 1])}\n")?
+    // The ten busiest seconds, against each cue on its own.
+    let din = tools.ear.thirds(tools.ear.loudest(h.mix[96000 * 20..96000 * 56], 480000))
+    say("cue\tasked\tclears the din by dB\tbands of 21\n")?
+    for c in sound.all_cues() {
+        let (best, over) = tools.ear.clearance(bands[c.ix()], din)
+        say("${file_name("$c")}\t${h.asked[c.ix()]}\t${tools.ear.tenths(best)}\t$over\n")?
+    }
+}
+
+/// An hour of battles of 25 to 65 seconds, a minute at a time.
+priv fn hour(mut desk: sound.Desk) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    settle(mut desk)
+    desk.score = sound.Score.new(12)
+    let dice = sound.Dice.new(4)
+    let (low, high, peak, clicks): (f32, f32, f32, u64) = (0.0, -120.0, -120.0, 0)
+    let left: f32 = 40.0
+    let heat: f32 = 0.2
+    for _ in 0..60u64 {
+        let all: Vec<f32> = []
+        for _ in 0..12u64 {
+            left -= 5.0
+            heat = sim.fmin(heat + dice.span(0.0, 0.16), 1.0)
+            if left <= 0.0 {
+                desk.hear(.Turn(.Won { great: dice.span(0.0, 1.0) < 0.45 }))
+                left = dice.span(25.0, 65.0)
+                heat = 0.05
+            }
+            desk.hear(quiet(heat, 0.7, 0.8))
+            run_for(mut desk, 5.0, mut all)
+        }
+        let r = tools.ear.report(all, .None)
+        low = sim.fmin(low, r.integrated_lufs)
+        high = sim.fmax(high, r.integrated_lufs)
+        peak = sim.fmax(peak, r.true_peak_dbtp)
+        clicks += r.click_count
+    }
+    say("an hour of music: its minutes are from ${tools.ear.tenths(low)} to ${tools.ear.tenths(high)} LUFS, true peak ${tools.ear.tenths(peak)} dBTP, $clicks clicks\n")?
+}
+
+pub fn main() fails { std.sys.IoError, audio.Error, image.Error } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 0 {
+            std.sys.Stdio.eprintln("usage: listen OUTDIR [hour]")
+            return
+        }
+        let dir = args[0].clone()
+        std.sys.Fs.make_dir_all("$dir/cues")?
+        std.sys.Fs.make_dir_all("$dir/loops")?
+        let t0 = std.perf.now_ns()
+        let bank = sound.Bank.new()
+        let ms = (std.perf.now_ns() - t0) / 1000000
+        let bytes: u64 = 0
+        for c in bank.clips { bytes += c.s.len() * 2 }
+        say("${bank.clips.len()} recordings in $ms ms, ${bytes / 1000} kB\n${tools.ear.HEAD}")?
+        let desk = sound.Desk.new(move bank, 7)
+        let bands = cues(mut desk, dir)?
+        loops(desk, dir)?
+        music(mut desk, dir)?
+        battle(mut desk, dir, bands)?
+        if args.len() > 1 { hour(mut desk)? }
+    }
+}
+
+/// Nanoseconds as microseconds.
+priv fn us(ns: u64) -> str { audio.fmt_fixed(ns.to_f32() / 1000.0, 1) }
