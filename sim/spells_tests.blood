@@ -76,6 +76,22 @@ test "the gale blows orcs back up the lane" {
     assert before - height(b) > 1.5
 }
 
+test "the gale blows orcs over for a second, and the army strikes them twice as hard meanwhile" {
+    let b = dummies(1000.0)
+    let id = put_foe(mut b, 0, 7.0, 9.0)
+    b.cast(spell(.Gale, 0.0))
+    run(mut b, 2)
+    assert b.bodies.down[0] > 0.9 && b.bodies.stun[0] >= b.bodies.down[0]
+    b.hurt(0, Hit { from: MIDDLE, damage: 10.0, army: true })
+    assert lost(b, id, 1000.0) == 20.0
+    b.casts.clear()
+    run(mut b, 28)
+    assert b.bodies.down[0] > 0.0
+    run(mut b, 4)
+    b.hurt(0, Hit { from: MIDDLE, damage: 10.0, army: true })
+    assert b.bodies.down[0] == 0.0 && lost(b, id, 1000.0) == 30.0
+}
+
 test "lightning stuns" {
     let b = packed(1000.0)
     b.cast(spell(.Lightning, 1.0))
@@ -109,7 +125,7 @@ test "freeze holds every orc, and frozen orcs take double" {
     assert icy
     run(mut b, 100)
     assert std.f32.abs(b.bodies.y[0] - y) < 0.1
-    b.hurt(0, Hit { from: Spot { x: 7.0, y: 7.0 }, damage: 10.0 })
+    b.hurt(0, Hit { from: Spot { x: 7.0, y: 7.0 }, damage: 10.0, army: true })
     assert lost(b, id, 1000.0) == 20.0
     run(mut b, 90)
     assert b.bodies.y[0] - y > 0.5

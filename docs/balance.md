@@ -67,6 +67,9 @@ How damage lands, for soldiers and orcs alike unless it says otherwise:
   is shoved by the share of its health that the blast is worth, and never on towards the base. Skills and heroes
   always shove in full.
 - **Fire** keeps burning for 1.6 seconds after it last touched an orc, at half the Flamer's damage a second.
+- **Frozen and blown over.** The army's own blows, heroes' plain ones included, count double on an orc that is frozen
+  (Freeze, Snowball) or that the Gale blew over, which lasts 1 second after the wind. Skills, towers, heroes'
+  abilities and burning don't. An orc that is only stunned, as by a Shocker, takes no more than usual.
 - A shooter turns to within 14 degrees of its target before it shoots; a striker to within 65.
 
 ## Prestige

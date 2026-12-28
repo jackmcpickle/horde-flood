@@ -56,14 +56,58 @@ test "an orc's blow goes on through the ranks as well" {
     assert b.fallen == 2 && lost(b, ids[2], 30.0) == 5.0 && lost(b, ids[3], 30.0) == 0.0
 }
 
-test "against an orc that is down, half the damage kills and the rest goes on" {
+test "against a frozen orc, half the damage kills and the rest goes on" {
     let b = dummies(10.0)
     let ids = file_of(mut b, 2)
-    b.bodies.stun[0] = 1.0
+    b.bodies.cold[0] = 1.0
     b.grid.sort(b.bodies)
-    b.cut(0, Hit { from: MIDDLE, damage: 8.0 })
+    b.cut(0, Hit { from: MIDDLE, damage: 8.0, army: true })
     assert b.killed == 1 && lost(b, ids[1], 10.0) == 3.0
 }
+
+/// Strikes an orc in some state, and says whether it lost twice the damage just when it should. `eager` plants the
+/// mistake of doubling for the stunned as well.
+priv fn doubles_rightly(mut t: std.Tape, eager: bool) -> bool {
+    let b = dummies(1000.0)
+    let id = put_foe(mut b, 0, 7.0, 9.0)
+    let (stunned, frozen, blown, army) = (t.bool(), t.bool(), t.bool(), t.bool())
+    if stunned { b.bodies.stun[0] = 1.0 }
+    if frozen || (eager && stunned) { b.bodies.cold[0] = 1.0 }
+    if blown { b.bodies.down[0] = 1.0 }
+    let damage = 1.0 + t.pick(400).to_f32()
+    b.hurt(0, Hit { from: MIDDLE, damage, army })
+    lost(b, id, 1000.0) == (if army && (frozen || blown) { damage * 2.0 } else { damage })
+}
+
+test "only the army's own blows count double, and only on the frozen and the blown over" {
+    verify.property(seed: 41, trials: 80) { mut t => doubles_rightly(mut t, false) }
+    let eager = verify.check(.{ seed: 41, trials: 200 }) { mut t => doubles_rightly(mut t, true) }
+    verify.breaks("double on the stunned", eager, .{}).assert_caught()
+}
+
+/// What a soldier, or lightning without one, takes from a crowd of frozen orcs, against the same crowd unfrozen.
+priv fn on_ice(troop: Option<u64>) -> f32 {
+    let taken: Vec<f32> = []
+    for icy in [false, true] {
+        let b = packed(100000.0)
+        if icy { for i in 0..b.bodies.n { b.bodies.cold[i] = 100.0 } }
+        match troop { .Some(k) => { let _ = put_man(mut b, k, 7.0, 10.3) }, .None => b.cast(spell(.Lightning, 10.0)) }
+        run(mut b, 60)
+        taken.push(harm(b, 100000.0))
+    }
+    taken[1] / taken[0]
+}
+
+test "soldiers strike a frozen crowd twice as hard, and a skill no harder" {
+    for troop in [0u64, 1, 3, 6] {
+        let ratio = on_ice(.Some(troop))
+        std.test.assert_eq("$troop: $ratio", ratio > 1.7, true)
+    }
+    let ratio = on_ice(.None)
+    std.test.assert_eq("lightning: $ratio", near_one(ratio), true)
+}
+
+priv fn near_one(x: f32) -> bool { std.f32.abs(x - 1.0) < 0.01 }
 
 // Against a slow twin.
 

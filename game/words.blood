@@ -207,7 +207,7 @@ pub fn pitch(s: rules.Soldier) -> str {
 pub fn effect(s: rules.Skill) -> str {
     match s {
         .ArrowRain => "Arrows fall on the thickest pack", .Airstrike => "A plane bombs the lane", .Meteor => "Burning rocks fall"
-        .Gale => "Wind drags orcs together", .Lightning => "Bolts strike the biggest packs", .Log => "A log rolls up the lane"
+        .Gale => "Wind blows orcs over", .Lightning => "Bolts strike the biggest packs", .Log => "A log rolls up the lane"
         .Missiles => "Missiles hunt orcs down", .Snowball => "Snowballs freeze where they land", .Static => "The ground shocks orcs"
         .Domino => "Slabs topple on orcs", .GhostArmy => "Your fallen fight on", .Rage => "Soldiers strike faster"
         .Dragon => "A dragon burns the lane", .Freeze => "Every orc stands still", .Reinforcements => "Squads drop from the sky"

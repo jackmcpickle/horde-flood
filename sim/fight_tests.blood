@@ -117,13 +117,16 @@ test "a flamer burns everybody in front of him, and they go on burning" {
     assert lost(b, ahead[0], 1000.0) == end
 }
 
-test "a shocker stuns, and what is down takes double" {
+test "a shocker stuns, and a stunned orc takes no more than any other" {
     let b = dummies(1000.0)
     let id = put_foe(mut b, 0, 7.0, 8.0)
-    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 10.0, stun: 0.9 })
-    assert lost(b, id, 1000.0) == 10.0
-    b.hurt(0, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 10.0 })
-    assert lost(b, id, 1000.0) == 30.0
+    let _ = put_man(mut b, 8, 7.0, 10.0)
+    for _ in 0..90u64 { if lost(b, id, 1000.0) == 0.0 { b.step() } }
+    let first = lost(b, id, 1000.0)
+    let .Some(i) = who(b, id) else { return assert false }
+    assert first > 0.0 && b.bodies.stun[i] > 0.5
+    b.hurt(i, Hit { from: Spot { x: 7.0, y: 9.0 }, damage: 10.0, army: true })
+    assert lost(b, id, 1000.0) == first + 10.0
 }
 
 test "a sapper runs in, takes the pack with him and is gone" {

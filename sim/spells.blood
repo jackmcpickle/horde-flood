@@ -234,7 +234,10 @@ priv fn Battle.keep_up(mut b: Battle, mut c: Cast) {
     }
 }
 
-/// The wind carries every orc in it up the lane, the heavy ones slower.
+/// Seconds that an orc lies after the gale has let go of it.
+const BLOWN_OVER: f32 = 1.0
+
+/// The wind blows over every orc in it and carries it up the lane, the heavy ones slower.
 priv fn Battle.blow_back(mut b: Battle, c: Cast, force: f32) {
     for i in 0..b.bodies.n {
         if !b.bodies.foe[i] || near2(c.at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) > c.spell.radius * c.spell.radius { continue }
@@ -242,6 +245,8 @@ priv fn Battle.blow_back(mut b: Battle, c: Cast, force: f32) {
         let k = fmin(force / std.f32.sqrt(b.bodies.m[i]), FASTEST)
         b.bodies.kx[i] = d.x * k
         b.bodies.ky[i] = d.y * k
+        b.bodies.stun[i] = fmax(b.bodies.stun[i], BLOWN_OVER)
+        b.bodies.down[i] = BLOWN_OVER
     }
 }
 

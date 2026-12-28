@@ -7,9 +7,9 @@ namespace sim
 /// `blood test sim -k portable`, copy the number after `now` from the failure to here, and run
 /// `mise run docker` to see that Linux agrees. If it wasn't meant, or the two systems differ, don't: something
 /// that should not have changed has, or a sum depends on the machine.
-const PORTABLE: u64 = 9291237316668531022
+const PORTABLE: u64 = 17692580522073240584
 /// The same with heroes and towers; it changes with them too.
-const PORTABLE_CHAMPIONS: u64 = 16515061171409138842
+const PORTABLE_CHAMPIONS: u64 = 7036710841669878197
 
 test "a portable battle: one plan, seed and script give one checksum everywhere" {
     let b = field_battle(rules.Plan { pour: 12.0, base_hp: 500.0, ..plan(8, 2024) })

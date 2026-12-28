@@ -28,6 +28,8 @@ pub struct Bodies {
     cool: Vec<f32>
     stun: Vec<f32>
     cold: Vec<f32>
+    /// Left of lying where the gale blew it over. It is stunned for as long.
+    down: Vec<f32>
     fire: Vec<f32>
     /// Health lost a second while on fire.
     heat: Vec<f32>
@@ -55,7 +57,7 @@ pub fn Bodies.new() -> Bodies {
     Bodies {
         id: words(), foe: Vec.with_capacity<bool>(MAX_BODIES), row: Vec.with_capacity<u8>(MAX_BODIES),
         x: floats(), y: floats(), vx: floats(), vy: floats(), kx: floats(), ky: floats(), r: floats(), m: floats(),
-        hp: floats(), cool: floats(), stun: floats(), cold: floats(), fire: floats(), heat: floats(), ghost: floats(),
+        hp: floats(), cool: floats(), stun: floats(), cold: floats(), down: floats(), fire: floats(), heat: floats(), ghost: floats(),
         swing: floats(), stride: floats(), fx: floats(), fy: floats(), aim: words(), aim_id: words(), swept: words(), struck: words(),
     }
 }
@@ -78,6 +80,7 @@ pub fn Bodies.add(mut b: Bodies, foe: bool, row: u64, s: rules.Stats, at: Spot, 
     b.cool.push(s.interval * stride)
     b.stun.push(0.0)
     b.cold.push(0.0)
+    b.down.push(0.0)
     b.fire.push(0.0)
     b.heat.push(0.0)
     b.ghost.push(0.0)
@@ -123,6 +126,7 @@ pub fn Bodies.remove(mut b: Bodies, i: u64) {
     drop_at(mut b.cool, i)
     drop_at(mut b.stun, i)
     drop_at(mut b.cold, i)
+    drop_at(mut b.down, i)
     drop_at(mut b.fire, i)
     drop_at(mut b.heat, i)
     drop_at(mut b.ghost, i)

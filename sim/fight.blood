@@ -14,6 +14,8 @@ pub struct Hit {
     heat: f32 = 0.0
     /// A blast of this shoves a living orc by the harm it does, and never on towards the base.
     by_harm: bool = false
+    /// An army's own blow, which counts double on an orc that is frozen or blown over. No skill, tower or ability does.
+    army: bool = false
 }
 
 /// No shove is faster than this, in world units a second.
@@ -69,6 +71,7 @@ fn Battle.think(mut b: Battle) {
         if b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0 {
             b.bodies.stun[i] = fmax(b.bodies.stun[i] - DT, 0.0)
             b.bodies.cold[i] = fmax(b.bodies.cold[i] - DT, 0.0)
+            b.bodies.down[i] = fmax(b.bodies.down[i] - DT, 0.0)
             continue
         }
         if fighting { b.act(i) }
@@ -175,7 +178,7 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
     let foe = b.bodies.foe[i]
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     let it = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
-    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { BURN } else { 0.0 }, heat: damage * 0.5, by_harm: b.hero_of(i) is .None }
+    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { BURN } else { 0.0 }, heat: damage * 0.5, by_harm: b.hero_of(i) is .None, army: !foe }
     match s.attack {
         .Melee => {
             // A cleave strikes the others anyway.
@@ -278,7 +281,7 @@ fn Battle.cut(mut b: Battle, t: u64, h: Hit) {
     let left = h.damage
     for spills in 0..=SPILLS {
         let had = b.bodies.hp[at]
-        let toll = b.toll(at)
+        let toll = b.toll(at, h.army)
         b.hurt(at, Hit { damage: left, ..h })
         if had <= 0.0 || b.bodies.hp[at] > 0.0 || spills == SPILLS { return }
         left -= had / toll
@@ -308,17 +311,18 @@ fn Battle.next_to(b: Battle, t: u64) -> Option<u64> {
     if found == MAX_BODIES { .None } else { .Some(found) }
 }
 
-/// Health that a point of damage costs body `i` now. Orcs that are down or frozen take double. An aura gives a
-/// soldier more health by making each blow smaller, so that it is gone the moment he leaves.
-priv fn Battle.toll(b: Battle, i: u64) -> f32 {
+/// Health that a point of a blow's damage costs body `i` now. The army's own blows count double on orcs that are
+/// frozen or that the gale blew over, not on those merely stunned. An aura gives a soldier more health by making
+/// each blow smaller, so that it is gone the moment he leaves.
+priv fn Battle.toll(b: Battle, i: u64, army: bool) -> f32 {
     if !b.bodies.foe[i] { return 1.0 / b.might(i) }
-    if b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0 { 2.0 } else { 1.0 }
+    if army && (b.bodies.cold[i] > 0.0 || b.bodies.down[i] > 0.0) { 2.0 } else { 1.0 }
 }
 
 /// The one way to lose health, while the battle lasts.
 fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
     if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 || !(b.outcome is .Fighting) { return }
-    b.bodies.hp[i] -= h.damage * b.toll(i)
+    b.bodies.hp[i] -= h.damage * b.toll(i, h.army)
     if h.force > 0.0 && !(b.hero_of(i) is .Some(_)) { b.shove(i, h.from, h.force, false) }
     b.bodies.stun[i] = fmax(b.bodies.stun[i], h.stun)
     b.bodies.cold[i] = fmax(b.bodies.cold[i], h.cold)
