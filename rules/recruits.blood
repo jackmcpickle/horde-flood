@@ -71,10 +71,14 @@ pub fn Profile.hero_price(p: Profile, pull: Pull) -> u64 { pull_price(p.hero_sum
 /// Tower tokens for summoning towers. The first is free.
 pub fn Profile.tower_price(p: Profile, pull: Pull) -> u64 { pull_price(p.tower_summons, pull) }
 
+pub fn Profile.may_summon_heroes(p: Profile, pull: Pull) -> u64 fails { Refusal } {
+    need_heroes(p)?
+    gems_for(p, p.hero_price(pull))?
+}
+
 /// Summons heroes and returns them in order. Later ones of a kind are copies, which make stars.
 pub fn Profile.summon_heroes(mut p: Profile, pull: Pull) -> Vec<Hero> fails { Refusal } {
-    need_heroes(p)?
-    pay_gems(mut p, p.hero_price(pull))?
+    pay_gems(mut p, p.may_summon_heroes(pull)?)
     let got = [HEROES[i] for i in draw_places(mut p, p.hero_summons, pull)]
     for h in got {
         p.heroes[h.ix()] = match p.hero(h) {
@@ -86,12 +90,16 @@ pub fn Profile.summon_heroes(mut p: Profile, pull: Pull) -> Vec<Hero> fails { Re
     got
 }
 
-/// Summons towers and returns them in order. Later ones of a kind are copies, which make stars.
-pub fn Profile.summon_towers(mut p: Profile, pull: Pull) -> Vec<Tower> fails { Refusal } {
+pub fn Profile.may_summon_towers(p: Profile, pull: Pull) -> u64 fails { Refusal } {
     need_towers(p)?
     let price = p.tower_price(pull)
-    if price > p.tokens { fail .NotEnoughTokens }
-    p.tokens -= price
+    need(price <= p.tokens, .NotEnoughTokens)?
+    price
+}
+
+/// Summons towers and returns them in order. Later ones of a kind are copies, which make stars.
+pub fn Profile.summon_towers(mut p: Profile, pull: Pull) -> Vec<Tower> fails { Refusal } {
+    p.tokens -= p.may_summon_towers(pull)?
     let got = [TOWERS[i] for i in draw_places(mut p, p.tower_summons, pull)]
     for t in got {
         p.towers[t.ix()] = match p.tower(t) {
@@ -103,47 +111,70 @@ pub fn Profile.summon_towers(mut p: Profile, pull: Pull) -> Vec<Tower> fails { R
     got
 }
 
-/// Raises a hero by a level for medals, as far as its stars allow.
-pub fn Profile.level_hero(mut p: Profile, h: Hero) fails { Refusal } {
+/// Answers with the hero as it is before the level.
+pub fn Profile.may_level_hero(p: Profile, h: Hero) -> HeroCard fails { Refusal } {
     need_heroes(p)?
     let .Some(card) = p.hero(h) else { fail .HeroUnknown }
-    if card.level >= MAX_HERO_LEVEL { fail .Maxed }
-    if card.level >= level_cap(card.stars()) { fail .StarNeeded }
-    let price = medal_price(card.level)
-    if price > p.medals { fail .NotEnoughMedals }
-    p.medals -= price
+    need(card.level < MAX_HERO_LEVEL, .Maxed)?
+    need(card.level < level_cap(card.stars()), .StarNeeded)?
+    need(medal_price(card.level) <= p.medals, .NotEnoughMedals)?
+    card
+}
+
+/// Raises a hero by a level for medals, as far as its stars allow.
+pub fn Profile.level_hero(mut p: Profile, h: Hero) fails { Refusal } {
+    let card = p.may_level_hero(h)?
+    p.medals -= medal_price(card.level)
     p.heroes[h.ix()] = .Some(HeroCard { level: card.level + 1, ..card })
+}
+
+pub fn Profile.may_equip_hero(p: Profile, slot: u64, h: Hero) fails { Refusal } {
+    need_heroes(p)?
+    need(p.hero(h) is .Some(_), .HeroUnknown)?
+    need(slot < p.hero_slots.len(), .SlotClosed)?
 }
 
 /// Puts a hero in an open slot, from the next battle on. If it was in another, the two slots swap.
 pub fn Profile.equip_hero(mut p: Profile, slot: u64, h: Hero) fails { Refusal } {
-    need_heroes(p)?
-    if p.hero(h) is .None { fail .HeroUnknown }
-    put_in_slot(mut p.hero_slots, slot, h)?
+    p.may_equip_hero(slot, h)?
+    put_in_slot(mut p.hero_slots, slot, h)
+}
+
+pub fn Profile.may_equip_tower(p: Profile, slot: u64, t: Tower) fails { Refusal } {
+    need_towers(p)?
+    need(p.tower(t) is .Some(_), .TowerUnknown)?
+    need(slot < p.tower_slots.len(), .SlotClosed)?
 }
 
 /// Puts a tower on one of the three spots, from the next battle on. If it was on another, the two swap.
 pub fn Profile.equip_tower(mut p: Profile, slot: u64, t: Tower) fails { Refusal } {
-    need_towers(p)?
-    if p.tower(t) is .None { fail .TowerUnknown }
-    put_in_slot(mut p.tower_slots, slot, t)?
+    p.may_equip_tower(slot, t)?
+    put_in_slot(mut p.tower_slots, slot, t)
 }
 
 /// Gems for the next hero slot; nothing once all three are open.
 pub fn Profile.hero_slot_price(p: Profile) -> Option<u64> { slot_price(p.hero_slots.len()) }
 pub fn Profile.tower_slot_price(p: Profile) -> Option<u64> { slot_price(p.tower_slots.len()) }
 
-pub fn Profile.buy_hero_slot(mut p: Profile) fails { Refusal } {
+pub fn Profile.may_buy_hero_slot(p: Profile) -> u64 fails { Refusal } {
     need_heroes(p)?
     let .Some(price) = p.hero_slot_price() else { fail .AllSlotsOpen }
-    pay_gems(mut p, price)?
+    gems_for(p, price)?
+}
+
+pub fn Profile.buy_hero_slot(mut p: Profile) fails { Refusal } {
+    pay_gems(mut p, p.may_buy_hero_slot()?)
     p.hero_slots.push(.None)
 }
 
-pub fn Profile.buy_tower_slot(mut p: Profile) fails { Refusal } {
+pub fn Profile.may_buy_tower_slot(p: Profile) -> u64 fails { Refusal } {
     need_towers(p)?
     let .Some(price) = p.tower_slot_price() else { fail .AllSlotsOpen }
-    pay_gems(mut p, price)?
+    gems_for(p, price)?
+}
+
+pub fn Profile.buy_tower_slot(mut p: Profile) fails { Refusal } {
+    pay_gems(mut p, p.may_buy_tower_slot()?)
     p.tower_slots.push(.None)
 }
 

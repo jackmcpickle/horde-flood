@@ -161,9 +161,8 @@ priv fn earn(mut p: Profile, cash: f64) {
     tally(mut p, .CashEarned, cash)
 }
 
-/// Pays cash or refuses.
-priv fn pay_cash(mut p: Profile, price: f64) fails { Refusal } {
-    if !(price <= p.cash) { fail .NotEnoughCash }
+/// Pays cash. Like the other purses, it must hold enough: the action's question has seen to that.
+priv fn pay_cash(mut p: Profile, price: f64) {
     p.cash -= price
     tally(mut p, .CashSpent, price)
 }
@@ -174,13 +173,7 @@ priv const MAX_TREASURE: u64 = 1000000000000000000
 priv fn add_crowns(mut p: Profile, n: u64) { p.crowns = std.num.min(p.crowns + std.num.min(n, MAX_TREASURE), MAX_TREASURE) }
 priv fn add_gems(mut p: Profile, n: u64) { p.gems = std.num.min(p.gems + std.num.min(n, MAX_TREASURE), MAX_TREASURE) }
 
-priv fn pay_crowns(mut p: Profile, price: u64) fails { Refusal } {
-    if price > p.crowns { fail .NotEnoughCrowns }
-    p.crowns -= price
-}
-
-priv fn pay_gems(mut p: Profile, price: u64) fails { Refusal } {
-    if price > p.gems { fail .NotEnoughGems }
+priv fn pay_gems(mut p: Profile, price: u64) {
     p.gems -= price
     tally(mut p, .GemsSpent, price.to_f64())
 }

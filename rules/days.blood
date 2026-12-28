@@ -53,20 +53,26 @@ priv fn away_cash(p: Profile, seconds: f64) -> f64 {
 /// Cash earned while away and waiting to be claimed.
 pub fn Profile.offline_cash(p: Profile) -> f64 { p.away }
 
+pub fn Profile.may_claim_offline(p: Profile) fails { Refusal } { need(p.away > 0.0, .NothingToClaim)? }
+
 pub fn Profile.claim_offline(mut p: Profile) -> f64 fails { Refusal } {
-    if p.away <= 0.0 { fail .NothingToClaim }
+    p.may_claim_offline()?
     let cash = p.away
     p.away = 0.0
     earn(mut p, cash)
     cash
 }
 
+pub fn Profile.may_claim_quest(p: Profile, ix: u64) fails { Refusal } {
+    need(ix < DAILY, .NoSuchQuest)?
+    need(!(p.quests[ix].progress is .Claimed), .QuestClaimed)?
+    need(p.quests[ix].ready(), .QuestUnfinished)?
+}
+
 /// Claims a finished quest and returns its gems. The last of the day pays the day's bonus too, and
 /// `day_extra` besides.
 pub fn Profile.claim_quest(mut p: Profile, ix: u64) -> u64 fails { Refusal } {
-    if ix >= DAILY { fail .NoSuchQuest }
-    if p.quests[ix].progress is .Claimed { fail .QuestClaimed }
-    if !p.quests[ix].ready() { fail .QuestUnfinished }
+    p.may_claim_quest(ix)?
     p.quests[ix].progress = .Claimed
     let left: u64 = 0
     for q in p.quests { if !(q.progress is .Claimed) { left += 1 } }
@@ -93,9 +99,13 @@ pub fn Profile.chest(p: Profile) -> Chest {
     if p.chest_wait > 0.0 { .Waiting(p.chest_wait) } else { .Ready }
 }
 
+pub fn Profile.may_open_chest(p: Profile) fails { Refusal } {
+    match p.chest() { .Ready => {}, .Waiting(_) => { fail .ChestNotReady }, .Gone => { fail .NoChestsToday } }
+}
+
 /// Opens the chest and returns what is in it. It pays `chest_extra` besides.
 pub fn Profile.open_chest(mut p: Profile) -> Loot fails { Refusal } {
-    match p.chest() { .Ready => {}, .Waiting(_) => { fail .ChestNotReady }, .Gone => { fail .NoChestsToday } }
+    p.may_open_chest()?
     p.chests += 1
     p.chest_wait = CHEST_SECONDS
     tally(mut p, .ChestsOpened, 1.0)
@@ -112,9 +122,11 @@ pub fn Profile.open_chest(mut p: Profile) -> Loot fails { Refusal } {
     .Cash(cash)
 }
 
+pub fn Profile.may_start_boost(p: Profile) fails { Refusal } { need(p.boost < BOOST_FULL, .BoostFull)? }
+
 /// Adds five minutes of Boost, up to 25.
 pub fn Profile.start_boost(mut p: Profile) fails { Refusal } {
-    if p.boost >= BOOST_FULL { fail .BoostFull }
+    p.may_start_boost()?
     p.boost = std.f64.min(p.boost + BOOST_SECONDS, BOOST_FULL)
     tally(mut p, .BoostActivated, 1.0)
 }

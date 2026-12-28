@@ -8,18 +8,29 @@ pub fn Profile.next_reveal(p: Profile) -> Option<Upgrade> {
     if p.offers(u) { .Some(u) } else { .None }
 }
 
-pub fn Profile.reveal(mut p: Profile) -> Upgrade fails { Refusal } {
+pub fn Profile.may_reveal(p: Profile) -> Upgrade fails { Refusal } {
     let .Some(u) = p.next_reveal() else { fail .AllRevealed }
-    pay_crowns(mut p, u.reveal_price())?
+    need(u.reveal_price() <= p.crowns, .NotEnoughCrowns)?
+    u
+}
+
+pub fn Profile.reveal(mut p: Profile) -> Upgrade fails { Refusal } {
+    let u = p.may_reveal()?
+    p.crowns -= u.reveal_price()
     p.revealed += 1
     u
 }
 
+pub fn Profile.may_buy_upgrade(p: Profile, u: Upgrade) -> u64 fails { Refusal } {
+    need(p.is_revealed(u), .StillHidden)?
+    let .Some(price) = u.price(p.rank(u)) else { fail .Maxed }
+    need(price <= p.crowns, .NotEnoughCrowns)?
+    price
+}
+
 /// Buys the next rank of a general upgrade.
 pub fn Profile.buy_upgrade(mut p: Profile, u: Upgrade) fails { Refusal } {
-    if !p.is_revealed(u) { fail .StillHidden }
-    let .Some(price) = u.price(p.rank(u)) else { fail .Maxed }
-    pay_crowns(mut p, price)?
+    p.crowns -= p.may_buy_upgrade(u)?
     p.ranks[u.ix()] += 1
     // A new unit slot brings an offer with it.
     refresh_offer(mut p)
@@ -28,18 +39,28 @@ pub fn Profile.buy_upgrade(mut p: Profile, u: Upgrade) fails { Refusal } {
 /// What comes next on a soldier's path.
 pub fn Profile.path_next(p: Profile, s: Soldier) -> PathNext { p.path(s).next(s) }
 
-pub fn Profile.open_path(mut p: Profile, s: Soldier) fails { Refusal } {
+pub fn Profile.may_open_path(p: Profile, s: Soldier) -> u64 fails { Refusal } {
     let .Opening { price } = p.path_next(s) else { fail .PathOpen }
-    pay_crowns(mut p, price)?
+    need(price <= p.crowns, .NotEnoughCrowns)?
+    price
+}
+
+pub fn Profile.open_path(mut p: Profile, s: Soldier) fails { Refusal } {
+    p.crowns -= p.may_open_path(s)?
     p.paths[s.ix()] = .Open(0)
+}
+
+pub fn Profile.may_buy_step(p: Profile, s: Soldier) -> Step fails { Refusal } {
+    let step = match p.path_next(s) { .Opening { .. } => { fail .PathClosed }, .Buying(x) => x, .Finished => { fail .Maxed } }
+    need(step.price <= p.crowns, .NotEnoughCrowns)?
+    step
 }
 
 /// Buys the next step of a soldier's path.
 pub fn Profile.buy_step(mut p: Profile, s: Soldier) -> Step fails { Refusal } {
-    let .Open(bought) = p.path(s) else { fail .PathClosed }
-    let .Buying(step) = p.path_next(s) else { fail .Maxed }
-    pay_crowns(mut p, step.price)?
-    p.paths[s.ix()] = .Open(bought + 1)
+    let step = p.may_buy_step(s)?
+    p.crowns -= step.price
+    if p.path(s) is .Open(bought) { p.paths[s.ix()] = .Open(bought + 1) }
     step
 }
 
@@ -51,17 +72,23 @@ pub fn Profile.crowns_due(p: Profile) -> u64 {
     crowns_for(p.run_gold + p.away) * 2 * blessed
 }
 
+pub fn Profile.may_prestige(p: Profile) fails { Refusal } { need(p.peak >= PRESTIGE_LEVEL, .LevelTooLow)? }
+
 /// Trades the run for crowns and starts again in the same zone.
 pub fn Profile.prestige(mut p: Profile) -> u64 fails { Refusal } {
-    if p.peak < PRESTIGE_LEVEL { fail .LevelTooLow }
+    p.may_prestige()?
     let zone = p.zone
     restart(mut p, zone)
 }
 
+pub fn Profile.may_travel(p: Profile, zone: u32) fails { Refusal } {
+    need(zone != p.zone, .AlreadyThere)?
+    need(zone > 0 && zone <= p.zones_open(), .ZoneClosed)?
+}
+
 /// Starts again in another open zone. Pays like a prestige, which is nothing before level 10.
 pub fn Profile.travel(mut p: Profile, zone: u32) -> u64 fails { Refusal } {
-    if zone == p.zone { fail .AlreadyThere }
-    if zone == 0 || zone > p.zones_open() { fail .ZoneClosed }
+    p.may_travel(zone)?
     restart(mut p, zone)
 }
 

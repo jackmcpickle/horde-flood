@@ -20,10 +20,18 @@ priv fn draw_places(mut p: Profile, made: u64, pull: Pull) -> Vec<u64> {
 /// Gems for a pull of skills.
 pub fn Profile.summon_price(p: Profile, pull: Pull) -> u64 { pull_price(p.summons, pull) }
 
+pub fn Profile.may_summon(p: Profile, pull: Pull) -> u64 fails { Refusal } { gems_for(p, p.summon_price(pull))? }
+
+/// The price, if the player has the gems for it.
+priv fn gems_for(p: Profile, price: u64) -> u64 fails { Refusal } {
+    need(price <= p.gems, .NotEnoughGems)?
+    price
+}
+
 /// Summons skills and returns them in order. The first of a kind teaches the skill, later ones are
 /// copies towards its next level.
 pub fn Profile.summon(mut p: Profile, pull: Pull) -> Vec<Skill> fails { Refusal } {
-    pay_gems(mut p, p.summon_price(pull))?
+    pay_gems(mut p, p.may_summon(pull)?)
     let got = [SKILLS[i] for i in draw_places(mut p, p.summons, pull)]
     for s in got {
         p.skills[s.ix()] = match p.mastery(s) {
@@ -41,23 +49,32 @@ priv const MAX_COPIES: u32 = 1000000
 /// Copies the next level of a skill takes: as many as the level it has.
 pub fn copies_needed(level: u32) -> u32 { level }
 
-pub fn Profile.level_skill(mut p: Profile, s: Skill) fails { Refusal } {
+/// Answers with the skill a level up.
+pub fn Profile.may_level_skill(p: Profile, s: Skill) -> Mastery fails { Refusal } {
     let .Known { level, copies } = p.mastery(s) else { fail .SkillUnknown }
-    if level >= MAX_SKILL_LEVEL { fail .Maxed }
-    if copies < copies_needed(level) { fail .NotEnoughCopies }
-    p.skills[s.ix()] = .Known { level: level + 1, copies: copies - copies_needed(level) }
+    need(level < MAX_SKILL_LEVEL, .Maxed)?
+    need(copies >= copies_needed(level), .NotEnoughCopies)?
+    .Known { level: level + 1, copies: copies - copies_needed(level) }
+}
+
+pub fn Profile.level_skill(mut p: Profile, s: Skill) fails { Refusal } {
+    p.skills[s.ix()] = p.may_level_skill(s)?
     tally(mut p, .SkillUpgrades, 1.0)
+}
+
+pub fn Profile.may_equip(p: Profile, slot: u64, s: Skill) fails { Refusal } {
+    need(!(p.mastery(s) is .Unknown), .SkillUnknown)?
+    need(slot < p.slots.len(), .SlotClosed)?
 }
 
 /// Puts a known skill in an open slot. If it was in another, the two slots swap.
 pub fn Profile.equip(mut p: Profile, slot: u64, s: Skill) fails { Refusal } {
-    if p.mastery(s) is .Unknown { fail .SkillUnknown }
-    put_in_slot(mut p.slots, slot, s)?
+    p.may_equip(slot, s)?
+    put_in_slot(mut p.slots, slot, s)
 }
 
 /// Fills an open slot. If `x` was in another, the two slots swap.
-priv fn put_in_slot<T: Eq + Copy>(mut slots: Vec<Option<T>>, slot: u64, x: T) fails { Refusal } {
-    if slot >= slots.len() { fail .SlotClosed }
+priv fn put_in_slot<T: Eq + Copy>(mut slots: Vec<Option<T>>, slot: u64, x: T) {
     let before = slots[slot].clone()
     for i in 0..slots.len() { if slots[i] == .Some(x) { slots[i] = before } }
     slots[slot] = .Some(x)
@@ -69,8 +86,12 @@ priv fn slot_price(open: u64) -> Option<u64> { match open { 1 => .Some(300), 2 =
 /// Gems for the next skill slot; nothing once all three are open.
 pub fn Profile.skill_slot_price(p: Profile) -> Option<u64> { slot_price(p.slots.len()) }
 
-pub fn Profile.buy_skill_slot(mut p: Profile) fails { Refusal } {
+pub fn Profile.may_buy_skill_slot(p: Profile) -> u64 fails { Refusal } {
     let .Some(price) = p.skill_slot_price() else { fail .AllSlotsOpen }
-    pay_gems(mut p, price)?
+    gems_for(p, price)?
+}
+
+pub fn Profile.buy_skill_slot(mut p: Profile) fails { Refusal } {
+    pay_gems(mut p, p.may_buy_skill_slot()?)
     p.slots.push(.None)
 }

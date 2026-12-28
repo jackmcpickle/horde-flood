@@ -21,10 +21,16 @@ pub fn Profile.quote(p: Profile, slot: u64, lot: Lot) -> Quote fails { Refusal }
     }
 }
 
+pub fn Profile.may_buy_levels(p: Profile, slot: u64, lot: Lot) -> Quote fails { Refusal } {
+    let q = p.quote(slot, lot)?
+    need(q.price <= p.cash, .NotEnoughCash)?
+    q
+}
+
 /// Buys levels for the unit in `slot`, all of the lot or none. Each new star pays a gem.
 pub fn Profile.buy_levels(mut p: Profile, slot: u64, lot: Lot) -> Quote fails { Refusal } {
-    let q = p.quote(slot, lot)?
-    pay_cash(mut p, q.price)?
+    let q = p.may_buy_levels(slot, lot)?
+    pay_cash(mut p, q.price)
     let before = p.army[slot].level
     p.army[slot].level = before + q.levels
     add_gems(mut p, (stars(before + q.levels) - stars(before)).to_u64())
@@ -37,21 +43,31 @@ pub fn Profile.offer_price(p: Profile) -> Option<f64> {
     if p.offer is .Full { .None } else { .Some(unlock_price(p.army.len())) }
 }
 
+pub fn Profile.may_take_unit(p: Profile, kind: Soldier) -> f64 fails { Refusal } {
+    need(match p.offer { .Full => false, .One(a) => a == kind, .Two { a, b, .. } => a == kind || b == kind }, .NotOffered)?
+    let price = unlock_price(p.army.len())
+    need(price <= p.cash, .NotEnoughCash)?
+    price
+}
+
 /// Takes one of the units on offer into the army.
 pub fn Profile.take_unit(mut p: Profile, kind: Soldier) fails { Refusal } {
-    let offered = match p.offer { .Full => false, .One(a) => a == kind, .Two { a, b, .. } => a == kind || b == kind }
-    if !offered { fail .NotOffered }
-    let price = unlock_price(p.army.len())
-    pay_cash(mut p, price)?
+    pay_cash(mut p, p.may_take_unit(kind)?)
     p.army.push(Row { kind })
     p.offer = .Full
     refresh_offer(mut p)
     tally(mut p, .UnitUnlock, 1.0)
 }
 
+/// Answers with the two units to swap.
+pub fn Profile.may_reroll(p: Profile) -> (Soldier, Soldier) fails { Refusal } {
+    let .Two { a, b, reroll: true } = p.offer else { fail .NoReroll }
+    (a, b)
+}
+
 /// Swaps the two units on offer for others, once for each offer.
 pub fn Profile.reroll(mut p: Profile) fails { Refusal } {
-    let .Two { a, b, reroll: true } = p.offer else { fail .NoReroll }
+    let (a, b) = p.may_reroll()?
     let rest = units_left(p)
     // Those just turned down come back only when too few others are left.
     let others = [s for s in rest if s != a && s != b]

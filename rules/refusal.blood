@@ -1,4 +1,9 @@
 /// Why an action was refused. A refused action changes nothing.
+///
+/// Each action of a profile has a question beside it: `may_reroll` for `reroll`. It takes what the action
+/// takes, changes nothing, and fails with the reason the action would be refused for now. The action asks it
+/// before it changes anything and refuses for no other reason, so the two can't disagree. Some questions
+/// answer with what the action goes on to use, such as its price.
 namespace rules
 
 @derive(Copy, Eq, Show)
@@ -15,6 +20,8 @@ pub enum Refusal {
     NotEnoughMedals, NotEnoughTokens
     HeroUnknown, TowerUnknown, StarNeeded, TowersClosed
 }
+
+priv fn need(met: bool, r: Refusal) fails { Refusal } { if !met { fail r } }
 
 /// The reason in words, for the player.
 pub fn Refusal.text(r: Refusal) -> str {
