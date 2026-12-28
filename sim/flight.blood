@@ -108,7 +108,8 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
     let ux = s.vel.x / speed
     let uy = s.vel.y / speed
     let from: f32 = 0.0
-    // One orc after another along the way, so that the first in line stops the shot.
+    let from_id: u32 = 0
+    // One orc after another along the way, so that the first in line stops the shot. Of two just as far, the older.
     while true {
         let best = speed * DT
         let found = MAX_BODIES
@@ -121,10 +122,12 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
                 let dx = b.bodies.x[i] - s.at.x
                 let dy = b.bodies.y[i] - s.at.y
                 let along = dx * ux + dy * uy
-                if along < from || along >= best { continue }
+                if along < from || along > best { continue }
                 let off = dx * uy - dy * ux
                 let wide = b.bodies.r[i] + THIN
                 if off * off > wide * wide || b.bodies.hp[i] <= 0.0 || b.bodies.id[i] == s.last { continue }
+                let id = b.bodies.id[i]
+                if (along == from && id <= from_id) || (along == best && (found == MAX_BODIES || id > b.bodies.id[found])) { continue }
                 best = along
                 found = i
             }
@@ -132,6 +135,7 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
         if found == MAX_BODIES { break }
         s.last = b.bodies.id[found]
         from = best
+        from_id = s.last
         b.hurt(found, s.hit)
         s.pierce -= 1
         if s.pierce == 0 { return false }

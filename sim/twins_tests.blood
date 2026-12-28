@@ -269,7 +269,7 @@ priv fn shot_down_twin(l: Layout) -> Vec<u32> {
         let r: f32 = if p.kind == 3 { 0.29 } else if p.kind == 2 { 0.19 } else { 0.14 }
         if p.foe && along >= 0.0 && along < 11.0 * DT && std.f32.abs(off) <= r + 0.04 { line.push((along, i.to_u32() + 1)) }
     }
-    line.sort_by { a, b => if a.0 < b.0 { .Less } else { .Greater } }
+    line.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { .Less } else { .Greater } }
     line.truncate(3)
     let ids = [n.1 for n in line]
     ids.sort()
