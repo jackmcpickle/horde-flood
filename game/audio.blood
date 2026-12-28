@@ -30,7 +30,19 @@ pub linear struct Wire {
     priv thread: Option<std.sys.Thread<()>>
     /// What the thread last heard of the air, so that it is told only what is new.
     priv told: sound.Air
+    /// Whether nobody is there to listen. The thread looks at it before every block, so that silence never has to
+    /// wait for room on the wire.
+    priv hidden: std.sync.Shared<Hidden>
 }
+
+/// One word between the two threads: 1 for hidden.
+struct Hidden { word: std.sync.Atomic<u64> }
+
+fn Hidden.fresh() -> std.sync.Shared<Hidden> { std.sync.Shared.new(Hidden { word: std.sync.Atomic.new(0) }) }
+priv fn is_hidden(h: std.sync.Shared<Hidden>) -> bool { h.with { k => k.word.load(.Acquire) == 1 } }
+
+/// Something no director says, so that the next word is always news.
+fn unheard() -> sound.Air { sound.Air { heat: -1.0 } }
 
 /// A recording on its way from the thread that makes them.
 priv struct Made { slot: u64, clip: sound.Clip }
@@ -41,20 +53,24 @@ const LONGEST_NAP: u64 = 200_000_000
 pub fn Wire.open() -> Wire needs { std.sys.Threads, Output, Speaker } {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
     let sink = ch.sink()
-    // Something no director says, so that the first word gets through.
-    let told = sound.Air { heat: -1.0 }
-    match std.sys.Thread.spawn(move ch, std.sys.Thread.Options {}, { move c => mix(move c) }) {
-        .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told }
+    let hidden = Hidden.fresh()
+    match std.sys.Thread.spawn((move ch, hidden.share()), std.sys.Thread.Options {}, { move a => { let (wire, away) = move a; mix(move wire, move away) } }) {
+        .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told: unheard(), hidden: move hidden }
         .Err(e) => {
-            std.sync.Channel.release(move e.arg)
-            Wire { sink: move sink, thread: .None, told }
+            let (wire, away) = move e.arg
+            std.sync.Channel.release(move wire)
+            std.sync.Shared.release(move away)
+            Wire { sink: move sink, thread: .None, told: unheard(), hidden: move hidden }
         }
     }
 }
 
-/// Passes on what the director decided. A full or closed wire drops it: the game never waits for sound.
+/// Passes on what the director decided. A full or closed wire drops it, but for a hush, which always arrives: the
+/// game never waits for sound.
 pub fn Wire.send(mut w: Wire, mut d: sound.Director) {
-    if d.air != w.told && w.sink.try_send(.Air(d.air)) is .Ok(_) { w.told = d.air }
+    let word: u64 = if d.air.hush { 1 } else { 0 }
+    w.hidden.with { k => k.word.store(word, .Release) }
+    if d.air != w.told { w.told = if w.sink.try_send(.Air(d.air)) is .Ok(_) { d.air } else { unheard() } }
     if d.turn is .Some(t) { let _ = w.sink.try_send(.Turn(t)) }
     d.turn = .None
     for p in d.out { let _ = w.sink.try_send(.Play(p)) }
@@ -63,7 +79,8 @@ pub fn Wire.send(mut w: Wire, mut d: sound.Director) {
 
 /// Hangs up, and waits for the thread to fade out and let go of the device.
 pub fn Wire.close(move w: Wire) {
-    let Wire { sink, thread, .. } = move w
+    let Wire { sink, thread, hidden, .. } = move w
+    std.sync.Shared.release(move hidden)
     std.sync.Sink.close(sink)
     std.sync.Sink.release(move sink)
     if move thread is .Some(t) { std.sys.Thread.join(move t) }
@@ -77,17 +94,17 @@ priv fn record(move work: (std.sync.Sink<Made>, Vec<sound.Job>)) needs { Speaker
     std.sync.Sink.release(move to)
 }
 
-priv fn mix(move ch: std.sync.Channel<sound.Say>) needs { std.sys.Threads, Output, Speaker } {
+priv fn mix(move ch: std.sync.Channel<sound.Say>, move hidden: std.sync.Shared<Hidden>) needs { std.sys.Threads, Output, Speaker } {
     let (bank, jobs) = sound.Bank.plan()
     let desk = sound.Desk.new(move bank, 11)
     // A game that starts silent makes no recordings and opens no device until it is told to be heard.
     let open = true
-    while open && desk.still { open = listen(ch, mut desk) }
+    while open && desk.still { open = listen(ch, hidden, mut desk) }
     if open {
         let made: std.sync.Channel<Made> = std.sync.Channel.new(jobs.len() + 1)
         match std.sys.Thread.spawn((made.sink(), move jobs), std.sys.Thread.Options {}, { move a => record(move a) }) {
             .Ok(maker) => {
-                play_out(ch, made, mut desk)
+                play_out(ch, hidden, made, mut desk)
                 std.sync.Channel.close(made)
                 std.sys.Thread.join(move maker)
             }
@@ -97,30 +114,41 @@ priv fn mix(move ch: std.sync.Channel<sound.Say>) needs { std.sys.Threads, Outpu
         std.sync.Channel.release(move made)
     }
     std.sync.Channel.release(move ch)
+    std.sync.Shared.release(move hidden)
 }
 
 /// Sleeps until the game says something. False once it has hung up.
-priv fn listen(ch: std.sync.Channel<sound.Say>, mut desk: sound.Desk) -> bool {
+priv fn listen(ch: std.sync.Channel<sound.Say>, hidden: std.sync.Shared<Hidden>, mut desk: sound.Desk) -> bool {
     match ch.recv_timeout(LONGEST_NAP) {
-        .Ok(say) => { desk.hear(say); true }
+        // Word from before the game was hidden mustn't wake the device.
+        .Ok(say) => { if !is_hidden(hidden) { desk.hear(say) }; true }
         .Err(.Timeout) => true
         .Err(.Closed) => false
     }
 }
 
+/// Takes in everything on the wire, and then whether anybody listens. False once the game has hung up.
+priv fn hark(ch: std.sync.Channel<sound.Say>, hidden: std.sync.Shared<Hidden>, mut desk: sound.Desk) -> bool {
+    let open = true
+    while open {
+        match ch.try_recv() { .Ok(say) => desk.hear(say), .Err(.Closed) => open = false, .Err(.Empty) => break }
+    }
+    if is_hidden(hidden) && !desk.air.hush { desk.hear(.Air(sound.Air { hush: true, ..desk.air })) }
+    open
+}
+
 /// Plays until the game hangs up.
-priv fn play_out(ch: std.sync.Channel<sound.Say>, made: std.sync.Channel<Made>, mut desk: sound.Desk) needs { Output } {
+priv fn play_out(ch: std.sync.Channel<sound.Say>, hidden: std.sync.Shared<Hidden>, made: std.sync.Channel<Made>, mut desk: sound.Desk) needs { Output } {
     let block = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
     let open = true
     while open {
         // With nothing to hear the device is let go, and only a word from the game wakes this thread.
         if desk.still {
             Output.rest()
-            open = listen(ch, mut desk)
+            open = listen(ch, hidden, mut desk)
+            if desk.still { continue }
         }
-        while open {
-            match ch.try_recv() { .Ok(say) => desk.hear(say), .Err(.Closed) => open = false, .Err(.Empty) => break }
-        }
+        if open { open = hark(ch, hidden, mut desk) }
         while made.try_recv() is .Ok(m) { desk.bank.keep(m.slot, move m.clip) }
         if open && !desk.still { play_on(mut desk, mut block) }
     }

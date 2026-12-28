@@ -26,21 +26,23 @@ fn loud(c: std.sync.Shared<Counter>) -> u64 { c.with { k => k.loud.load(.Relaxed
 fn rests(c: std.sync.Shared<Counter>) -> u64 { c.with { k => k.rests.load(.Relaxed) } }
 
 /// What the mixing thread does, with that device.
-fn mix_to(move ch: std.sync.Channel<sound.Say>, move c: std.sync.Shared<Counter>, dead: bool) needs { std.sys.Threads, Speaker } {
-    provide { Pretend(move c, dead) } { mix(move ch) }
+fn mix_to(move ch: std.sync.Channel<sound.Say>, move c: std.sync.Shared<Counter>, move hidden: std.sync.Shared<Hidden>, dead: bool) needs { std.sys.Threads, Speaker } {
+    provide { Pretend(move c, dead) } { mix(move ch, move hidden) }
 }
 
 /// The game's end of a wire to it.
 fn wire_to(c: std.sync.Shared<Counter>, dead: bool) -> Wire needs { std.sys.Threads, Speaker } {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
     let sink = ch.sink()
-    match std.sys.Thread.spawn((move ch, c.share(), dead), std.sys.Thread.Options {}, { move a => { let (wire, count, broken) = move a; mix_to(move wire, move count, broken) } }) {
-        .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told: sound.Air { heat: -1.0 } }
+    let hidden = Hidden.fresh()
+    match std.sys.Thread.spawn((move ch, c.share(), hidden.share(), dead), std.sys.Thread.Options {}, { move a => { let (wire, count, away, broken) = move a; mix_to(move wire, move count, move away, broken) } }) {
+        .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told: unheard(), hidden: move hidden }
         .Err(e) => {
-            let (wire, count, _) = move e.arg
+            let (wire, count, away, _) = move e.arg
             std.sync.Channel.release(move wire)
+            std.sync.Shared.release(move away)
             let_go(move count)
-            Wire { sink: move sink, thread: .None, told: sound.Air {} }
+            Wire { sink: move sink, thread: .None, told: unheard(), hidden: move hidden }
         }
     }
 }
@@ -50,7 +52,7 @@ fn Wire.deaf() -> Wire {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(1)
     let sink = ch.sink()
     std.sync.Channel.release(move ch)
-    Wire { sink: move sink, thread: .None, told: sound.Air {} }
+    Wire { sink: move sink, thread: .None, told: sound.Air {}, hidden: Hidden.fresh() }
 }
 
 const PATIENCE: u64 = 20_000_000_000
@@ -130,4 +132,33 @@ test "with no device to play on, or no thread to play from, the game goes on in 
         wire.close()
     }
     let_go(move c)
+}
+
+/// A wire full of old news, then word that the game is hidden, and that it is back. Says whether the mixing thread
+/// knew both. `queued` plants the mistake of trusting the wire alone.
+priv fn hush_gets_through(old: u64, queued: bool) -> bool {
+    let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(8)
+    let wire = Wire { sink: ch.sink(), thread: .None, told: unheard(), hidden: Hidden.fresh() }
+    let (bank, _) = sound.Bank.plan()
+    let desk = sound.Desk.new(move bank, 1)
+    let d = sound.Director.new(1)
+    for _ in 0..old { let _ = wire.sink.try_send(.Air(sound.Air { heat: 0.5 })) }
+    d.hush(true)
+    // Once: no tick comes while the game is out of sight.
+    wire.send(mut d)
+    if queued { wire.hidden.with { k => k.word.store(0, .Release) } }
+    let _ = hark(ch, wire.hidden, mut desk)
+    let silent = desk.air.hush
+    d.hush(false)
+    wire.send(mut d)
+    let _ = hark(ch, wire.hidden, mut desk)
+    let back = !desk.air.hush
+    wire.close()
+    std.sync.Channel.release(move ch)
+    silent && back
+}
+
+test "leaving the game silences it however much is still to be said, and coming back is heard" {
+    verify.property(seed: 5, trials: 40) { mut t => hush_gets_through(t.pick(20), false) }
+    verify.breaks("trusting the wire", verify.check(.{ seed: 5, trials: 40 }) { mut t => hush_gets_through(t.pick(20), true) }, .{}).assert_caught()
 }

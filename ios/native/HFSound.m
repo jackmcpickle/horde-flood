@@ -4,11 +4,17 @@
 
 @implementation HFSound {
     BOOL _taken; // by a call, Siri or an alarm
+    BOOL _wasWired; // when the game was last in front
 }
 
 - (instancetype)init {
     if (!(self = [super init])) return nil;
     _others = ^{ return AVAudioSession.sharedInstance.secondaryAudioShouldBeSilencedHint; };
+    _wired = ^{
+        for (AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs)
+            if (![port.portType isEqual:AVAudioSessionPortBuiltInSpeaker]) return YES;
+        return NO;
+    };
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(heard:) name:AVAudioSessionInterruptionNotification object:nil];
     [center addObserver:self selector:@selector(heard:) name:AVAudioSessionRouteChangeNotification object:nil];
@@ -20,10 +26,15 @@
 - (BOOL)on { return _front && !_taken; }
 
 - (void)setFront:(BOOL)front {
+    if (_front && !front) _wasWired = _wired();
     _front = front;
     if (front) {
         // The end of an interruption isn't always announced, and nothing is announced to an app in the background.
-        _taken = _unplugged = NO;
+        _taken = NO;
+        // Nor are headphones that came or went meanwhile, so the phone is asked. Pulled ones stay pulled.
+        BOOL wired = _wired();
+        _unplugged = !wired && (_unplugged || _wasWired);
+        _wasWired = wired;
         _guest = _others();
     }
     if (_changed) _changed();
@@ -37,8 +48,12 @@
 
 - (void)take:(NSNotification *)note {
     if ([note.name isEqual:AVAudioSessionInterruptionNotification]) {
-        _taken = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan;
-        if (!_taken) horde_audio_renew();
+        if ([note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan) _taken = YES;
+        // Without the word to resume, the player chose something else: silent until they come back to the game.
+        else if ([note.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue] & AVAudioSessionInterruptionOptionShouldResume) {
+            _taken = NO;
+            horde_audio_renew();
+        }
     } else if ([note.name isEqual:AVAudioSessionRouteChangeNotification]) {
         NSUInteger why = [note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
         if (why == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) _unplugged = YES;

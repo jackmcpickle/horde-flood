@@ -99,6 +99,7 @@ void horde_audio_yield(void) {
     _surface.frame = _root.bounds;
     [_root addSubview:_surface];
     _surface.sound.others = ^{ return NO; };
+    _surface.sound.wired = ^{ return NO; };
     __weak Box *box = self;
     _surface.clock = ^{
         box.asked++;
@@ -337,8 +338,21 @@ static void hear(NSString *folder) {
         int rested = rests;
         tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeBegan)});
         check(silent(box, rested), @"a call takes the speaker, and the game goes on without it");
-        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeEnded)});
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeEnded),
+            AVAudioSessionInterruptionOptionKey: @(AVAudioSessionInterruptionOptionShouldResume)});
         check(sounds(box) && renewals == 1, @"after the call it is heard again, from a new device");
+
+        rested = rests;
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeBegan)});
+        check(silent(box, rested), @"another interruption silences it");
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeEnded)});
+        [box frames:10];
+        int still = pushes + waits;
+        [box frames:30];
+        check(pushes + waits == still, @"one that ends without leave to resume keeps it silent");
+        box.playing = NO;
+        box.playing = YES;
+        check(sounds(box), @"until the player comes back to the game");
 
         rested = rests;
         box.playing = NO;
@@ -347,7 +361,8 @@ static void hear(NSString *folder) {
         int before = pushes + waits;
         usleep(300000);
         check(rests > rested && pushes + waits == before, @"out of sight the device is let go");
-        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeEnded)});
+        tell(AVAudioSessionInterruptionNotification, @{AVAudioSessionInterruptionTypeKey: @(AVAudioSessionInterruptionTypeEnded),
+            AVAudioSessionInterruptionOptionKey: @(AVAudioSessionInterruptionOptionShouldResume)});
         usleep(300000);
         check(pushes + waits == before, @"and the end of a call doesn't bring it back there");
         box.playing = YES;
@@ -356,8 +371,27 @@ static void hear(NSString *folder) {
         rested = rests;
         tell(AVAudioSessionRouteChangeNotification, @{AVAudioSessionRouteChangeReasonKey: @(AVAudioSessionRouteChangeReasonOldDeviceUnavailable)});
         check(silent(box, rested), @"pulled headphones silence it");
+        box.playing = NO;
+        box.playing = YES;
+        [box frames:10];
+        still = pushes + waits;
+        [box frames:30];
+        check(pushes + waits == still, @"and still do after leaving and coming back");
         tell(AVAudioSessionRouteChangeNotification, @{AVAudioSessionRouteChangeReasonKey: @(AVAudioSessionRouteChangeReasonNewDeviceAvailable)});
         check(sounds(box), @"and headphones bring it back");
+        box.surface.sound.wired = ^{ return YES; };
+        box.playing = NO;
+        box.surface.sound.wired = ^{ return NO; };
+        box.playing = YES;
+        [box frames:10];
+        usleep(800000); // the fade
+        still = pushes + waits;
+        [box frames:30];
+        check(box.surface.sound.unplugged && pushes + waits == still, @"headphones pulled while it was out of sight silence it too");
+        box.playing = NO;
+        box.surface.sound.wired = ^{ return YES; };
+        box.playing = YES;
+        check(sounds(box), @"and plugged in out of sight they bring it back");
 
         tell(AVAudioSessionSilenceSecondaryAudioHintNotification, @{AVAudioSessionSilenceSecondaryAudioHintTypeKey: @(AVAudioSessionSilenceSecondaryAudioHintTypeBegin)});
         check(box.surface.sound.guest && sounds(box), @"beside a podcast the effects are still heard");
