@@ -67,9 +67,12 @@ priv fn who(b: Battle, id: u32) -> Option<u64> {
 priv fn run(mut b: Battle, steps: u64) { for _ in 0..steps { b.step() } }
 
 /// Tops the field up with bodies on random open ground.
-priv fn crowd(mut b: Battle, mut r: Rng, men: u32, foes: u32) {
+priv fn crowd(mut b: Battle, mut r: Rng, men: u32, foes: u32) { crowd_in(mut b, mut r, men, foes, 0, ROWS) }
+
+/// The same, within rows `top..end`.
+priv fn crowd_in(mut b: Battle, mut r: Rng, men: u32, foes: u32, top: u64, end: u64) {
     while b.soldiers < men || b.foes < foes {
-        let c = r.pick(CELLS)
+        let c = top * COLS + r.pick((end - top) * COLS)
         if b.ground.cells[c] != OPEN { continue }
         let p = centre(c)
         let x = p.x + r.span(-0.24, 0.24)
@@ -85,13 +88,33 @@ priv fn crowd(mut b: Battle, mut r: Rng, men: u32, foes: u32) {
 
 /// A battle that goes on for ever at the same size: nobody dies, and whoever gets through is replaced.
 priv fn siege(map: u32, men: u32, foes: u32) -> Battle {
-    let p = plan(map, 7)
-    for t in mut p.troops { t.stats.hp = 1.0e12 }
-    for f in mut p.bands { f.stats.hp = 1.0e12 }
-    let kinds = p.troops
-    kinds.truncate(9)
-    let b = Battle.new(rules.Plan { base_hp: 1.0e12, budget: 4000000000, pour: 0.0, troops: move kinds, ..p })
+    let b = endless(map, 1.0)
     let r = Rng.new(3)
     crowd(mut b, mut r, men, foes)
     move b
+}
+
+/// The hourglass, and the row its neck begins at.
+const GLASS: u32 = 5
+const NECK: u64 = 20
+
+/// The same fight with every orc above the neck and every soldier in it or below, too heavy to be pushed out.
+priv fn jam(men: u32, foes: u32) -> Battle {
+    let b = endless(GLASS, 50.0)
+    let r = Rng.new(3)
+    crowd_in(mut b, mut r, 0, foes, 0, NECK)
+    crowd_in(mut b, mut r, men, foes, NECK, 30)
+    move b
+}
+
+priv fn endless(map: u32, heft: f32) -> Battle {
+    let p = plan(map, 7)
+    for t in mut p.troops {
+        t.stats.hp = 1.0e12
+        t.stats.mass *= heft
+    }
+    for f in mut p.bands { f.stats.hp = 1.0e12 }
+    let kinds = p.troops
+    kinds.truncate(9)
+    Battle.new(rules.Plan { base_hp: 1.0e12, budget: 4000000000, pour: 0.0, troops: move kinds, ..p })
 }
