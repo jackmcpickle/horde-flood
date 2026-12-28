@@ -253,3 +253,16 @@ test "when the battle is over, shots, flames and skills run out, and nobody is h
     for i in 0..b.bodies.n { assert b.bodies.fire[i] <= 0.0 && b.bodies.cold[i] <= 0.0 && b.bodies.stun[i] <= 0.0 }
     assert b.rage == 0.0 && b.haunt == 0.0 && b.outcome is .Cleared
 }
+
+test "snowballs fly up from the base's side, and freeze where they land" {
+    let b = packed(1000.0)
+    b.cast(spell(.Snowball, 1.0))
+    run(mut b, 2)
+    assert b.drops.len() == 1
+    let d = b.drops[0]
+    assert d.from.y > d.to.y + 3.0 && d.from.y < d.to.y + 5.0
+    run(mut b, 18)
+    let icy: u64 = 0
+    for c in b.bodies.cold { if c > 0.0 { icy += 1 } }
+    assert icy > 20
+}
