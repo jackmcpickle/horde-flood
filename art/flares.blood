@@ -6,8 +6,9 @@ fn Effects.draw_blast(mut e: Effects, mut dst: Vec<u8>, l: Lens, b: Flare) {
     let (x, y) = l.at(b.x, b.y)
     let r = std.f32.clamp(b.size, 0.1, 6.0) * l.scale
     let t = b.age / BLAST_LIFE
+    let (fire, core, front): (u32, u32, u32) = if b.cool != 0 { (b.cool, 0xf0f8ff, 0xd4ecff) } else { (0xff7a1e, 0xfff3c4, 0xffd890) }
     // Smoke: lumps that drift apart and thin out, under the fire.
-    if t > 0.06 {
+    if t > 0.06 && b.cool == 0 {
         for i in 0..5u32 {
             let (s, c) = std.f32.sin_cos(i.to_f32() * 1.2566 + chance(b.seed + i) * 1.2)
             let out = r * (0.25 + t * 0.5) * (0.6 + chance(b.seed + i + 9) * 0.6)
@@ -17,14 +18,34 @@ fn Effects.draw_blast(mut e: Effects, mut dst: Vec<u8>, l: Lens, b: Flare) {
         }
     }
     let hot = b.age / 0.3
-    if hot < 1.0 { e.round(mut dst, x, y, r * (0.55 + hot * 0.45), .Ball, 0xff7a1e, 1.0 - hot, 0.6) }
+    if hot < 1.0 { e.round(mut dst, x, y, r * (0.55 + hot * 0.45), .Ball, fire, 1.0 - hot, 0.6) }
     let white = b.age / 0.14
-    if white < 1.0 { e.round(mut dst, x, y, r * (0.7 + white * 0.3), .Ball, 0xfff3c4, 1.0 - white * white, 0.8) }
+    if white < 1.0 { e.round(mut dst, x, y, r * (0.7 + white * 0.3), .Ball, core, 1.0 - white * white, 0.8) }
     let wave = b.age / 0.36
     if wave < 1.0 {
         let out = 1.0 - (1.0 - wave) * (1.0 - wave)
-        e.round(mut dst, x, y, r * (0.35 + out * 0.85), .Ring { width: 0.26 - wave * 0.14 }, 0xffd890, 0.85 * (1.0 - wave), 0.3)
+        e.round(mut dst, x, y, r * (0.35 + out * 0.85), .Ring { width: 0.26 - wave * 0.14 }, front, 0.85 * (1.0 - wave), 0.3)
     }
+}
+
+/// A deed: a ring from under a hero, a breath of light round a tower, or a fallen hero's light going up.
+fn Effects.draw_sign(mut e: Effects, mut dst: Vec<u8>, l: Lens, f: Flare) {
+    let life: f32 = if f.size > 1.5 { 1.5 } else if f.size > 0.5 { 0.25 } else { 0.4 }
+    if f.age >= life { return }
+    let (x, y) = l.at(f.x, f.y)
+    if !(x > -300.0 && x < 900.0 && y > -300.0 && y < 1100.0) { return }
+    let t = f.age / life
+    let out = 1.0 - (1.0 - t) * (1.0 - t)
+    if f.size > 1.5 {
+        let tall = (0.6 + out * 2.2) * l.scale
+        e.round(mut dst, x, y, 0.9 * l.scale, .Ball, f.seed, 0.8 * (1.0 - t), 0.3)
+        e.round(mut dst, x, y, (0.3 + out * 1.1) * l.scale, .Ring { width: 0.16 }, 0xffffff, 0.8 * (1.0 - t), 0.4)
+        e.glow += band(mut dst, whole_clip(), x, y, x, y - tall, 0.34 * l.scale, 0.1 * l.scale, .Soft, f.seed, 0.8 * (1.0 - t), 0.2)
+        e.glow += band(mut dst, whole_clip(), x, y, x, y - tall, 0.14 * l.scale, 0.04 * l.scale, .Soft, 0xffffff, 0.9 * (1.0 - t), 0.3)
+        return
+    }
+    let far = if f.size > 0.5 { 0.45 + out * 0.3 } else { 0.35 + out * 0.75 }
+    e.round(mut dst, x, y, far * l.scale, .Ring { width: 0.24 - t * 0.12 }, f.seed, (if f.size > 0.5 { 0.6 } else { 0.95 }) * (1.0 - t), 0.4)
 }
 
 /// The player's own strike, sized to show around a thumb. A hit is gold and white and throws sparks; a miss

@@ -1,0 +1,173 @@
+/// Long and wide light for the field: ropes, beams and flat pools. Both skip whatever they cannot touch;
+/// `band_tests.blood` has the plain way of doing each.
+namespace art
+
+/// How a band ends at its sides.
+@derive(Copy, Eq, Show)
+pub enum Side {
+    /// Solid to a smooth edge.
+    Hard
+    /// Brightest along the middle.
+    Soft
+}
+
+/// A round-ended band from `a` to `b`, `wa` and `wb` pixels to each side there. `cover` is how much of the ground
+/// it hides, as for `disc`. Returns the pixels it touched.
+@overflow(wrap)
+pub fn band(
+    mut dst: Vec<u8>, clip: Clip, ax: f32, ay: f32, bx: f32, by: f32, wa: f32, wb: f32, side: Side, color: u32, alpha: f32, cover: f32
+) -> u64 {
+    let w = high(wa, wb) + 0.5
+    let (x0, x1) = (low(ax, bx) - w, high(ax, bx) + w)
+    let (top, bottom) = (low(ay, by) - w, high(ay, by) + w)
+    // Written so that a number that is none draws nothing.
+    if !(alpha > 0.004 && w > 0.5 && x1 > clip.x0.to_f32() && x0 < clip.x1.to_f32() && bottom > clip.y0.to_f32() && top < clip.y1.to_f32()) { return 0 }
+    let end = dst.len()
+    let out: [u8] = dst.slice_mut(0, end)
+    let ink = Ink { r: ((color >> 16) & 255).to_f32(), g: ((color >> 8) & 255).to_f32(), b: (color & 255).to_f32(), cover }
+    let (ex, ey) = (bx - ax, by - ay)
+    let inv = 1.0 / high(ex * ex + ey * ey, 0.001)
+    let done: u64 = 0
+    for yi in std.num.max(top.floor().to_i64(), clip.y0)..std.num.min(bottom.to_i64() + 1, clip.y1) {
+        let y = yi.to_f32() + 0.5
+        let (from, to) = (x0, x1)
+        if ey.abs() > 1.0 {
+            // Only the stretch of a slanted band that is near this row.
+            let (t0, t1) = (unit((y - w - ay) / ey), unit((y + w - ay) / ey))
+            from = low(ax + ex * t0, ax + ex * t1) - w
+            to = high(ax + ex * t0, ax + ex * t1) + w
+        }
+        let line = clip.at + yi * clip.stride
+        let (xi, stop) = (std.num.max(from.floor().to_i64(), clip.x0), std.num.min(to.to_i64() + 1, clip.x1))
+        done += std.num.max(stop - xi, 0).to_u64()
+        while xi + 4 <= stop {
+            let (px, py) = (four(xi) - all(ax), all(y - ay))
+            let t = unit4((px * all(ex) + py * all(ey)) * all(inv))
+            let (qx, qy) = (px - all(ex) * t, py - all(ey) * t)
+            let d2 = qx * qx + qy * qy
+            let wide = all(wa) + all(wb - wa) * t
+            let a = if side == .Hard { unit4(wide + all(0.5) - std.simd.f32x4.sqrt(d2)) } else {
+                let u = std.simd.f32x4.max(all(1.0) - d2 / std.simd.f32x4.max(wide * wide, all(0.25)), all(0.0))
+                u * u
+            }
+            ink.glow4(mut out, (line + xi).to_u64() * 4, a * all(alpha))
+            xi += 4
+        }
+        while xi < stop {
+            ink.glow(mut out, (line + xi).to_u64() * 4, band_at(xi.to_f32() + 0.5 - ax, y - ay, ex, ey, inv, wa, wb, side) * alpha)
+            xi += 1
+        }
+    }
+    done
+}
+
+/// Strength of a band at (`px`, `py`) from its start, 0 to 1.
+@inline
+fn band_at(px: f32, py: f32, ex: f32, ey: f32, inv: f32, wa: f32, wb: f32, side: Side) -> f32 {
+    let t = unit((px * ex + py * ey) * inv)
+    let (qx, qy) = (px - ex * t, py - ey * t)
+    let d2 = qx * qx + qy * qy
+    let w = wa + (wb - wa) * t
+    if side == .Hard { return unit(w + 0.5 - d2.sqrt()) }
+    let u = 1.0 - d2 / high(w * w, 0.25)
+    if u <= 0.0 { 0.0 } else { u * u }
+}
+
+/// A flat round tint, `alpha` strong all over: cheap enough for the widest aura. Its edge is bare; draw a ring
+/// over it. Returns the pixels it touched.
+@overflow(wrap)
+pub fn pool(mut dst: Vec<u8>, clip: Clip, x: f32, y: f32, r: f32, color: u32, alpha: f32) -> u64 {
+    if !(r > 0.5 && alpha > 0.004 && x > -4000.0 && x < 4000.0 && y > -4000.0 && y < 4000.0) { return 0 }
+    let ink = pool_ink(color, alpha)
+    let keep = 256 - (ink >> 24)
+    let end = dst.len()
+    let out: [u8] = dst.slice_mut(0, end)
+    let (low4, high4) = (std.simd.u32x4.splat(LOW), std.simd.u32x4.splat(HIGH))
+    let (ink4, keep4) = (std.simd.u32x4.splat(ink), std.simd.u32x4.splat(keep))
+    let done: u64 = 0
+    for yi in std.num.max((y - r).floor().to_i64(), clip.y0)..std.num.min((y + r).to_i64() + 1, clip.y1) {
+        let dy = yi.to_f32() + 0.5 - y
+        let left2 = r * r - dy * dy
+        if left2 <= 0.0 { continue }
+        let half = left2.sqrt()
+        // The pixels whose middle is inside.
+        let x0 = std.num.max((x - half + 0.5).floor().to_i64(), clip.x0)
+        let x1 = std.num.min((x + half + 0.5).floor().to_i64(), clip.x1)
+        if x0 >= x1 { continue }
+        let line = clip.at + yi * clip.stride
+        let (d, stop) = ((line + x0).to_u64() * 4, (line + x1).to_u64() * 4)
+        while d + 16 <= stop {
+            let q = std.simd.u32x4.load(out, d)
+            let under = (((q & low4) * keep4 >> 8) & low4) | (((q >> 8) & low4) * keep4 & high4)
+            std.simd.u32x4.store(ink4 + under, mut out, d)
+            d += 16
+        }
+        while d < stop {
+            put(mut out, d, over(ink, word(out, d)))
+            d += 4
+        }
+        done += (x1 - x0).to_u64()
+    }
+    done
+}
+
+/// The colour of a pool as one premultiplied pixel.
+fn pool_ink(color: u32, alpha: f32) -> u32 {
+    let a = (unit(alpha) * 255.0).to_u32()
+    (((color >> 16) & 255) * a / 255) | ((((color >> 8) & 255) * a / 255) << 8) | (((color & 255) * a / 255) << 16) | (a << 24)
+}
+
+/// Part of a ring of radius `r`: the stretch round the direction (`cx`, `cy`), a unit vector, thinning to nothing
+/// where the cosine of the angle to it falls to `wide`. What a blade leaves in the air. Returns the pixels touched.
+@overflow(wrap)
+pub fn crescent(
+    mut dst: Vec<u8>, clip: Clip, x: f32, y: f32, r: f32, width: f32, cx: f32, cy: f32, wide: f32, color: u32, alpha: f32, cover: f32
+) -> u64 {
+    if !(r > 1.0 && r < 4000.0 && alpha > 0.004 && x > -4000.0 && x < 4000.0 && y > -4000.0 && y < 4000.0) { return 0 }
+    let end = dst.len()
+    let out: [u8] = dst.slice_mut(0, end)
+    let ink = Ink { r: ((color >> 16) & 255).to_f32(), g: ((color >> 8) & 255).to_f32(), b: (color & 255).to_f32(), cover }
+    let hole = high(r * (1.0 - width), 0.0)
+    let inner = 1.0 - (1.0 - width) * (1.0 - width)
+    let done: u64 = 0
+    for yi in std.num.max((y - r).floor().to_i64(), clip.y0)..std.num.min((y + r).to_i64() + 1, clip.y1) {
+        let dy = yi.to_f32() + 0.5 - y
+        let left2 = r * r - dy * dy
+        if left2 <= 0.0 { continue }
+        let half = left2.sqrt()
+        let gap2 = hole * hole - dy * dy
+        let gap = if gap2 > 1.0 { gap2.sqrt() - 1.0 } else { 0.0 }
+        let line = clip.at + yi * clip.stride
+        let (x0, x1) = (std.num.max((x - half).floor().to_i64(), clip.x0), std.num.min((x + half).to_i64() + 1, clip.x1))
+        if x0 >= x1 { continue }
+        let (g0, g1) = if gap > 1.0 { (std.num.clamp((x - gap).to_i64(), x0, x1), std.num.clamp((x + gap).floor().to_i64(), x0, x1)) } else { (x1, x1) }
+        for side in 0..2u32 {
+            let (xi, stop) = if side == 0 { (x0, g0) } else { (std.num.max(g1, g0), x1) }
+            done += std.num.max(stop - xi, 0).to_u64()
+            while xi + 4 <= stop {
+                let dx = four(xi) - all(x)
+                let d2 = dx * dx + all(dy * dy)
+                let u = std.simd.f32x4.max(all(1.0) - d2 / all(r * r), all(0.0))
+                let ahead = dx * all(cx) + all(dy * cy)
+                let k = unit4((ahead / std.simd.f32x4.max(std.simd.f32x4.sqrt(d2), all(0.5)) - all(wide)) / all(1.0 - wide) * all(1.6))
+                let t = std.simd.f32x4.min(u / all(inner), all(1.0))
+                ink.glow4(mut out, (line + xi).to_u64() * 4, all(6.75) * t * (all(1.0) - t) * (all(1.0) - t) * k * all(alpha))
+                xi += 4
+            }
+            while xi < stop {
+                ink.glow(mut out, (line + xi).to_u64() * 4, crescent_at(xi.to_f32() + 0.5 - x, dy, r, width, cx, cy, wide) * alpha)
+                xi += 1
+            }
+        }
+    }
+    done
+}
+
+/// Its strength at (`dx`, `dy`) from the middle of its ring.
+@inline
+fn crescent_at(dx: f32, dy: f32, r: f32, width: f32, cx: f32, cy: f32, wide: f32) -> f32 {
+    let d2 = dx * dx + dy * dy
+    let u = high(1.0 - d2 / (r * r), 0.0)
+    let k = unit(((dx * cx + dy * cy) / high(d2.sqrt(), 0.5) - wide) / (1.0 - wide) * 1.6)
+    ring_at(u, width) * k
+}

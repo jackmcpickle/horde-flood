@@ -11,10 +11,10 @@ test "golden: the busy field at 1x and at 3x" {
     let p = fresh()
     let (rows, marks) = (canyon(), crowd(300))
     busy(mut p, rows, marks, 6)
-    same("1x", print_of(p.pixels), 18262957970226042681)
+    same("1x", print_of(p.pixels), 3530758987932026385)
     p.look(View { x: 6.0, y: 10.5, zoom: 3.0 })
     busy(mut p, rows, marks, 6)
-    same("3x", print_of(p.pixels), 15490946881603427405)
+    same("3x", print_of(p.pixels), 16032346409255959324)
 }
 
 test "golden: the icons" {
@@ -22,4 +22,27 @@ test "golden: the icons" {
     for s in SOLDIERS { all.append_copy(icon(s, 40)) }
     for s in [rules.Skill.Meteor, .Dragon, .Freeze, .Rage] { all.append_copy(skill_icon(s, 40)) }
     same("icons", print_of(all), 10512892624780901122)
+}
+
+test "golden: heroes, towers and all they send, at 1x and at 3x" {
+    let p = fresh()
+    let (rows, marks) = (canyon(), crowd(60))
+    let sent = works()
+    for i in 0..sent.len() { marks.push(sim.Mark { x: 3.5 + (i % 8).to_f32(), y: 3.0 + (i / 8).to_f32() * 1.5, ..sent[i] }) }
+    for k in 0..15u64 {
+        marks.push(sim.Mark { stage: if k % 2 == 0 { .Plain } else { .Strike }, ..mark(.Hero(rules.HEROES[k]), 3.5 + (k % 8).to_f32(), 12.0 + (k / 8).to_f32()) })
+        marks.push(sim.Mark { reach: 1.0, strike: 0.5, ..mark(.Tower(rules.TOWERS[k]), 3.5 + (k % 8).to_f32(), 14.0 + (k / 8).to_f32() * 1.2) })
+    }
+    for _ in 0..3 { p.draw(rows, marks, [.HeroFallen { kind: .Umbo, x: 7.0, y: 9.0 }, .HeroActs { kind: .Asha, x: 7.0, y: 9.0 }], 0.016) }
+    same("guests 1x", print_of(p.pixels), 1438482928253168577)
+    p.look(View { x: 6.0, y: 10.5, zoom: 3.0 })
+    for _ in 0..3 { p.draw(rows, marks, [], 0.016) }
+    same("guests 3x", print_of(p.pixels), 3883255835904273715)
+}
+
+test "golden: the icons of heroes and towers" {
+    let all: Vec<u8> = []
+    for h in rules.HEROES { all.append_copy(hero_icon(h, 40)) }
+    for t in rules.TOWERS { all.append_copy(tower_icon(t, 40)) }
+    same("champion icons", print_of(all), 16587545394012357133)
 }
