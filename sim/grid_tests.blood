@@ -1,0 +1,113 @@
+/// Searches of the grid against a look at every body, over bodies strewn right up to the field's edges.
+namespace sim
+
+@derive(Copy, Show)
+priv struct Dot { foe: bool, r: f32, x: f32, y: f32 }
+
+@derive(Copy, Eq, Show)
+priv enum Ask { Middles, Touching, Path }
+
+/// Who of a side is near `x`, `y`, or near the way from there to `to_x`, `to_y`?
+@derive(Show)
+priv struct Question { dots: Vec<Dot>, ask: Ask, foes: bool, x: f32, y: f32, to_x: f32, to_y: f32, radius: f32 }
+
+/// Somewhere from 0 to `size`, half the time on one edge or the other.
+priv fn draw_axis(mut t: std.Tape, size: f32) -> f32 {
+    match t.pick(4) { 0 => 0.0, 1 => size, _ => t.pick((size * 100.0).to_u64() + 1).to_f32() * 0.01 }
+}
+priv fn draw_nudge(mut t: std.Tape) -> f32 { t.pick(161).to_f32() * 0.01 - 0.8 }
+
+priv fn draw_question(mut t: std.Tape) -> Question {
+    // The searcher may stand a little off the field.
+    let x = draw_axis(mut t, WIDE) + draw_nudge(mut t)
+    let y = draw_axis(mut t, TALL) + draw_nudge(mut t)
+    // Never a whole hundredth, or a body on the very rim might round either way.
+    let radius = t.pick(200).to_f32() * 0.01 + 0.005
+    let dots = t.vec<Dot>(60) { mut t =>
+        let r = if t.bool() { WIDEST } else { 0.05 + t.pick(30).to_f32() * 0.01 }
+        // Most of them round the searcher, the rest anywhere.
+        if t.pick(4) == 0 { Dot { foe: t.bool(), r, x: draw_axis(mut t, WIDE), y: draw_axis(mut t, TALL) } }
+        else { Dot { foe: t.bool(), r, x: clampf(x + draw_nudge(mut t) * 3.0, 0.0, WIDE), y: clampf(y + draw_nudge(mut t) * 3.0, 0.0, TALL) } }
+    }
+    let ask: Ask = match t.pick(3) { 0 => .Middles, 1 => .Touching, _ => .Path }
+    Question { dots: move dots, ask, foes: t.bool(), x, y, to_x: x + draw_nudge(mut t), to_y: y + draw_nudge(mut t), radius }
+}
+
+/// What a caller of the search measures for itself.
+priv fn answers(q: Question, i: u64) -> bool {
+    let d = q.dots[i]
+    let it = Spot { x: d.x, y: d.y }
+    let a = Spot { x: q.x, y: q.y }
+    match q.ask {
+        .Middles => near2(a, it) <= q.radius * q.radius
+        .Touching => near2(a, it) <= (q.radius + d.r) * (q.radius + d.r)
+        .Path => {
+            let way = Spot { x: q.to_x - q.x, y: q.to_y - q.y }
+            let part = clampf(((it.x - a.x) * way.x + (it.y - a.y) * way.y) / fmax(way.x * way.x + way.y * way.y, 0.000001), 0.0, 1.0)
+            near2(along(a, way, part), it) <= (q.radius + d.r) * (q.radius + d.r)
+        }
+    }
+}
+
+/// Whom the walk that `near` begins finds, in its order.
+priv fn walked(q: Question, near: Near) -> Vec<u64> {
+    let b = Bodies.new()
+    for d in q.dots { b.add(d.foe, 0, rules.Stats { radius: d.r }, Spot { x: d.x, y: d.y }, 0.0) }
+    let g = Grid.new()
+    g.sort(b)
+    let n = near
+    let out: Vec<u64> = []
+    while n.next(g) is .Some(i) { if answers(q, i) { out.push(i) } }
+    move out
+}
+
+priv fn searched(q: Question) -> Vec<u64> {
+    let a = Spot { x: q.x, y: q.y }
+    walked(q, match q.ask {
+        .Middles => Near.middles(q.foes, a, q.radius)
+        .Touching => Near.touching(q.foes, a, q.radius)
+        .Path => Near.path(q.foes, a, Spot { x: q.to_x, y: q.to_y }, q.radius)
+    })
+}
+
+/// Everybody of that side who answers, by cell and then by age.
+priv fn searched_twin(q: Question) -> Vec<u64> {
+    let all: Vec<(u64, u64)> = []
+    for i in 0..q.dots.len() { if q.dots[i].foe == q.foes && answers(q, i) { all.push((cell_at(q.dots[i].x, q.dots[i].y), i)) } }
+    all.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { .Less } else { .Greater } }
+    [n.1 for n in all]
+}
+
+test "a blow finds everybody it touches, once each, right into the corners of the field" {
+    verify.compare<Question, Vec<u64>>(.{ name: "near", seed: 8, trials: 300 }, { mut t: std.Tape => draw_question(mut t) }, { q: Question => searched(q) }, { q: Question => searched_twin(q) })
+}
+
+/// Looks only as far as the blow reaches, as if bodies had no width.
+priv fn searched_thin(q: Question) -> Vec<u64> {
+    walked(q, Near.middles(q.foes, Spot { x: q.x, y: q.y }, q.radius))
+}
+
+/// Looks on the wrong side of the field.
+priv fn searched_friends(q: Question) -> Vec<u64> {
+    walked(q, Near.touching(!q.foes, Spot { x: q.x, y: q.y }, q.radius))
+}
+
+/// Questions about whom a circle touches, for the bugs.
+priv fn draw_touch(mut t: std.Tape) -> Question {
+    let q = draw_question(mut t)
+    Question { ask: .Touching, ..q }
+}
+
+test "a search with a planted bug disagrees with a look at every body" {
+    verify.assert_all_break([
+        verify.breaks("a search that forgets how wide bodies are", verify.check_compare<Question, Vec<u64>>(.{ name: "thin", trials: 300, shrink_replays: 8 }, { mut t: std.Tape => draw_touch(mut t) }, { q: Question => searched_thin(q) }, { q: Question => searched_twin(q) }), .{})
+        verify.breaks("a search among friends", verify.check_compare<Question, Vec<u64>>(.{ name: "friends", trials: 60, shrink_replays: 8 }, { mut t: std.Tape => draw_touch(mut t) }, { q: Question => searched_friends(q) }, { q: Question => searched_twin(q) }), .{})
+    ])
+}
+
+test "nobody in the rules is so wide that a blow could miss his edge" {
+    for s in rules.SOLDIERS { assert s.stats().radius <= WIDEST }
+    for f in rules.FOES { assert f.stats().radius <= WIDEST }
+    let roles: [rules.Role; 3] = [.Front, .Ranged, .Area]
+    for r in roles { assert r.stats().radius <= WIDEST }
+}
