@@ -22,7 +22,6 @@ pub const TABS_H: f32 = 56.0
 /// The army panel always has room for its tools and two rows.
 pub const PANEL_MIN: f32 = 176.0
 /// The other panels take this share of the window, for they are read rather than glanced at.
-pub const PANEL_SHARE: f32 = 0.42
 /// The buttons that buy.
 pub const BUY_W: f32 = 88.0
 pub const ICON: f32 = 40.0

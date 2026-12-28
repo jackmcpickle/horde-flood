@@ -35,6 +35,9 @@ test "six tabs fit the narrowest window, and every button on them is a fingertip
             for t in ALL_TABS { assert b.shows(t.name()) }
         }
     }
+    // The last page is open, and its own key closes it.
+    b.press(.Char { ch: '6' })
+    assert b.app.tab is .Army
     b.press(.Char { ch: '6' })
     assert b.app.tab is .Quests
 }

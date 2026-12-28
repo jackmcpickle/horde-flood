@@ -60,7 +60,8 @@ priv fn Phone.keep(mut p: Phone, at: game.Instant) needs { std.sys.Fs, std.sys.C
 /// Two fingers around a point of the screen moved apart by `factor` since the last call. On the field it
 /// zooms as the wheel does, unless a card lies over it. The finger that came first must have been taken away.
 pub fn Phone.pinch(mut p: Phone, x: f32, y: f32, factor: f32) {
-    let field = game.field_width(p.w, p.h, p.app.tab)
+    if p.app.paged() { return }
+    let field = game.field_width(p.w, p.h)
     if !(factor > 0.0 && y < field * 4.0 / 3.0) { return }
     p.surface.window.input_with(mut p.app, .Wheel { x, y, dy: game.wheel_for(factor) }, game.draw, game.on)
 }

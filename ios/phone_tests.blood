@@ -49,7 +49,7 @@ test "two fingers zoom where they are, and only on the field" {
         assert p.app.field.camera.zoom == 1.0
         for wild in [0.0f32, -1.0, std.f32.NAN] { p.pinch(187.5, 100.0, wild) }
         assert p.app.field.camera.zoom == 1.0
-        let width = game.field_width(375.0, 667.0, .Army)
+        let width = game.field_width(375.0, 667.0)
         let (px, py) = game.pixel_at(150.0 - (375.0 - width) / 2.0, 100.0, width)
         let before = p.app.field.camera.to_world(px, py)
         p.pinch(150.0, 100.0, 1.6)
@@ -68,5 +68,17 @@ test "a pinch does nothing under a card" {
         let _ = p.surface.window.step_with(p.app, mut shell, ui.OutlineText {}, game.draw)
         p.pinch(187.5, 100.0, 2.0)
         assert p.app.field.camera.zoom == 1.0
+    }
+}
+
+test "two fingers on a page don't move the battle under it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let p = begin()
+        p.app.go(.Map)
+        p.pinch(150.0, 100.0, 1.6)
+        assert p.app.field.camera.zoom == 1.0
+        p.app.go(.Army)
+        p.pinch(150.0, 100.0, 1.6)
+        assert p.app.field.camera.zoom > 1.5
     }
 }

@@ -67,7 +67,7 @@ pub fn Errand.app(e: Errand) -> App needs { std.sys.Fs } {
     if e.card == "away" { a.pass(AWAY, SAMPLE_NOW + 7200) }
     if e.card == "prestige" { a.asked = .Some(.Prestige) }
     if e.card == "sound" { a.tuning = true }
-    a.tab = e.tab
+    a.go(e.tab)
     if e.zoom is .Some(z) { a.field.zoom_at(art.WIDTH.to_f32() / 2.0, art.HEIGHT.to_f32() / 2.0, z) }
     a
 }
@@ -113,12 +113,11 @@ pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.C
     if e.towers && flags.champions { a.side = .Towers }
     a.icons = icons(sh.core.host_handle())
     let scene = ui.Scene.new<Msg>(e.w, e.h)
-    let _ = a.field.paint(0.0)
-    upload(mut a, sh.core.host_handle(), mut scene)
+    if a.field.paint(0.0) { upload(mut a, sh.core.host_handle(), mut scene) }
     present(a, mut sh, mut scene, true)
     let costs: [Vec<u64>; 6] = [[], [], [], [], [], []]
     let battle = a.seed
-    let field_w = field_width(e.w, e.h, a.tab)
+    let field_w = field_width(e.w, e.h)
     let margin = std.f32.max(e.w - field_w, 0.0) / 2.0
     for n in 0..e.seconds * 60 {
         if e.save is .None {

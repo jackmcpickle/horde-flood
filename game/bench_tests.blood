@@ -103,7 +103,7 @@ fn Bench.shows(b: Bench, what: str) -> bool {
 /// Everything on the screen below the field, with its place.
 fn Bench.below(b: Bench) -> str {
     let out = ""
-    let top = field_width(400.0, 3000.0, b.app.tab) * 4.0 / 3.0
+    let top = if b.app.paged() { 0.0 } else { field_width(400.0, 3000.0) * 4.0 / 3.0 }
     for f in b.found() { if f.rect.y >= top { out.push("${f.name} at ${f.rect.x} ${f.rect.y} ${f.rect.w}\n") } }
     out
 }

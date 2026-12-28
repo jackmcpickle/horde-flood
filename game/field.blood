@@ -11,6 +11,8 @@ pub struct Field {
     priv stale: bool = true
     /// Seconds since the last paint, for effects that fade.
     priv unpainted: f32 = 0.0
+    /// A page lies over the field, so painting would be for nobody.
+    priv covered: bool = false
 }
 
 pub fn Field.new(move plan: rules.Plan) -> Field {
@@ -33,7 +35,7 @@ pub fn Field.step(mut f: Field) {
 /// the last call.
 pub fn Field.paint(mut f: Field, seconds: f32) -> bool {
     f.unpainted += seconds
-    if !f.stale { return false }
+    if !f.shows_change() { return false }
     f.stale = false
     if f.painter.len() == 0 { f.painter.push(art.Painter.new()) }
     f.painter[0].look(f.camera)
@@ -41,6 +43,12 @@ pub fn Field.paint(mut f: Field, seconds: f32) -> bool {
     f.unpainted = 0.0
     true
 }
+
+/// Whether painting now would show the player something new.
+fn Field.shows_change(f: Field) -> bool { f.stale && !f.covered }
+
+/// Whether a page hides the field from now on.
+pub fn Field.cover(mut f: Field, covered: bool) { f.covered = covered }
 
 /// Gives back the memory of the painter, which is most of what the game uses. The next paint makes another in
 /// a tenth of a second. Blood on the ground is lost, and nothing that counts.
