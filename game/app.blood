@@ -135,7 +135,8 @@ pub fn App.allow(mut a: App, flags: rules.Flags) {
         if a.tab is .Heroes { a.tab = .Army }
         a.side = .Skills
     }
-    a.reinforce()
+    // Heroes and towers join only when a battle is planned, so one that hasn't begun is planned again.
+    if a.field.battle.time == 0.0 { a.field.fight(a.player.profile.plan(a.seed)) } else { a.reinforce() }
     if !(a.lesson is .Done) { a.teach() }
 }
 

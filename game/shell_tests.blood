@@ -222,3 +222,23 @@ test "the game as it ships has heroes and towers, no taps, and a summoned hero m
     finish(mut a, .Cleared)
     assert a.field.battle.plan().heroes.len() == 1 && a.field.battle.plan().heroes[0].kind == owned[0]
 }
+
+test "heroes and towers saved in their slots stand in the first battle after a start" {
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        let a = wake(.Some(FOLDER))
+        a.allow(rules.SHIPPED)
+        // Level 20 of the first zone opens the towers.
+        for _ in 0..20u64 { let _ = a.player.profile.level_cleared() }
+        let hero = a.player.profile.summon_heroes(.One)?[0]
+        let tower = a.player.profile.summon_towers(.One)?[0]
+        a.player.profile.equip_hero(0, hero)?
+        a.player.profile.equip_tower(0, tower)?
+        keep(mut a, FOLDER)
+        let b = wake(.Some(FOLDER))
+        b.allow(rules.SHIPPED)
+        assert b.player.profile.hero_slots()[0] == .Some(hero) && b.player.profile.tower_slots()[0] == .Some(tower)
+        let plan = b.field.battle.plan()
+        assert plan.heroes.len() == 1 && plan.heroes[0].kind == hero
+        assert plan.towers.len() == 1 && plan.towers[0].kind == tower
+    }
+}
