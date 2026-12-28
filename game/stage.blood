@@ -126,8 +126,8 @@ priv fn boost(a: App, mut v: ui.View<Msg>) {
         return
     }
     v.row("boost", ui.Box { w: .Hug, h: .Fixed { pt: TOUCH }, align: .Center }) { mut v =>
-        let glass = v.style(ui.Style { corners: .Capsule, pad: ui.Insets.zero(), ..glass_style() })
-        v.col("pill", ui.Box { w: .Fixed { pt: BOOST_W }, h: .Fixed { pt: PILL_H }, align: .Center, justify: .Center, style: glass }) { mut v =>
+        let glass = ui.Style { corners: .Capsule, pad: ui.Insets.zero(), ..glass_style() }
+        v.col("pill", ui.Box { w: .Fixed { pt: BOOST_W }, h: .Fixed { pt: PILL_H }, align: .Center, justify: .Center, style: v.style(glass) }) { mut v =>
             v.text("what", "2x soldiers", v.style(text_style(TEXT_TINY, ui.FACE_MEDIUM, INK_DIM)))
             v.text("left", rules.fmt_time(std.f64.ceil(left)), v.style(count_style(TEXT_SMALL, INK)))
         }

@@ -97,7 +97,5 @@ pub fn Field.orcs_here(f: Field) -> u32 { f.run.battle.foes }
 pub fn Field.soldiers_here(f: Field) -> u32 { f.run.battle.soldiers }
 pub fn Field.orcs_left(f: Field) -> u32 { f.run.battle.left }
 pub fn Field.orcs_killed(f: Field) -> u32 { f.run.battle.killed }
-/// Orcs in the whole level.
-pub fn Field.orcs_all(f: Field) -> u32 { f.run.battle.plan().budget }
 pub fn Field.base_hp(f: Field) -> f32 { f.run.battle.base_hp }
 pub fn Field.base_full(f: Field) -> f32 { f.run.battle.plan().base_hp }
