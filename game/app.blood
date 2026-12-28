@@ -115,7 +115,7 @@ pub struct App {
 
 pub fn App.new(move player: Player, seed: u64) -> App {
     let field = Field.new(player.profile.plan(seed))
-    let a = App { player: move player, field: move field, seed, director: sound.Director.new(seed % 1_000_000_007) }
+    let a = App { player: move player, field: move field, seed, director: sound.Director.new(seed) }
     a.tune()
     a
 }
