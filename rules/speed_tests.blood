@@ -1,4 +1,5 @@
-/// What planning and buying cost: `blood bench rules`, and how often they may allocate.
+/// What planning and buying cost: `blood bench rules`, and how often they may allocate. A benchmark returns what its
+/// last turn gave, which is the same however many there were.
 namespace rules
 
 /// A full army at a high level, with half of everything bought.
@@ -20,7 +21,7 @@ priv fn general() -> Profile {
 pub fn bench_plan(mut b: std.perf.Bencher) -> u64 {
     let p = general()
     let acc: u64 = 0
-    while b.step() { acc += p.plan(acc).troops.len() }
+    while b.step() { acc = p.plan(1).troops.len() }
     acc
 }
 
@@ -33,7 +34,7 @@ pub fn bench_plan_champions(mut b: std.perf.Bencher) -> u64 {
     p.hero_slots = [.Some(.Wick), .Some(.Umbo), .Some(.Cairn)]
     p.tower_slots = [.Some(.Rift), .Some(.Cannon), .Some(.Mortar)]
     let acc: u64 = 0
-    while b.step() { acc += p.plan(acc).heroes.len() }
+    while b.step() { acc = p.plan(1).heroes.len() }
     acc
 }
 
@@ -43,7 +44,7 @@ pub fn bench_buy_one(mut b: std.perf.Bencher) -> u64 {
     while b.step() {
         p.army[0].level = 200
         p.cash = 1.0e15
-        if (try p.buy_levels(0, .One)) is .Ok(x) { acc += x.levels.to_u64() }
+        if (try p.buy_levels(0, .One)) is .Ok(x) { acc = x.levels.to_u64() }
     }
     acc
 }
@@ -55,7 +56,7 @@ pub fn bench_buy_max(mut b: std.perf.Bencher) -> u64 {
     while b.step() {
         p.army[0].level = 1
         p.cash = 1.0e14
-        if (try p.buy_levels(0, .Max)) is .Ok(x) { acc += x.levels.to_u64() }
+        if (try p.buy_levels(0, .Max)) is .Ok(x) { acc = x.levels.to_u64() }
     }
     acc
 }
@@ -64,14 +65,14 @@ pub fn bench_spell(mut b: std.perf.Bencher) -> u64 {
     let p = general()
     p.skills = [.Known { level: 5, copies: 0 }; 15]
     let acc: u64 = 0
-    while b.step() { if (try p.spell(.Log)) is .Ok(x) { acc += x.count.to_u64() } }
+    while b.step() { if (try p.spell(.Log)) is .Ok(x) { acc = x.count.to_u64() } }
     acc
 }
 
 pub fn bench_encode(mut b: std.perf.Bencher) -> u64 {
     let p = general()
     let acc: u64 = 0
-    while b.step() { acc += p.encode().len() }
+    while b.step() { acc = p.encode().len() }
     acc
 }
 

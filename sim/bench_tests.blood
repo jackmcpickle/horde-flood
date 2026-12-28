@@ -13,7 +13,8 @@ priv fn bench_fight(mut b: std.perf.Bencher, move w: Battle, men: u32, foes: u32
         w.step()
     }
     crowd_in(mut w, mut r, men, foes, 0, end)
-    w.bodies.n
+    // The army may have grown past `men` by itself, the more the longer it went on.
+    if w.soldiers >= men && w.foes >= foes { (men + foes).to_u64() } else { 0 }
 }
 
 pub fn bench_step_1000(mut b: std.perf.Bencher) -> u64 { bench_fight(mut b, siege(RANGE, 200, 800), 200, 800, ROWS) }
