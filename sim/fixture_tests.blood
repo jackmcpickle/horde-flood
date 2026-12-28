@@ -11,13 +11,13 @@ priv fn all_troops(rate: f32) -> Vec<rules.Troop> {
     [
         rules.Troop { kind: .Warrior, rate, stats: warrior() }
         rules.Troop { kind: .Archer, rate, stats: rules.Stats { attack: .Shot, hp: 12.0, damage: 4.0, interval: 0.85, aggro: 3.8, knockback: 0.15, pierce: 2, spread: 0.05, shot_speed: 10.0, mass: 0.9, ..s } }
-        rules.Troop { kind: .Wizard, rate, stats: rules.Stats { attack: .Lob, hp: 14.0, damage: 7.0, interval: 1.6, aggro: 3.4, splash: 0.55, knockback: 3.0, spread: 0.05, shot_speed: 6.0, ..s } }
-        rules.Troop { kind: .Grenadier, rate, stats: rules.Stats { attack: .Lob, hp: 16.0, damage: 7.0, interval: 1.5, aggro: 3.6, splash: 0.6, knockback: 4.5, spread: 0.12, shot_speed: 7.0, mass: 1.1, ..s } }
+        rules.Troop { kind: .Wizard, rate, stats: rules.Stats { attack: .Lob, hp: 14.0, damage: 7.0, interval: 1.6, aggro: 3.4, splash: 0.55, depth: 1.2, knockback: 3.0, spread: 0.05, shot_speed: 6.0, ..s } }
+        rules.Troop { kind: .Grenadier, rate, stats: rules.Stats { attack: .Lob, hp: 16.0, damage: 7.0, interval: 1.5, aggro: 3.6, splash: 0.6, depth: 2.0, knockback: 4.5, spread: 0.12, shot_speed: 7.0, mass: 1.1, ..s } }
         rules.Troop { kind: .Flamer, rate, stats: rules.Stats { attack: .Cone, hp: 20.0, damage: 3.1, interval: 0.15, aggro: 0.9, spread: 0.32, burns: true, mass: 1.3, ..s } }
         rules.Troop { kind: .Ninja, rate, stats: rules.Stats { attack: .Shot, hp: 14.0, damage: 2.45, interval: 0.75, aggro: 3.4, knockback: 0.12, pierce: 6, spread: 0.06, shot_speed: 9.0, mass: 0.9, ..s } }
         rules.Troop { kind: .Valkyrie, rate, stats: rules.Stats { attack: .Spin, hp: 45.0, damage: 7.7, reach: 0.1, aggro: 1.9, splash: 0.45, knockback: 0.35, mass: 2.0, ..s } }
         rules.Troop { kind: .Minigunner, rate, stats: rules.Stats { attack: .Shot, hp: 34.0, damage: 1.86, interval: 0.1, aggro: 2.5, knockback: 0.04, pierce: 2, spread: 0.1, shot_speed: 15.0, mass: 1.8, ..s } }
-        rules.Troop { kind: .Shocker, rate, stats: rules.Stats { attack: .Lob, hp: 16.0, damage: 2.75, interval: 1.8, aggro: 3.4, splash: 0.75, knockback: 0.12, spread: 0.1, shot_speed: 6.5, stun: 0.9, ..s } }
+        rules.Troop { kind: .Shocker, rate, stats: rules.Stats { attack: .Lob, hp: 16.0, damage: 2.75, interval: 1.8, aggro: 3.4, splash: 0.75, depth: 1.5, knockback: 0.12, spread: 0.1, shot_speed: 6.5, stun: 0.9, ..s } }
         rules.Troop { kind: .Sapper, rate, stats: rules.Stats { attack: .Suicide, hp: 20.0, damage: 27.0, interval: 0.2, aggro: 2.6, splash: 1.0, knockback: 7.0, ..s } }
     ]
 }
@@ -26,7 +26,7 @@ priv fn all_bands() -> Vec<rules.Band> {
     let big = rules.Stats { hp: 51.3, damage: 9.0, interval: 1.25, reach: 0.1, aggro: 3.0, knockback: 0.15, speed: 1.05, radius: 0.19, mass: 3.0 }
     [
         rules.Band { kind: .Orc, weight: 12.0, gold: 1.0, base_damage: 1.0, stats: grunt() }
-        rules.Band { kind: .Thrower, weight: 0.6, gold: 2.0, base_damage: 1.0, stats: rules.Stats { attack: .Lob, hp: 12.3, damage: 5.13, interval: 3.0, splash: 0.3, knockback: 0.8, spread: 0.1, shot_speed: 6.0, ..grunt() } }
+        rules.Band { kind: .Thrower, weight: 0.6, gold: 2.0, base_damage: 1.0, stats: rules.Stats { attack: .Lob, hp: 12.3, damage: 5.13, interval: 3.0, splash: 0.3, depth: 1.5, knockback: 0.8, spread: 0.1, shot_speed: 6.0, ..grunt() } }
         rules.Band { kind: .Brute, weight: 0.9, gold: 6.0, base_damage: 2.0, stats: big }
         rules.Band { kind: .Elite, weight: 0.08, gold: 40.0, base_damage: 5.0, stats: elite() }
     ]

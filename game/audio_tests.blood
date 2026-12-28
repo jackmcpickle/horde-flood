@@ -79,14 +79,18 @@ test "sound reaches the device, stops when nobody is there, and comes back" {
             answered = loud(c) > 0
         }
         assert answered
-        d.hush(true)
-        wire.send(mut d)
+        // Counted before asking, as the other thread may rest at once.
         let had = rests(c)
-        assert comes() { => rests(c) > had }
+        // A full wire drops what it is told, so it is told again until it has heard, as the game does every tick.
+        d.hush(true)
+        end = std.perf.now_ns() + PATIENCE
+        while rests(c) == had && std.perf.now_ns() < end { wire.send(mut d) }
+        assert rests(c) > had
         let still = pushed(c)
         d.hush(false)
-        wire.send(mut d)
-        assert comes() { => pushed(c) > still }
+        end = std.perf.now_ns() + PATIENCE
+        while pushed(c) == still && std.perf.now_ns() < end { wire.send(mut d) }
+        assert pushed(c) > still
         wire.close()
     }
     let_go(move c)

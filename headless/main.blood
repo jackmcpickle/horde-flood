@@ -1,12 +1,13 @@
 /// Plays without a window, as bots, and prints how it went.
 namespace headless
 
-priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune|check] [options]
+priv const HELP: str = r#"usage: bots [runs|maps|units|skills|tune|watch|check] [options]
   runs     whole runs: when each level was reached, and where the wall was
   maps     the same army at one level on every map
   units    how strong the orcs may get before Warriors with one other unit fail
   skills   the same for an army with one skill
   tune     how strong the orcs of each map may get before the same army fails
+  watch    what 3 soldiers a second of one kind do with their time, in one battle of the first seed
   check    whether levels 1 to 5 can be won on every map without a tap or a skill, and whether every
            policy gets past its wall; exits 1 if not
 options
@@ -24,6 +25,7 @@ options
   --scale X       multiplies the health and damage of all orcs (1)
   --shop          not runs: buys during the battle too, instead of fighting with the same army to the end
   --no-boost      never presses the free Boost, as the lazy policy doesn't either
+  --unpaid        like the reference without ads or purchases: no Boost, and crowns neither doubled nor blessed
   --warriors      buys only Warrior levels, whenever there is cash
   --chests        opens every chest
   --no-skills     casts nothing
@@ -34,7 +36,7 @@ options
 priv const LANES: u64 = 3
 
 @derive(Copy, Eq)
-enum Mode { Runs, Maps, Units, Skills, Tune, Check }
+enum Mode { Runs, Maps, Units, Skills, Tune, Watch, Check }
 
 @derive(Copy)
 struct Options {
@@ -81,9 +83,14 @@ fn parse(args: [str]) -> Options fails { BadUsage } {
             "units" => { o.mode = .Units }
             "skills" => { o.mode = .Skills }
             "tune" => { o.mode = .Tune }
+            "watch" => { o.mode = .Watch }
             "check" => { o.mode = .Check }
             "--shop" => { o.shop = true }
             "--no-boost" => { o.habits.boost = false }
+            "--unpaid" => {
+                o.habits.boost = false
+                o.habits.unpaid = true
+            }
             "--warriors" => { o.habits.unit = .Some(.Warrior) }
             "--chests" => { o.habits.chests = true }
             "--no-skills" => { o.habits.skills = false }
@@ -159,6 +166,7 @@ priv fn line(o: Options, job: u64) -> str {
     match o.mode {
         .Runs => runs_table(o, o.seed + job)
         .Check => check_line(o, job)
+        .Watch => watch_line(o, rules.SOLDIERS[job])
         .Maps => {
             let map = o.map ?? job.to_u32()
             let cells: Vec<str> = [hundredths(rules.map_flow(map))]
@@ -195,6 +203,16 @@ priv fn line(o: Options, job: u64) -> str {
 }
 
 priv fn Options.tune_levels(o: Options) -> Vec<u32> { if o.level is .Some(l) { [l] } else { [5, 8] } }
+
+/// Life in seconds, fights and standing about as shares of it, blows a soldier, orcs' worth of damage a blow, kills a soldier.
+priv fn watch_line(o: Options, s: rules.Soldier) -> str {
+    let w = watch(s, o.map ?? 0, o.level ?? 10, o.seed, 3.0 * o.wealth, o.limit, o.habits.scale)
+    let n = std.f64.max(w.soldiers, 1.0)
+    row(s.name(), [
+        if w.won { "yes" } else { "no" }, tenths(w.seconds), percent(w.line), tenths(w.lived / n), percent(w.fought / w.lived)
+        percent(w.idle / w.lived), tenths(w.blows / n), hundredths(w.dealt / std.f64.max(w.due, 1.0)), tenths(w.kills / n)
+    ])
+}
 
 priv const FAILED: str = "FAILS"
 
@@ -238,6 +256,7 @@ priv fn heading(o: Options) -> str {
         }
         .Check => row("", ["level $l" for l in 1..=5u32])
         .Maps => row("map", ["flow", "won", "broke", "seconds", "hurt", "killed"])
+        .Watch => row("unit", ["won", "seconds", "line", "life", "fights", "idle", "blows", "hits", "kills"])
         .Units | .Skills => {
             let cells: Vec<str> = if o.map is .Some(m) { ["map $m"] } else { ["map $m" for m in SAMPLE] }
             cells.push("mean")
@@ -257,7 +276,7 @@ priv fn jobs(o: Options) -> u64 {
         .Runs => o.seeds
         .Maps | .Tune => if o.map is .Some(_) { 1 } else { rules.MAPS.to_u64() }
         .Check => rules.MAPS.to_u64() + 2
-        .Units => rules.SOLDIERS.len()
+        .Units | .Watch => rules.SOLDIERS.len()
         .Skills => rules.SKILLS.len() + 1
     }
 }

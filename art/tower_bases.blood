@@ -1,0 +1,232 @@
+/// What the towers stand on. Each has a plinth of cut stone let into the rock, wider and richer with its rarity,
+/// so that it looks built there; what turns is drawn over it. A unit is half a world unit.
+namespace art
+
+/// Dull stone, bronze, blue steel, violet light, and gold with crimson.
+fn trim_of(kind: rules.Tower) -> u32 {
+    match kind.rarity() { .Common => 0x8a8e9c, .Uncommon => 0xd08c3c, .Rare => 0x5a9cec, .Legendary => 0xb070ff, .Mythic => 0xffc040 }
+}
+
+/// Half the width of a plinth.
+fn plinth_size(kind: rules.Tower) -> f32 {
+    match kind.rarity() { .Common => 0.98, .Uncommon => 1.04, .Rare => 1.12, .Legendary => 1.2, .Mythic => 1.32 }
+}
+
+/// Rubble at the foot, a course of blocks, and flagstones on top. Its light never turns.
+fn plinth(mut p: Pen, kind: rules.Tower, m: Pose, rubble: bool) {
+    let r = plinth_size(kind)
+    let fine = m.fine
+    let trim = trim_of(kind)
+    let n = kind.ix().to_u32()
+    p.coat = .Haze
+    p.alpha = 0.85
+    p.bar(-0.15, 0.0, 0.25, 0.2, r * 1.5, r * 1.5, 0x06070c)
+    p.solid()
+    // Loose stones where the masonry meets the rock.
+    for i in 0..(if rubble { 26u32 } else { 0 }) {
+        let k = n * 64 + i
+        let (s, c) = std.f32.sin_cos(i.to_f32() * 2.4 + chance(k) * 0.6)
+        // The first lie furthest out, under the rest, and are as dark as the rock.
+        let far = r * (1.24 - i.to_f32() * 0.011 - chance(k + 700) * 0.1)
+        // Out to a square with round corners.
+        let q = far / (c * c * c * c + s * s * s * s).sqrt().sqrt()
+        let size = 0.13 + chance(k + 90) * 0.17
+        p.turn(c * q * 0.92, s * q * 0.92, chance(k + 300) * 6.0)
+        p.quad([-size, -size * 0.7, size * 0.5, -size, size, size * 0.6, -size * 0.6, size * 0.9], if i < 10 { 0x20222e } else if i % 3 == 0 { 0x3a3e50 } else { 0x2c2f3e })
+    }
+    p.home()
+    let cut = r * 0.3
+    for i in 0..4u64 { p.dot((if i % 2 == 0 { -1.0f32 } else { 1.0 }) * (r - cut), (if i < 2 { -1.0f32 } else { 1.0 }) * (r - cut), cut, 0x565b70) }
+    p.quad([-r, -r + cut, r, -r + cut, r, r - cut, -r, r - cut], 0x565b70)
+    p.quad([-r + cut, -r, r - cut, -r, r - cut, r, -r + cut, r], 0x565b70)
+    p.paint()
+    // Joints between the blocks of the rim.
+    for i in 0..5u64 {
+        let at = (i.to_f32() - 2.0) * r * 0.42
+        for side in [-1.0f32, 1.0] {
+            p.rod(at, side * r * 0.82, at, side * r, 0.025, 0x2a2d3c)
+            p.rod(side * r * 0.82, at, side * r, at, 0.025, 0x2a2d3c)
+        }
+    }
+    p.solid()
+    let f = r * 0.8
+    p.quad([-f, -f + cut, f, -f + cut, f, f - cut, -f, f - cut], 0x70758a)
+    p.quad([-f + cut, -f, f - cut, -f, f - cut, f, -f + cut, f], 0x70758a)
+    p.paint()
+    p.block(-f + 0.06, -f + cut, f - 0.06, f - cut, 0x747990)
+    if fine {
+        for i in 0..4u64 {
+            let at = (i.to_f32() - 1.5) * f * 0.48
+            p.rod(-f + 0.1, at, f - 0.1, at, 0.016, 0x54586c)
+            p.rod(at, -f + 0.1, at, f - 0.1, 0.016, 0x54586c)
+        }
+    }
+    // The corners show what it cost.
+    p.solid()
+    if kind.rarity() == .Common { return }
+    for i in 0..4u64 {
+        let (x, y) = ((if i % 2 == 0 { -0.8f32 } else { 0.8 }) * r, (if i < 2 { -0.8f32 } else { 0.8 }) * r)
+        p.gloss = 0.7
+        p.dot(x, y, 0.17, trim)
+        p.gloss = 0.0
+        match kind.rarity() {
+            .Legendary => {
+                p.coat = .Haze
+                p.dot(x, y, 0.36, 0xa060ff)
+                p.paint()
+                p.dot(x, y, 0.08, 0xf4e8ff)
+                p.solid()
+            }
+            .Mythic => {
+                // A spire of gold with a red stone.
+                p.quad([x - 0.2, y, x, y - 0.2, x + 0.2, y, x, y + 0.2], 0xffd460)
+                p.quad([x * 0.94 - 0.1, y * 0.94, x * 0.94, y * 0.94 - 0.1, x * 0.94 + 0.1, y * 0.94, x * 0.94, y * 0.94 + 0.1], 0xe03048)
+            }
+            _ => {}
+        }
+    }
+    p.paint()
+    let e = r * 0.9
+    for side in [-1.0f32, 1.0] {
+        p.rod(-e + cut, side * e, e - cut, side * e, 0.045, trim)
+        p.rod(side * e, -e + cut, side * e, e - cut, 0.045, trim)
+    }
+    p.solid()
+}
+
+/// A round wall or ring of blocks.
+fn ring_of(mut p: Pen, r: f32, w: f32, n: u64, a: u32, b: u32) {
+    let step = std.f32.TAU / n.to_f32()
+    for i in 0..n {
+        let (s0, c0) = std.f32.sin_cos(i.to_f32() * step)
+        let (s1, c1) = std.f32.sin_cos((i + 1).to_f32() * step)
+        p.rod(c0 * r, s0 * r, c1 * r, s1 * r, w, if i % 2 == 0 { a } else { b })
+    }
+}
+
+/// The part that stands still. `rubble` joins it to the rock.
+pub fn tower_base(mut p: Pen, kind: rules.Tower, m: Pose, rubble: bool) {
+    plinth(mut p, kind, m, rubble)
+    let fine = m.fine
+    match kind {
+        .Archers => {
+            // A palisade: pointed logs round a platform of planks.
+            ring_of(mut p, 0.72, 0.13, 16, 0xa8713c, 0x8a5a2e)
+            p.dot(0.0, 0.0, 0.66, 0xb98a55)
+            planks(mut p, 0.55, fine)
+        }
+        .Ballista => {
+            p.block(-0.72, -0.72, 0.72, 0.72, 0xa8713c)
+            planks(mut p, 0.62, fine)
+            for i in 0..4u64 { p.dot((if i % 2 == 0 { -0.6f32 } else { 0.6 }), (if i < 2 { -0.6f32 } else { 0.6 }), 0.14, IRON) }
+        }
+        .RockSling => {
+            ring_of(mut p, 0.76, 0.15, 11, 0x9a9eac, 0x84889a)
+            p.dot(0.0, 0.0, 0.62, 0x8a6a48)
+            // Spare boulders.
+            for at in [(-0.78f32, 0.72f32, 0.2f32), (-0.52, 0.88, 0.17), (0.82, 0.7, 0.18)] { p.dot(at.0, at.1, at.2, 0x9aa0ae) }
+        }
+        .Cannon => {
+            ring_of(mut p, 0.74, 0.17, 12, 0xb4603c, 0x98492c)
+            p.dot(0.0, 0.0, 0.62, 0x5c4a44)
+            for i in 0..3u64 { p.dot(-0.86 + i.to_f32() * 0.2, 0.86, 0.12, 0x2c303e) }
+        }
+        .Mortar => {
+            p.block(-0.86, -0.5, 0.86, 0.5, 0x5c6478)
+            p.block(-0.5, -0.86, 0.5, 0.86, 0x5c6478)
+            ring_of(mut p, 0.66, 0.12, 8, 0x8a5030, 0xa8643a)
+        }
+        .RocketRack => {
+            p.dot(0.0, 0.0, 0.82, 0x4c5468)
+            p.dot(0.0, 0.0, 0.6, 0x3a4052)
+            p.paint()
+            for i in 0..8u64 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 0.7854)
+                p.rod(c * 0.62, s * 0.62, c * 0.78, s * 0.78, 0.06, if i % 2 == 0 { 0xffc23a } else { 0x2a2e3a })
+            }
+            p.solid()
+        }
+        .Gatling => {
+            ring_of(mut p, 0.82, 0.15, 14, 0x6c88b4, 0x5a749c)
+            p.dot(0.0, 0.0, 0.7, 0x3c465c)
+        }
+        .SwingingBall => {
+            p.dot(0.0, 0.0, 0.88, 0x5c6c8c)
+            p.dot(0.0, 0.0, 0.68, 0x46526c)
+            p.paint()
+            for i in 0..12u64 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 0.5236)
+                p.dot(c * 0.78, s * 0.78, 0.06, 0xb8ccec)
+            }
+            p.solid()
+        }
+        .Trebuchet => {
+            p.block(-0.95, -0.72, 0.95, 0.72, 0x8a5a34)
+            planks(mut p, 0.66, fine)
+            for side in [-1.0f32, 1.0] { p.rod(-0.9, side * 0.72, 0.9, side * 0.72, 0.12, 0x6c86ac) }
+        }
+        .StormCoil => {
+            p.dot(0.0, 0.0, 0.96, 0x4a3c74)
+            ring_of(mut p, 0.84, 0.13, 16, 0xc87a3c, 0xe8a04c)
+            p.dot(0.0, 0.0, 0.62, 0x3a2e60)
+        }
+        .StormOrb => {
+            p.dot(0.0, 0.0, 0.95, 0x3e4a86)
+            p.dot(0.0, 0.0, 0.76, 0x2a2c5c)
+            p.paint()
+            for i in 0..6u64 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 1.0472 + 0.5)
+                p.rod(c * 0.4, s * 0.4, c * 0.85, s * 0.85, 0.045, 0x7ab8ff)
+            }
+            p.solid()
+        }
+        .BurningGlass => {
+            ring_of(mut p, 0.88, 0.12, 24, 0xd8a03c, 0xf0c460)
+            p.dot(0.0, 0.0, 0.8, 0x5a3c78)
+            p.paint()
+            // The hours of a sundial.
+            for i in 0..12u64 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 0.5236)
+                p.rod(c * 0.6, s * 0.6, c * 0.72, s * 0.72, if i % 3 == 0 { 0.055 } else { 0.03 }, 0xffe08a)
+            }
+            p.solid()
+        }
+        .DragonPerch => {
+            // A crag bound in gold.
+            for i in 0..8u32 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 0.7854)
+                p.dot(c * 0.72, s * 0.72, 0.36 + chance(i + 40) * 0.1, if i % 2 == 0 { 0x4a3a44 } else { 0x5c4852 })
+            }
+            p.dot(0.0, 0.0, 0.7, 0x6c5460)
+            ring_of(mut p, 0.62, 0.07, 18, 0xffc040, 0xe0982c)
+        }
+        .Rift => {
+            ring_of(mut p, 0.98, 0.19, 12, 0x2c2238, 0x3e3050)
+            p.paint()
+            for i in 0..12u64 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 0.5236 + 0.26)
+                p.rod(c * 0.94, s * 0.94, c * 1.06, s * 1.06, 0.05, if i % 2 == 0 { 0xff5aa8 } else { 0xffc040 })
+            }
+            p.solid()
+            p.dot(0.0, 0.0, 0.82, 0x1a1024)
+        }
+        .StoneFist => {
+            p.dot(0.0, 0.0, 1.08, 0x9a8a78)
+            ring_of(mut p, 0.96, 0.13, 10, 0xb8a890, 0xa09078)
+            p.dot(0.0, 0.0, 0.74, 0x3a3038)
+            p.coat = .Haze
+            p.dot(0.0, 0.0, 0.72, 0xffa030)
+            p.solid()
+        }
+    }
+}
+
+/// Boards, seen as lines.
+fn planks(mut p: Pen, w: f32, fine: bool) {
+    p.paint()
+    for i in 0..(if fine { 6u64 } else { 3 }) {
+        let y = ((i.to_f32() + 0.5) / (if fine { 6.0f32 } else { 3.0 }) - 0.5) * 2.0 * w
+        p.rod(-w * 0.95, y, w * 0.95, y, 0.022, 0x6c4424)
+    }
+    p.solid()
+}

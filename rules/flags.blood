@@ -6,6 +6,9 @@ namespace rules
 pub struct Flags {
     /// Taps that strike orcs, and the Heavy Hand upgrade. Waiting for balance and feel.
     pub taps: bool = false
-    /// Heroes, towers, medals and tower tokens. Waiting for the battle and the pictures.
+    /// Heroes, towers, medals and tower tokens. Shipped; the flag goes once they are balanced.
     pub champions: bool = false
 }
+
+/// What players get, on every device.
+pub const SHIPPED: Flags = Flags { champions: true }

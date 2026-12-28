@@ -15,6 +15,8 @@ pub struct Habits {
     skills: bool = true
     /// Keeps the free Boost running.
     boost: bool = true
+    /// Spends only the crowns that the reference pays without an ad or a purchase.
+    unpaid: bool = false
     /// Opens the chest whenever it comes.
     chests: bool = false
     shops: bool = true
@@ -39,6 +41,8 @@ pub struct Bot {
     ready: [u64; 15]
     /// Falls of the base since the last level reached for the first time in this run.
     losses: u32 = 0
+    /// Crowns that an unpaid player would not have.
+    gifts: u64 = 0
 }
 
 /// How one battle went.
@@ -154,7 +158,11 @@ pub fn Bot.walled(me: Bot) -> bool { me.p.crowns_due() > 0 && me.losses >= me.ha
 pub fn Bot.again(mut me: Bot) -> u64 {
     let zone = me.p.zones_open()
     let got = if zone == me.p.zone() { me.p.prestige() ?? 0 } else { me.p.travel(zone) ?? 0 }
-    spend_crowns(mut me.p, me.habits.taps > 0)
+    if me.habits.unpaid {
+        let free = 2 * (if me.p.has(.DoubleCrowns) { 2 } else { 1 }) * (if me.p.has(.TripleCrowns) { 3 } else { 1 })
+        me.gifts += got - got / free
+    }
+    spend_crowns(mut me.p, me.habits.taps > 0, me.gifts)
     me.losses = 0
     me.began = me.ticks
     got

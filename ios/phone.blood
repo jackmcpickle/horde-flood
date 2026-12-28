@@ -18,7 +18,7 @@ pub linear struct Phone {
 /// the first picture.
 pub fn Phone.open(dir: str) -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Speaker } {
     let app = game.wake(.Some(dir.clone()))
-    app.allow(rules.Flags {})
+    app.allow(rules.SHIPPED)
     app.fingers = true
     app.tune()
     let home: Option<str> = if app.save_trouble.is_empty() { .Some(dir.clone()) } else { .None }

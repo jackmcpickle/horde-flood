@@ -18,7 +18,7 @@ priv fn hero(k: u64, form: rules.Form, damage: f32, health: f32) -> rules.Champi
     let role = match k % 3 {
         0 => rules.Stats { attack: .Melee, damage: 0.7, hp: 1.6, interval: 0.9, aggro: 2.2, splash: 0.35, knockback: 1.2, speed: 1.55, ..s }
         1 => rules.Stats { attack: .Shot, damage: 1.6, hp: 0.6, interval: 1.1, aggro: 4.4, knockback: 0.8, pierce: 2, speed: 1.5, ..s }
-        _ => rules.Stats { attack: .Lob, damage: 1.0, hp: 1.0, interval: 1.4, aggro: 4.0, splash: 0.5, knockback: 3.0, speed: 1.5, ..s }
+        _ => rules.Stats { attack: .Lob, damage: 1.0, hp: 1.0, interval: 1.4, aggro: 4.0, splash: 0.5, depth: 1.5, knockback: 3.0, speed: 1.5, ..s }
     }
     role.damage *= damage * 7.2 * GROWN[k / 3]
     role.hp *= health * 7.2 * GROWN[k / 3]
@@ -113,7 +113,7 @@ priv fn to_the_front(mut b: Battle) {
     b.step()
     for g in mut b.guns { g.clock = 3.0 }
     for h in 0..b.leaders.len() {
-        let p = centre(b.ground.gates[h * 3].to_u64())
+        let p = centre(b.ground.gates[h * 2].to_u64())
         b.bodies.x[b.leaders[h].at] = p.x
         b.bodies.y[b.leaders[h].at] = p.y + 1.0
     }

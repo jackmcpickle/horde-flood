@@ -28,6 +28,8 @@ pub struct Stats {
     aggro: f32 = 1.6
     /// Radius of a blast, spin or cleave; 0 hits one target.
     splash: f32 = 0.0
+    /// How far behind the nearest enemy a lob may look for a thick pack.
+    depth: f32 = 0.0
     knockback: f32 = 0.0
     pierce: u32 = 1
     /// Projectiles per attack.

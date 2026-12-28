@@ -26,6 +26,11 @@ pub fn foe(mut p: Pen, kind: rules.Foe, m: Pose) {
 fn back(mut p: Pen, m: Pose, w: f32, deep: f32, skin: u32, hide: u32) {
     p.turn(0.0, 0.0, m.sway())
     p.rod(0.0, -w, 0.0, w, deep, skin)
+    if !m.fine {
+        // From afar: one dark back with light along the shoulders, and no more.
+        p.rod(-0.2, -w * 0.5, -0.2, w * 0.5, deep * 0.72, hide)
+        return
+    }
     p.rod(-0.18, -w * 0.45, -0.18, w * 0.45, deep * 0.8, hide)
     if m.fine {
         p.paint()
@@ -38,12 +43,26 @@ fn back(mut p: Pen, m: Pose, w: f32, deep: f32, skin: u32, hide: u32) {
     }
 }
 
+/// A colour a third of the way to pale yellow.
+fn lighter(color: u32) -> u32 {
+    let (r, g, b) = ((color >> 16) & 255, (color >> 8) & 255, color & 255)
+    (((r * 2 + 240) / 3) << 16) | (((g * 2 + 255) / 3) << 8) | ((b * 2 + 150) / 3)
+}
+
 /// A green head: ears out wide, jaw forward, tusks.
 fn head(mut p: Pen, m: Pose, x: f32, r: f32, skin: u32) {
     p.home()
+    if !m.fine {
+        // From afar a head has to be one clear, light dot in front of the back.
+        p.gloss = 0.5
+        p.bar(x + 0.12, 0.0, x + r * 0.5 + 0.12, 0.0, r * 1.2, r * 0.95, lighter(skin))
+        p.gloss = 0.0
+        return
+    }
     p.bar(x - 0.05, -r * 0.8, x - r * 0.6, -r * 1.6, r * 0.28, r * 0.08, skin)
     p.bar(x - 0.05, r * 0.8, x - r * 0.6, r * 1.6, r * 0.28, r * 0.08, skin)
-    p.bar(x, 0.0, x + r * 0.45, 0.0, r, r * 0.72, skin)
+    // The skull catches the light, so that each can be counted in the press.
+    p.bar(x, 0.0, x + r * 0.45, 0.0, r, r * 0.72, lighter(skin))
     p.paint()
     p.rod(x + r * 0.95, -r * 0.42, x + r * 1.25, -r * 0.5, r * 0.13, BONE)
     p.rod(x + r * 0.95, r * 0.42, x + r * 1.25, r * 0.5, r * 0.13, BONE)
@@ -77,6 +96,7 @@ fn orc(mut p: Pen, m: Pose) {
         p.solid()
     }
     head(mut p, m, 0.12, 0.38, PALE_GREEN)
+    if !m.fine { return }
     p.bar(-0.05, 0.0, -0.42, 0.0, 0.14, 0.07, 0x221c18)
 }
 

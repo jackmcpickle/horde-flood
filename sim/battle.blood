@@ -170,6 +170,8 @@ pub struct Battle {
     stats: Vec<rules.Stats>
     shots: Vec<Shot>
     drops: Vec<Drop>
+    /// How many drops for orcs will land in each cell or one beside it.
+    falling: Vec<u16>
     casts: Vec<Cast>
     casts_made: u32 = 0
     /// Seconds left of the skills that work on everybody.
@@ -222,7 +224,7 @@ pub fn Battle.new(move plan: rules.Plan) -> Battle {
         load: Vec.filled<f32>(CELLS, 1.0), even: move even, home: move home,
         events: Vec.with_capacity<Event>(MAX_BODIES * 2), early: Vec.with_capacity<Event>(MAX_FX * 2),
         bodies: Bodies.new(), grid: Grid.new(), crowd: Crowd.new(), stats: move stats,
-        shots: Vec.with_capacity<Shot>(MAX_SHOTS), drops: Vec.with_capacity<Drop>(MAX_DROPS),
+        shots: Vec.with_capacity<Shot>(MAX_SHOTS), drops: Vec.with_capacity<Drop>(MAX_DROPS), falling: Vec.filled<u16>(CELLS, 0),
         leaders: move leaders, guns: move guns, crafts: Vec.with_capacity<Craft>(MAX_CRAFTS), auras: Vec.with_capacity<Aura>(MAX_CRAFTS),
         rays: rays(), casts: Vec.with_capacity<Cast>(MAX_CASTS), squads: Vec.with_capacity<Spot>(MAX_CASTS), scene: Scene.new(),
     }

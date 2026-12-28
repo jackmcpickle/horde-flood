@@ -68,7 +68,8 @@ pub fn Near.figure(
     }
     let id = n.close.id(kind, facing, walk, strike)
     if !n.close.ready(id) {
-        if n.spent > BAKE_A_PAINT {
+        // Few heroes and towers, and all eyes on them: they needn't wait for the crowd.
+        if n.spent > (if kind >= HERO { BAKE_A_PAINT * 3 / 2 } else { BAKE_A_PAINT }) {
             n.stand_ins += 1
             let cel = n.far_cel(kind, facing, walk, strike)
             blit_grown(mut dst, clip, n.far.store, cel, x, y, t, SIZES[n.size], mut n.row)
