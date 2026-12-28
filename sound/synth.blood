@@ -32,7 +32,7 @@ pub fn hz(midi: f32) -> f32 { 440.0 * std.f32.exp((midi - 69.0) * 0.057762265) }
 @derive(Copy)
 pub struct Dice { s: u32 }
 
-pub fn Dice.new(seed: u64) -> Dice { Dice { s: ((seed * 7919 + 77003) % 4294967291).to_u32() | 1 } }
+pub fn Dice.new(seed: u64) -> Dice { Dice { s: ((seed % 4294967291 * 7919 + 77003) % 4294967291).to_u32() | 1 } }
 
 @overflow(wrap) @inline
 pub fn Dice.bits(mut d: Dice) -> u32 {

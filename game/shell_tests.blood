@@ -242,3 +242,15 @@ test "heroes and towers saved in their slots stand in the first battle after a s
         assert plan.towers.len() == 1 && plan.towers[0].kind == tower
     }
 }
+
+test "a game begun at any moment starts and plays" {
+    // The seed is the wall clock in nanoseconds, which careless sums overflow.
+    verify.property(seed: 77, trials: 24) { mut t =>
+        let wall = t.uint_span(0, 7_000_000_000_000_000_000)
+        let now = wall / 1_000_000_000
+        let a = App.new(Player.new(wall, now), wall)
+        a.allow(rules.SHIPPED)
+        for _ in 0..10u64 { a.pass(0.034, now + 1) }
+        a.fighting() && a.field.battle.time > 0.2
+    }
+}

@@ -186,7 +186,7 @@ static void play(NSString *folder) {
     NSString *level = [box find:@"Level 6"].accessibilityLabel;
     [box tap:buy];
     check(level && ![[box find:@"Level 6"].accessibilityLabel isEqual:level], @"a tap on the button buys a level");
-    CGPoint tab = [box middle:@"Skills"];
+    CGPoint tab = [box middle:@"Arsenal"];
     [box tap:tab];
     check([box find:@"Summon"] != nil, @"a tap on a tab opens its panel");
     CGFloat top = [box middle:@"Summon"].y;

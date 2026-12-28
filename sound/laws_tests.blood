@@ -170,3 +170,35 @@ test "the director's laws notice an end told twice, and cues that don't wait the
     verify.breaks("end told twice", director_law(.Echo), .{}).assert_caught()
     verify.breaks("no waiting", director_law(.Greedy), .{}).assert_caught()
 }
+
+/// Seeds of every size: small ones, moments in nanoseconds since 1970, and anything at all.
+priv fn any_seed(mut t: std.Tape) -> u64 {
+    match t.pick(3) {
+        0 => t.pick(1000)
+        1 => 1_700_000_000_000_000_000 + t.uint_span(0, 7_000_000_000_000_000_000)
+        _ => t.draw<u64>()
+    }
+}
+
+/// `seed * 7919 + 77003` in the ring of the dice, by doubling, where no sum can come near 2^64.
+priv fn dice_twin(seed: u64) -> u32 {
+    let m: u64 = 4294967291
+    let sum: u64 = 77003
+    let part = seed % m
+    let times: u64 = 7919
+    while times > 0 {
+        if times % 2 == 1 { sum = (sum + part) % m }
+        part = part * 2 % m
+        times /= 2
+    }
+    sum.to_u32() | 1
+}
+
+/// The mistake that ended games begun by the real clock, but going round instead of trapping.
+@overflow(wrap)
+priv fn careless(seed: u64) -> u32 { ((seed * 7919 + 77003) % 4294967291).to_u32() | 1 }
+
+test "dice can be thrown from any seed, a moment of the real clock too" {
+    verify.compare<u64, u32>(.{ name: "dice", seed: 31, trials: 400 }, { mut t: std.Tape => any_seed(mut t) }, { s: u64 => Dice.new(s).s }, { s: u64 => dice_twin(s) })
+    verify.breaks("a sum that runs over", verify.check_compare<u64, u32>(.{ name: "careless dice", seed: 31, trials: 400 }, { mut t: std.Tape => any_seed(mut t) }, { s: u64 => careless(s) }, { s: u64 => dice_twin(s) }), .{}).assert_caught()
+}
