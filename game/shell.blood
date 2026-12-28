@@ -1,5 +1,5 @@
-/// The live window: reads the clocks, runs the battle at its fixed step, paints when something
-/// changed, and saves. It sleeps on the display's own tick, and does next to nothing out of sight.
+/// The live window: paints and presents when something changed. It sleeps on the display's own tick, and does next
+/// to nothing out of sight. Also the clocks, and reading and writing the save.
 namespace game
 
 priv const FRAME_WAIT_MS: u64 = 100
@@ -37,29 +37,33 @@ pub fn minutes_ahead(here: std.time.DateTime, utc: std.time.DateTime) -> i64 {
     days * 1440 + (here.time.hour.to_i64() - utc.time.hour.to_i64()) * 60 + here.time.minute.to_i64() - utc.time.minute.to_i64()
 }
 
-priv fn beginning() -> App needs { std.sys.Clock } {
+priv fn beginning(flags: rules.Flags) -> App needs { std.sys.Clock } {
     let seed = std.sys.Clock.wall().ns.to_u64()
-    let a = App.new(Player.new(seed, today()), seed)
+    let player = Player.new(seed, today())
+    player.profile.set_flags(flags)
+    let a = App.new(move player, seed)
     a.teach()
     a
 }
 
-/// Reads the save, and pays the player for the time since.
-pub fn wake(dir: Option<str>) -> App needs { std.sys.Fs, std.sys.Clock } {
+/// Reads the save, and pays the player for the time since. The save says nothing of `flags`, and the first battle
+/// goes by them.
+pub fn wake(dir: Option<str>, flags: rules.Flags) -> App needs { std.sys.Fs, std.sys.Clock } {
     let .Some(home) = dir else {
-        let a = beginning()
+        let a = beginning(flags)
         a.save_trouble = NO_HOME
         return a
     }
     try {
-        let .Some(saved) = load(home, { bytes => Player.from_save(bytes) is .Some(_) })? else { return beginning() }
-        let .Some(player) = Player.from_save(saved.profile) else { return beginning() }
+        let .Some(saved) = load(home, { bytes => Player.from_save(bytes) is .Some(_) })? else { return beginning(flags) }
+        let .Some(player) = Player.from_save(saved.profile) else { return beginning(flags) }
+        player.profile.set_flags(flags)
         let a = App.new(move player, std.sys.Clock.wall().ns.to_u64())
         a.pass(AWAY, today())
         a
     } catch {
         std.sys.IoError { path, .. } => {
-            let a = beginning()
+            let a = beginning(flags)
             a.save_trouble = cant_read(path)
             a
         }
@@ -80,45 +84,28 @@ pub fn play(dir: Option<str>, flags: rules.Flags, hushed: bool) -> u8 needs { ui
     let sh = ui.Window.open(WINDOW_W, WINDOW_H, "Horde Flood", .Dark, .Standard { min_w_pt: WINDOW_MIN_W, min_h_pt: WINDOW_MIN_H })
     if !sh.is_open() { return 2 }
     defer sh.close()
-    let a = wake(dir)
-    a.allow(flags)
-    a.hushed = hushed
-    a.tune()
-    // If the save couldn't be read, saving over it could destroy it.
-    let home: Option<str> = if a.save_trouble.is_empty() { dir.clone() } else { .None }
-    let wire = Wire.open()
-    live(mut sh, mut a, home, mut wire)
-    wire.close()
+    let s = Session.open(dir, flags)
+    s.app.hushed = hushed
+    s.app.tune()
+    live(mut sh, mut s)
+    s.close()
     0
 }
 
-/// Plays in `sh` until it closes, saving to `home` if there is one, and tells `wire` what it sounds like.
-pub fn live(mut sh: ui.Window, mut a: App, home: Option<str>, mut wire: Wire) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+/// Plays in `sh` until it closes.
+pub fn live(mut sh: ui.Window, mut s: Session) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
     let scene = ui.Scene.new<Msg>(WINDOW_W, WINDOW_H)
     let events: [ui.engine.HostEvent; 32] = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
-    a.icons = icons(sh.core.host_handle())
-    let watch = Watch.start(now())
-    show(mut a, mut sh, mut scene, 0.0)
+    s.app.icons = icons(sh.core.host_handle())
+    show(mut s.app, mut sh, mut scene, 0.0)
     while true {
         for e in mut events { e.kind = 0 }
-        let wait = if watch.seen { FRAME_WAIT_MS } else { UNSEEN_WAIT_MS }
-        if !sh.poll_inputs_with(wait, mut events, mut scene, mut a, ui.OutlineText {}, draw, on) { break }
+        let wait = if s.seen() { FRAME_WAIT_MS } else { UNSEEN_WAIT_MS }
+        if !sh.poll_inputs_with(wait, mut events, mut scene, mut s.app, ui.OutlineText {}, draw, on) { break }
         let ticked = false
         for e in events { if e.kind == ui.engine.EV_TICK { ticked = true } }
-        let at = now()
-        let turn = watch.turn(ticked, at)
-        if a.director.air.hush == watch.seen { a.director.hush(!watch.seen) }
-        if turn.seconds is .Some(seconds) {
-            a.pass(seconds, today())
-            show(mut a, mut sh, mut scene, std.f64.min(seconds, AWAY).to_f32())
-        }
-        wire.send(mut a.director)
-        if home is .Some(dir) && (turn.save || a.save_now) {
-            keep(mut a, dir)
-            watch.kept(at)
-        }
+        if s.turn(ticked) is .Some(seconds) { show(mut s.app, mut sh, mut scene, seconds) }
     }
     // Closing a window that was out of sight still pays for the time it was.
-    a.pass(watch.leave(now()), today())
-    if home is .Some(dir) { keep(mut a, dir) }
+    s.leave()
 }

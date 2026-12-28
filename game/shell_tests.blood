@@ -5,7 +5,7 @@ priv const HOUR: i64 = 3_600_000_000_000
 
 test "progress survives closing and opening the game" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
-        let a = wake(.Some(FOLDER))
+        let a = wake(.Some(FOLDER), rules.SHIPPED)
         assert a.player.profile.cash() == 0.0 && a.player.profile.level() == 1 && a.save_trouble.is_empty()
         a.player.profile.killed(.Orc, 1234.5)
         a.player.profile.level_cleared()
@@ -13,17 +13,17 @@ test "progress survives closing and opening the game" {
         a.save_now = true
         keep(mut a, FOLDER)
         assert !a.save_now && a.save_trouble.is_empty()
-        let again = wake(.Some(FOLDER))
+        let again = wake(.Some(FOLDER), rules.SHIPPED)
         assert again.player.profile.cash() == 1234.5 && again.player.profile.level() == 2 && again.player.auto
     }
 }
 
 test "the first minute's hints are for a new game only" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
-        let a = wake(.Some(FOLDER))
+        let a = wake(.Some(FOLDER), rules.SHIPPED)
         assert a.lesson is .Zoom
         keep(mut a, FOLDER)
-        assert wake(.Some(FOLDER)).lesson is .Done
+        assert wake(.Some(FOLDER), rules.SHIPPED).lesson is .Done
     }
 }
 
@@ -65,7 +65,7 @@ test "days turn at the player's midnight, also across the date line" {
 }
 
 test "without a home the game still plays, and says why it can't save" {
-    provide { std.sys.MemFs, std.sys.Clock.Test } { assert wake(.None).save_trouble.contains("no home folder") }
+    provide { std.sys.MemFs, std.sys.Clock.Test } { assert wake(.None, rules.SHIPPED).save_trouble.contains("no home folder") }
 }
 
 test "a failed save is shown, and a later one that works clears it" {
@@ -83,7 +83,7 @@ test "a save that can't be reached is reported, not replaced by a new game" {
         // A file stands where the folder should be.
         std.sys.Fs.make_dir_all("/home")?
         std.sys.Fs.write(FOLDER, [1])?
-        assert wake(.Some(FOLDER)).save_trouble.contains("nothing will be saved")
+        assert wake(.Some(FOLDER), rules.SHIPPED).save_trouble.contains("nothing will be saved")
     }
 }
 
@@ -198,11 +198,11 @@ test "closing the window saves, and pays for the time since the last frame" {
         // Nothing new to paint, for the painter's sprites take seconds in a test build. HORDE_SMOKE paints.
         a.field.stale = false
         assert sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
-        let wire = Wire.deaf()
-        live(mut sh, mut a, .Some(FOLDER), mut wire)
-        wire.close()
-        assert a.field.run.battle.time > 0.0 && a.icons.len() == icon_count()
-        assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
+        let s = Session { app: move a, watch: Watch.start(now()), wire: Wire.deaf(), home: .Some(FOLDER) }
+        live(mut sh, mut s)
+        assert s.app.field.run.battle.time > 0.0 && s.app.icons.len() == icon_count()
+        s.close()
+        assert wake(.Some(FOLDER), rules.SHIPPED).player.profile.cash() == 42.0
     }
 }
 
@@ -223,8 +223,7 @@ test "the game as it ships has heroes and towers, no taps, and a summoned hero m
 
 test "heroes and towers saved in their slots stand in the first battle after a start" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
-        let a = wake(.Some(FOLDER))
-        a.allow(rules.SHIPPED)
+        let a = wake(.Some(FOLDER), rules.SHIPPED)
         // Level 20 of the first zone opens the towers.
         for _ in 0..20u64 { let _ = a.player.profile.level_cleared() }
         let hero = a.player.profile.summon_heroes(.One)?[0]
@@ -232,8 +231,7 @@ test "heroes and towers saved in their slots stand in the first battle after a s
         a.player.profile.equip_hero(0, hero)?
         a.player.profile.equip_tower(0, tower)?
         keep(mut a, FOLDER)
-        let b = wake(.Some(FOLDER))
-        b.allow(rules.SHIPPED)
+        let b = wake(.Some(FOLDER), rules.SHIPPED)
         assert b.player.profile.hero_slots()[0] == .Some(hero) && b.player.profile.tower_slots()[0] == .Some(tower)
         let plan = b.field.run.battle.plan()
         assert plan.heroes.len() == 1 && plan.heroes[0].kind == hero

@@ -2,14 +2,10 @@
 namespace ios
 
 pub linear struct Phone {
-    priv app: game.App
+    priv play: game.Session
     priv surface: ui.ios.Surface<game.Msg>
-    priv watch: game.Watch
-    priv wire: game.Wire
     /// As the phone said last.
     priv unplugged: bool = false
-    /// Where the save goes, or nothing if saving could destroy one that couldn't be read.
-    priv home: Option<str>
     priv w: f32 = 0.0
     priv h: f32 = 0.0
 }
@@ -17,19 +13,15 @@ pub linear struct Phone {
 /// Reads the save in `dir` and pays for the time since. No sound is made before the first tick, and so not before
 /// the first picture.
 pub fn Phone.open(dir: str) -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Speaker } {
-    let app = game.wake(.Some(dir.clone()))
-    app.allow(rules.SHIPPED)
-    app.fingers = true
-    app.tune()
-    let home: Option<str> = if app.save_trouble.is_empty() { .Some(dir.clone()) } else { .None }
-    let surface = ui.ios.Surface.new<game.Msg>(1024, .Dark)
-    Phone { app: move app, surface: move surface, watch: game.Watch.start(game.now()), wire: game.Wire.open(), home: move home }
+    let play = game.Session.open(.Some(dir.clone()), rules.SHIPPED)
+    play.app.fingers = true
+    Phone { play: move play, surface: ui.ios.Surface.new<game.Msg>(1024, .Dark) }
 }
 
 /// Lets go of everything, once the sound has faded.
 pub fn Phone.close(move p: Phone) {
-    let Phone { wire, .. } = move p
-    wire.close()
+    let Phone { play, .. } = move p
+    play.close()
 }
 
 /// A touch, a new size or a tick of the display. Only the last two draw, to the native surface `host`. Says
@@ -39,21 +31,10 @@ pub fn Phone.event(mut p: Phone, host: u64, e: ui.engine.HostEvent) -> bool need
         p.w = e.a.to_f32() / 16.0
         p.h = e.b.to_f32() / 16.0
     }
-    ui.ios.route_with(mut p.surface.window, mut p.app, e, game.draw, game.on)
+    ui.ios.route_with(mut p.surface.window, mut p.play.app, e, game.draw, game.on)
     if e.kind == ui.engine.EV_RESIZE { p.show(host, 0.0) }
-    if e.kind == ui.engine.EV_TICK { p.tick(host) }
+    if e.kind == ui.engine.EV_TICK { if p.play.turn(true) is .Some(seconds) { p.show(host, seconds) } }
     p.surface.window.is_dragging()
-}
-
-priv fn Phone.tick(mut p: Phone, host: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
-    let at = game.now()
-    let turn = p.watch.turn(true, at)
-    if turn.seconds is .Some(seconds) {
-        p.app.pass(seconds, game.today())
-        p.show(host, std.f64.min(seconds, game.AWAY).to_f32())
-    }
-    p.wire.send(mut p.app.director)
-    if turn.save || p.app.save_now { p.keep(at) }
 }
 
 /// What the phone says about sound.
@@ -69,44 +50,31 @@ pub struct Hearing {
 
 /// Does as the phone says. A volume that the player touches after pulling the headphones out counts for more.
 pub fn Phone.sound(mut p: Phone, h: Hearing) {
-    if h.unplugged != p.unplugged { p.app.hushed = h.unplugged }
+    if h.unplugged != p.unplugged { p.play.app.hushed = h.unplugged }
     p.unplugged = h.unplugged
-    p.app.guest = h.guest
-    p.app.tune()
-    p.app.director.hush(!h.on)
-    // No tick comes while the game is out of sight, so this can't wait for one.
-    if !h.on { p.wire.send(mut p.app.director) }
+    p.play.app.guest = h.guest
+    p.play.app.tune()
+    p.play.listen(h.on)
 }
 
 priv fn Phone.show(mut p: Phone, host: u64, seconds: f32) needs { ui.WindowHost } {
-    if p.app.icons.is_empty() { p.app.icons = game.icons(host) }
-    if p.app.field.paint(seconds) { game.upload(mut p.app, host, mut p.surface.window) }
-    p.surface.frame_with(p.app, host, game.draw)
-}
-
-priv fn Phone.keep(mut p: Phone, at: game.Instant) needs { std.sys.Fs, std.sys.Clock } {
-    if p.home is .Some(dir) {
-        game.keep(mut p.app, dir)
-        p.watch.kept(at)
-    }
+    if p.play.app.icons.is_empty() { p.play.app.icons = game.icons(host) }
+    if p.play.app.field.paint(seconds) { game.upload(mut p.play.app, host, mut p.surface.window) }
+    p.surface.frame_with(p.play.app, host, game.draw)
 }
 
 /// Two fingers around a point of the screen moved apart by `factor` since the last call. On the field it
 /// zooms as the wheel does, unless a card lies over it. The finger that came first must have been taken away.
 pub fn Phone.pinch(mut p: Phone, x: f32, y: f32, factor: f32) {
-    if p.app.paged() { return }
+    if p.play.app.paged() { return }
     let field = game.field_width(p.w, p.h)
     if !(factor > 0.0 && y < field * 4.0 / 3.0) { return }
-    p.surface.window.input_with(mut p.app, .Wheel { x, y, dy: game.wheel_for(factor) }, game.draw, game.on)
+    p.surface.window.input_with(mut p.play.app, .Wheel { x, y, dy: game.wheel_for(factor) }, game.draw, game.on)
 }
 
 /// The player looks elsewhere. The phone may end the game without another word, so everything is kept now.
 /// The next tick pays for the time until then.
-pub fn Phone.leave(mut p: Phone) needs { std.sys.Fs, std.sys.Clock } {
-    let at = game.now()
-    p.app.pass(p.watch.leave(at), game.today())
-    p.keep(at)
-}
+pub fn Phone.leave(mut p: Phone) needs { std.sys.Fs, std.sys.Clock } { p.play.leave() }
 
 /// The phone is short of memory.
-pub fn Phone.slim(mut p: Phone) { p.app.field.forget() }
+pub fn Phone.slim(mut p: Phone) { p.play.app.field.forget() }

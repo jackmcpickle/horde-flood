@@ -1,0 +1,69 @@
+/// A game being played, from reading its save to writing the last one. The window on a Mac and the phone both live
+/// through this. They bring the input, say when they can be seen or heard, and show the pictures.
+namespace game
+
+pub linear struct Session {
+    pub app: App
+    priv watch: Watch
+    priv wire: Wire
+    /// Where the save goes, or nothing if saving could destroy one that couldn't be read.
+    priv home: Option<str>
+    /// The player can't listen now.
+    priv deaf: bool = false
+}
+
+/// Reads the save in `dir`, pays the player for the time since, and starts the sound. Without `dir`, or if the save
+/// can't be read, the game plays and says why it saves nothing.
+pub fn Session.open(dir: Option<str>, flags: rules.Flags) -> Session needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, Output, Speaker } {
+    let app = wake(dir, flags)
+    let home: Option<str> = if app.save_trouble.is_empty() { dir.clone() } else { .None }
+    Session { app: move app, watch: Watch.start(now()), wire: Wire.open(), home: move home }
+}
+
+/// The host woke, perhaps because the display `ticked`. Lets the time pass, passes on the sound, and saves when it
+/// is time. Returns the seconds to show in a new picture, or nothing if none is due.
+pub fn Session.turn(mut s: Session, ticked: bool) -> Option<f32> needs { std.sys.Fs, std.sys.Clock } {
+    let at = now()
+    let turn = s.watch.turn(ticked, at)
+    if turn.seconds is .Some(seconds) { s.app.pass(seconds, today()) }
+    s.pass_sound()
+    if turn.save || s.app.save_now { s.keep(at) }
+    if turn.seconds is .Some(seconds) { .Some(std.f64.min(seconds, AWAY).to_f32()) } else { .None }
+}
+
+/// Whether anybody can see the game, as far as the display tells.
+pub fn Session.seen(s: Session) -> bool { s.watch.seen }
+
+/// Whether the player can listen now. It takes effect at once, for no turn may come while the game is out of sight.
+pub fn Session.listen(mut s: Session, on: bool) {
+    s.deaf = !on
+    s.pass_sound()
+}
+
+/// A game that is out of sight or can't be listened to is silent.
+priv fn Session.pass_sound(mut s: Session) {
+    let hush = s.deaf || !s.watch.seen
+    if s.app.director.air.hush != hush { s.app.director.hush(hush) }
+    s.wire.send(mut s.app.director)
+}
+
+priv fn Session.keep(mut s: Session, at: Instant) needs { std.sys.Fs, std.sys.Clock } {
+    if s.home is .Some(dir) {
+        keep(mut s.app, dir)
+        s.watch.kept(at)
+    }
+}
+
+/// The player looks elsewhere, maybe for good: pays for the time until now, and saves. The next turn goes on from
+/// here.
+pub fn Session.leave(mut s: Session) needs { std.sys.Fs, std.sys.Clock } {
+    let at = now()
+    s.app.pass(s.watch.leave(at), today())
+    s.keep(at)
+}
+
+/// Lets go of the sound, once it has faded. It saves nothing: `leave` comes first.
+pub fn Session.close(move s: Session) {
+    let Session { wire, .. } = move s
+    wire.close()
+}

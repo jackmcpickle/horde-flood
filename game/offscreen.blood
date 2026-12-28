@@ -68,8 +68,8 @@ pub fn errand() -> Option<Errand> needs { std.sys.Env } {
 }
 
 /// The state that an errand begins with.
-pub fn Errand.app(e: Errand) -> App needs { std.sys.Fs } {
-    let a = if e.save is .Some(dir) { provide { Still } { wake(.Some(dir.clone())) } } else { App.new(if e.sample { sample_player() } else { Player.new(1, SAMPLE_NOW) }, 1) }
+pub fn Errand.app(e: Errand, flags: rules.Flags) -> App needs { std.sys.Fs } {
+    let a = if e.save is .Some(dir) { provide { Still } { wake(.Some(dir.clone()), flags) } } else { App.new(if e.sample { sample_player() } else { Player.new(1, SAMPLE_NOW) }, 1) }
     if !e.sample && e.save is .None { a.teach() }
     if e.card == "away" { a.pass(AWAY, SAMPLE_NOW + 7200) }
     if e.card == "prestige" { a.asked = .Some(.Prestige) }
@@ -116,7 +116,7 @@ pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.C
     let sh = ui.Window.open(e.w, e.h, "Horde Flood", .Dark, .Headless {})
     if !sh.is_open() { return 2 }
     defer sh.close()
-    let a = e.app()
+    let a = e.app(flags)
     if e.sample && flags.champions { enlist(mut a.player.profile) }
     a.allow(flags)
     a.side = e.side

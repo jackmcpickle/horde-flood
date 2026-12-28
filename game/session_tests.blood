@@ -1,0 +1,121 @@
+/// The life of an open game, the same on a Mac and on a phone: what is kept, when, and who hears it.
+namespace game
+
+priv const HOUSE: str = "/home/session"
+
+/// No thread is had for the sound here.
+layer Unplugged: Output {
+    fn wait() -> i32 { -1 }
+    fn push(_lr: [f32]) { () }
+    fn rest() { () }
+}
+
+/// Lets `ms` go by, a tick of the display every 50.
+priv fn watch_on(mut s: Session, ms: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Clock.TestControl } {
+    for _ in 0..ms / 50 {
+        std.sys.Clock.TestControl.advance(std.time.millis(50))
+        let _ = s.turn(true)
+    }
+}
+
+/// The cash in the save, if there is one.
+priv fn banked() -> Option<f64> needs { std.sys.Fs, std.sys.Clock } {
+    let a = wake(.Some(HOUSE), rules.SHIPPED)
+    if a.lesson is .Done { .Some(a.player.profile.cash()) } else { .None }
+}
+
+test "a game that dies without a word has lost no more than twenty seconds" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+        let s = Session.open(.Some(HOUSE), rules.SHIPPED)
+        s.app.player.profile.killed(.Orc, 42.0)
+        watch_on(mut s, 19_000)
+        assert banked() is .None
+        watch_on(mut s, 1_100)
+        assert (banked() ?? 0.0) >= 42.0
+        // And again, twenty seconds after that.
+        s.app.player.profile.killed(.Orc, 1000.0)
+        watch_on(mut s, 20_000)
+        assert (banked() ?? 0.0) >= 1042.0
+        s.close()
+    }
+}
+
+test "what is worth keeping is kept at the next tick" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+        let s = Session.open(.Some(HOUSE), rules.SHIPPED)
+        s.app.player.profile.killed(.Orc, 42.0)
+        s.app.save_now = true
+        watch_on(mut s, 50)
+        assert banked() == .Some(42.0) && !s.app.save_now
+        s.close()
+    }
+}
+
+test "leaving keeps everything, and the time until coming back is paid once" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+        let s = Session.open(.Some(HOUSE), rules.SHIPPED)
+        s.app.player.profile.killed(.Elite, 1.0e6)
+        watch_on(mut s, 1000)
+        s.leave()
+        assert (banked() ?? 0.0) >= 1.0e6 && s.app.player.profile.offline_cash() == 0.0
+        std.sys.Clock.TestControl.advance(std.time.millis(3_600_000))
+        let _ = s.turn(true)
+        let away = s.app.player.profile.offline_cash()
+        assert away > 0.0
+        watch_on(mut s, 1000)
+        assert s.app.player.profile.offline_cash() == away
+        s.close()
+    }
+}
+
+test "a save that can't be read is never written over, however long the game goes on" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+        std.sys.Fs.make_dir_all("/home")?
+        std.sys.Fs.write(HOUSE, [1])?
+        let s = Session.open(.Some(HOUSE), rules.SHIPPED)
+        assert s.app.save_trouble.contains("nothing will be saved")
+        s.app.save_now = true
+        watch_on(mut s, 21_000)
+        s.leave()
+        s.close()
+        assert std.sys.Fs.read(HOUSE)? == [1]
+    }
+}
+
+test "a game opens with the flags it is given" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+        for flags in [rules.SHIPPED, rules.Flags { taps: true }] {
+            // A new game, and one from a save.
+            for _ in 0..2u64 {
+                let s = Session.open(.Some(HOUSE), flags)
+                assert s.app.champions() == flags.champions && s.app.player.profile.flags().taps == flags.taps
+                assert (s.app.field.run.battle.plan().tap.max_hits > 0) == flags.taps
+                s.leave()
+                s.close()
+            }
+            std.sys.Fs.remove("${HOUSE}/save.dat")?
+        }
+    }
+}
+
+test "nobody hears a game that is out of sight or that they can't listen to" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+        let s = Session.open(.Some(HOUSE), rules.SHIPPED)
+        watch_on(mut s, 100)
+        assert s.seen() && !s.app.director.air.hush
+        s.listen(false)
+        watch_on(mut s, 100)
+        // A tick doesn't bring the sound back.
+        assert s.app.director.air.hush
+        s.listen(true)
+        assert !s.app.director.air.hush
+        std.sys.Clock.TestControl.advance(std.time.millis(600))
+        assert s.turn(false) is .None
+        assert !s.seen() && s.app.director.air.hush
+        s.listen(true)
+        assert s.app.director.air.hush
+        watch_on(mut s, 50)
+        assert s.seen() && !s.app.director.air.hush
+        s.close()
+    }
+}
