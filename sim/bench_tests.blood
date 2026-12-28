@@ -19,5 +19,7 @@ priv fn bench_fight(mut b: std.perf.Bencher, move w: Battle, men: u32, foes: u32
 pub fn bench_step_1000(mut b: std.perf.Bencher) -> u64 { bench_fight(mut b, siege(RANGE, 200, 800), 200, 800, ROWS) }
 pub fn bench_step_6000(mut b: std.perf.Bencher) -> u64 { bench_fight(mut b, siege(RANGE, 1200, 4800), 1200, 4800, ROWS) }
 pub fn bench_step_10000(mut b: std.perf.Bencher) -> u64 { bench_fight(mut b, siege(RANGE, 1200, 8800), 1200, 8800, ROWS) }
+/// The same crowd with the three heroes and the three towers that have the most to work out.
+pub fn bench_champions_6000(mut b: std.perf.Bencher) -> u64 { bench_fight(mut b, siege_of(RANGE, 1200, 4800, true), 1200, 4800, ROWS) }
 /// Every orc is packed above the neck of the hourglass, against a line that holds it.
 pub fn bench_jam_6000(mut b: std.perf.Bencher) -> u64 { bench_fight(mut b, jam(1200, 4800), 1200, 4800, NECK) }

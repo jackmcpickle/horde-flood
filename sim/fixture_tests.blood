@@ -88,8 +88,17 @@ priv fn crowd_in(mut b: Battle, mut r: Rng, men: u32, foes: u32, top: u64, end: 
 }
 
 /// A battle that goes on for ever at the same size: nobody dies, and whoever gets through is replaced.
-priv fn siege(map: u32, men: u32, foes: u32) -> Battle {
+priv fn siege(map: u32, men: u32, foes: u32) -> Battle { siege_of(map, men, foes, false) }
+
+/// With three heroes and three towers, or without.
+priv fn siege_of(map: u32, men: u32, foes: u32, led: bool) -> Battle {
     let b = endless(map, 1.0)
+    if led {
+        // Asha's and Wick's lines, Merrin's hawk and darts; the orb's and the cannon's lines, the rift's pull.
+        let heroes = [rules.Champion { cooldown: 2.0, ..hero(k, .Third, 40.0, 1.0e9) } for k in [13u64, 1, 4]]
+        let p = b.plan.clone()
+        b = Battle.new(rules.Plan { heroes: move heroes, towers: [turret(3, 0, 40.0), turret(10, 1, 40.0), turret(13, 2, 40.0)], ..p })
+    }
     let r = Rng.new(3)
     crowd(mut b, mut r, men, foes)
     move b
