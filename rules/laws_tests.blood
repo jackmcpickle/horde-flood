@@ -227,12 +227,18 @@ priv fn slow_damage(p: Profile) -> f64 {
     sum
 }
 
+/// `forgetful` plants a mistake: the army's stars are left out of the sum.
+priv fn damage_adds_up(mut t: std.Tape, forgetful: bool) -> bool {
+    let p = someone(mut t)
+    for _ in 0..t.pick(60) { let _ = try act(mut p, mut t) }
+    let slow = slow_damage(p)
+    let tap = slow * 0.4 * p.value(.HeavyHand)
+    if forgetful { for i in 0..p.army.len() { p.army[i].level = std.num.min(p.army[i].level, STAR_LEVELS - 1) } }
+    near(p.army_damage(), slow, 1.0e-5) && near(p.tap().damage.to_f64(), tap, 1.0e-5)
+}
+
 test "Army Damage agrees with adding it up by hand" {
-    verify.property(seed: 14, trials: 60, name: "army damage") { mut t =>
-        let p = someone(mut t)
-        for _ in 0..t.pick(60) { let _ = try act(mut p, mut t) }
-        near(p.army_damage(), slow_damage(p), 1.0e-5) && near(p.tap().damage.to_f64(), slow_damage(p) * 0.4 * p.value(.HeavyHand), 1.0e-5)
-    }
+    verify.property(seed: 14, trials: 60, name: "army damage") { mut t => damage_adds_up(mut t, false) }
 }
 
 test "every law catches the mistakes planted for it" {
@@ -243,6 +249,8 @@ test "every law catches the mistakes planted for it" {
     }
     let free = verify.check(.{ seed: 12, trials: 200, shrink_replays: 0, name: "paid" }) { mut t => levels_are_paid(mut t, .FreeLevels) }
     verify.breaks("FreeLevels", free, .{}).assert_caught()
+    let starless = verify.check(.{ seed: 14, trials: 60, shrink_replays: 0, name: "army damage" }) { mut t => damage_adds_up(mut t, true) }
+    verify.breaks("stars forgotten", starless, .{}).assert_caught()
     let short = verify.check_compare<Pile, u32>(
         .{ name: "max", seed: 13, trials: 300, shrink_replays: 0 }
         { mut t: std.Tape => some_pile(mut t) }

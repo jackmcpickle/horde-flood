@@ -66,7 +66,14 @@ test "even a forged save gives an error or a profile that can play" {
 }
 
 test "any bytes at all give an error" {
-    verify.property(seed: 24, trials: 200, name: "noise") { mut t => (try Profile.decode(t.bytes(200))).is_err() }
+    verify.property(seed: 24, trials: 200, name: "noise") { mut t =>
+        let noise = t.bytes(200)
+        // Half of it looks like a save at first, or it would never get past the first line.
+        if t.bool() { return (try Profile.decode(noise)).is_err() }
+        let dressed = std.bytes.of_str("horde-flood 1\n")
+        for b in noise { dressed.push(b) }
+        (try Profile.decode(dressed)).is_err()
+    }
     assert (try Profile.decode("")).err() == .Some(.NotASave)
     assert (try Profile.decode("horde-flood 1\n")).err() == .Some(.Damaged)
     assert (try Profile.decode(sealed("horde-flood x\n"))).err() == .Some(.Damaged)
