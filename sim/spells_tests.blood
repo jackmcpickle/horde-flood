@@ -227,3 +227,29 @@ test "nothing counts once the battle is over" {
     b.step()
     assert b.events.is_empty() && b.casts.is_empty()
 }
+
+test "when the battle is over, shots, flames and skills run out, and nobody is hurt any more" {
+    let b = packed(50.0)
+    let _ = put_man(mut b, 1, 7.0, 10.6)
+    for kind in ALL_SKILLS { b.cast(rules.Spell { seconds: fmin(spell(kind, 5.0).seconds, 1.0), ..spell(kind, 5.0) }) }
+    run(mut b, 6)
+    b.hurt(0, Hit { from: MIDDLE, fire: 2.0, heat: 5.0 })
+    b.shots.push(Shot { kind: .Archer, at: Spot { x: 7.0, y: 10.4 }, vel: Spot { x: 0.0, y: -10.0 }, life: 0.45, pierce: 9, hit: Hit { from: MIDDLE, damage: 500.0 } })
+    assert !b.casts.is_empty() && !b.drops.is_empty()
+    b.outcome = .Cleared
+    let killed = b.killed
+    let foes = b.foes
+    let health = harm(b, 50.0)
+    let y = b.shots[0].at.y
+    b.step()
+    // The arrow flies on.
+    assert b.shots.is_empty() || b.shots[0].at.y < y
+    for _ in 0..250u64 {
+        b.step()
+        for e in b.events { assert !(e is .Kill { .. } | .BaseHit { .. }) }
+    }
+    assert b.shots.is_empty() && b.drops.is_empty() && b.casts.is_empty()
+    assert b.killed == killed && b.foes == foes && harm(b, 50.0) == health
+    for i in 0..b.bodies.n { assert b.bodies.fire[i] <= 0.0 && b.bodies.cold[i] <= 0.0 && b.bodies.stun[i] <= 0.0 }
+    assert b.rage == 0.0 && b.haunt == 0.0 && b.outcome is .Cleared
+}

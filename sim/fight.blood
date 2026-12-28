@@ -38,6 +38,7 @@ fn Battle.show(mut b: Battle, e: Event) {
 fn Battle.think(mut b: Battle) {
     b.rage = fmax(b.rage - DT, 0.0)
     b.haunt = fmax(b.haunt - DT, 0.0)
+    let fighting = b.outcome is .Fighting
     for i in 0..b.bodies.n {
         b.crowd.wx[i] = 0.0
         b.crowd.wy[i] = 0.0
@@ -61,7 +62,7 @@ fn Battle.think(mut b: Battle) {
             b.bodies.cold[i] = fmax(b.bodies.cold[i] - DT, 0.0)
             continue
         }
-        b.act(i)
+        if fighting { b.act(i) }
     }
 }
 
@@ -212,9 +213,9 @@ fn Battle.burst(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit) {
     b.show(.Blast { x: at.x, y: at.y, radius })
 }
 
-/// The one way to lose health. Orcs that are down or frozen take double.
+/// The one way to lose health, while the battle lasts. Orcs that are down or frozen take double.
 fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
-    if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 { return }
+    if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 || !(b.outcome is .Fighting) { return }
     let helpless = b.bodies.foe[i] && (b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0)
     b.bodies.hp[i] -= if helpless { h.damage * 2.0 } else { h.damage }
     if h.force > 0.0 { b.shove(i, h.from, h.force) }

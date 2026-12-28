@@ -142,18 +142,18 @@ pub fn Battle.step(mut b: Battle) {
     if b.outcome is .Fighting {
         b.pour()
         b.muster()
-        b.grid.sort(b.bodies)
-        b.grid.look(b.down.ways, false)
-        b.grid.look(b.down.ways, true)
-        b.think()
-        b.fly()
-        b.land()
-        b.conjure()
     } else {
-        // The dust settles, and nobody strikes any more.
-        b.crowd.halt(b.bodies.n)
-        b.grid.sort(b.bodies)
+        // Whoever is still in the air stays there.
+        b.squads.clear()
     }
+    b.grid.sort(b.bodies)
+    b.grid.look(b.down.ways, false)
+    b.grid.look(b.down.ways, true)
+    // Once it is over nobody strikes and nobody can be hurt, but shots, skills and flames run their course.
+    b.think()
+    b.fly()
+    b.land()
+    b.conjure()
     b.crowd.jostle(mut b.bodies, b.grid, b.ground)
     b.bury()
     b.reroute()
