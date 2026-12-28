@@ -191,7 +191,7 @@ test "closing the window saves, and pays for the time since the last frame" {
         a.field.stale = false
         assert sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
         live(mut sh, mut a, .Some(FOLDER))
-        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len()
+        assert a.field.battle.time > 0.0 && a.icons.len() == rules.SOLDIERS.len() + rules.SKILLS.len() + rules.HEROES.len() + rules.TOWERS.len()
         assert wake(.Some(FOLDER)).player.profile.cash() == 42.0
     }
 }

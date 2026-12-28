@@ -20,6 +20,15 @@ priv fn finished() -> Profile {
     p.chests = CHESTS_A_DAY
     p.chest_wait = CHEST_SECONDS
     p.boost = BOOST_FULL
+    p.medals = MAX_TREASURE
+    p.tokens = MAX_TREASURE
+    p.honoured = p.cleared.clone()
+    p.heroes = [.Some(HeroCard { level: MAX_HERO_LEVEL, copies: MAX_COPIES }); 15]
+    p.towers = [.Some(TowerCard { copies: MAX_COPIES }); 15]
+    p.hero_summons = MAX_TREASURE
+    p.tower_summons = MAX_TREASURE
+    p.hero_slots = [.Some(.Asha), .Some(.Cairn), .Some(.Nerys)]
+    p.tower_slots = [.Some(.Rift), .None, .Some(.StoneFist)]
     p
 }
 
@@ -36,10 +45,15 @@ test "a player at the end of everything can save, load and play on" {
     let p = finished()
     assert impossible(p) == .None
     assert Profile.decode(p.encode())? == p
+    p.set_flags(Flags { champions: true })
     let plan = p.plan(1)
     for t in plan.troops { assert t.stats.damage > 0.0 && t.stats.damage < 1.1e30 && t.stats.hp < 1.1e30 }
     for b in plan.bands { assert b.gold <= MAX_CASH && b.stats.hp < 1.1e30 }
     assert plan.tap.damage < 1.1e30
+    for c in plan.heroes { assert c.stats.damage > 0.0 && c.power < 1.1e30 && c.stats.hp < 1.1e30 }
+    for t in plan.towers { assert t.power > 0.0 && t.power < 1.1e30 }
+    p.summon_heroes(.Ten)?
+    p.summon_towers(.Ten)?
     p.level_cleared()
     p.killed(.Elite, plan.bands[0].gold)
     p.prestige()?
@@ -129,5 +143,64 @@ test "a single unit on offer survives a save" {
     for bad in ["one", "one Sapper Archer", "two Sapper", "Sapper", "one Knight"] {
         let forged = sealed(body_of(p.encode()).replace("offer one Sapper", "offer $bad"))
         assert (try Profile.decode(forged)).err() == .Some(.Invalid { key: "offer" })
+    }
+}
+
+test "no save can hold a hero or a tower that no summons brought" {
+    assert impossible(commander()) == .None
+    let p = commander()
+    p.medals = MAX_TREASURE + 1
+    assert impossible(p) == .Some("medals")
+    let p = commander()
+    p.tokens = MAX_TREASURE + 1
+    assert impossible(p) == .Some("tokens")
+    let p = commander()
+    p.honoured[0] = 21
+    assert impossible(p) == .Some("honoured")
+    p.honoured = [0, 0, 0]
+    assert impossible(p) == .Some("honoured")
+    for bad in [card(0, 1), card(19, 1), HeroCard { copies: 2 }, HeroCard { copies: MAX_COPIES + 1 }] {
+        let p = commander()
+        p.heroes[Hero.Wick.ix()] = .Some(bad)
+        assert impossible(p) == .Some("heroes")
+    }
+    let p = commander()
+    p.hero_summons = MAX_TREASURE + 1
+    assert impossible(p) == .Some("hero_summons")
+    let p = commander()
+    p.tower_summons = MAX_TREASURE + 1
+    assert impossible(p) == .Some("tower_summons")
+    for bad in [4u32, MAX_COPIES + 1] {
+        let p = commander()
+        p.towers[Tower.Cannon.ix()] = .Some(TowerCard { copies: bad })
+        assert impossible(p) == .Some("towers")
+    }
+    let slots: [Vec<Option<Hero>>; 4] = [[], [.Some(.Asha)], [.Some(.Wick), .Some(.Wick)], [.None, .None, .None, .None]]
+    for bad in slots {
+        let p = commander()
+        p.hero_slots = bad.clone()
+        assert impossible(p) == .Some("hero_slots")
+    }
+    let spots: [Vec<Option<Tower>>; 4] = [[], [.Some(.Rift)], [.Some(.Cannon), .None, .Some(.Cannon)], [.None, .None, .None, .None]]
+    for bad in spots {
+        let p = commander()
+        p.tower_slots = bad.clone()
+        assert impossible(p) == .Some("tower_slots")
+    }
+}
+
+/// If this has to change, saves with heroes stop loading. See the same test for version 1 in save_tests.blood.
+test "the lines of heroes and towers read the same for ever" {
+    let p = commander()
+    p.set_flags(Flags {})
+    let text = p.encode()
+    let lines = "medals 4000\ntokens 3000\nhonoured 20 0\nhero_summons 9\nheroes - 5:1 - - - - - - - - - 20:6 - - -\nhero_slots 11 1\ntower_summons 5\ntowers - - - 3 - - - - - - - - - - 0\ntower_slots 14 - 3\nsum "
+    assert text.contains(lines) && Profile.decode(text)? == p
+    for (from, to, key) in [
+        ("heroes - 5", "heroes 5", "heroes"), ("heroes - 5:1", "heroes - 5", "heroes"), ("towers - -", "towers -", "towers"), ("towers - -", "towers - x", "towers")
+        ("hero_slots 11", "hero_slots 15", "hero_slots"), ("tower_slots 14", "tower_slots 15", "tower_slots"), ("medals 4000", "medals -4", "medals")
+    ] {
+        let forged = sealed(body_of(text).replace(from, to))
+        assert (try Profile.decode(forged)).err() == .Some(.Invalid { key: key.clone() })
     }
 }

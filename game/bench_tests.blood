@@ -116,3 +116,19 @@ fn Bench.taps(b: Bench) -> Vec<(f32, f32)> {
 }
 
 fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.01 }
+
+/// The sample player with heroes and towers.
+fn sample_leader() -> Player {
+    let p = sample_player()
+    enlist(mut p.profile)
+    p
+}
+
+/// That player on a tab, in a window so tall that every row shows.
+fn Bench.leader(tab: Tab, side: Side) -> Bench {
+    let a = App.new(sample_leader(), 1)
+    a.player.auto = false
+    a.tab = tab
+    a.side = side
+    Bench.over(move a, 400.0, 6000.0)
+}

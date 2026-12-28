@@ -1,0 +1,158 @@
+/// Heroes and towers against docs/balance.md. `table_row`, `cell`, `plain` and `near` live in tables_tests.blood
+/// and curves_tests.blood.
+namespace rules
+
+priv fn rarity_word(r: Rarity) -> str {
+    match r { .Common => "Common", .Uncommon => "Uncommon", .Rare => "Rare", .Legendary => "Legendary", .Mythic => "Mythic" }
+}
+
+priv fn role_word(r: Role) -> str { match r { .Front => "Front", .Ranged => "Ranged", .Area => "Area" } }
+
+test "every hero has the numbers of the balance table" {
+    let table = [
+        "| Tamsin | Shieldbearer | Front | Common | 6 | 2.5 | 1.05 | 3 | 5 | 6 | 1.6 |  |"
+        "| Wick | Siege Bow | Ranged | Common | 6 | 3 | 0 | 5 | 5 | 4.5 | 1.5 |  |"
+        "| Dunmore | Keg Roller | Area | Common | 7 | 2.6 | 1.1 | 4.2 | 5 | 6 | 1.5 |  |"
+        "| Isolde | Whirling Blade | Front | Uncommon | 7 | 1 | 0.75 | 3 | 5 | 4 | 1.4 |  |"
+        "| Merrin | Hawk Keeper | Ranged | Uncommon | 10 | 1 | 0 | 4.5 | 7 | 2 | 1.5 | yes |"
+        "| Pell | Net Caster | Area | Uncommon | 8 | 1.2 | 0.95 | 4 | 5 | 2 | 3 |  |"
+        "| Anselm | Hammer Monk | Front | Rare | 8 | 2.2 | 1 | 2.5 | 7 | 5 | 1.5 | yes |"
+        "| Fuse | Powder Archer | Ranged | Rare | 7 | 2.5 | 0.9 | 4.8 | 5 | 5.5 | 1.5 |  |"
+        "| Cinder | Fire Whip | Area | Rare | 7 | 1.8 | 2.2 | 3 | 5 | 2.5 | 1.5 |  |"
+        "| Ragna | Axe Thrower | Front | Legendary | 7 | 1 | 0.6 | 3.6 | 5 | 2.5 | 1.5 |  |"
+        "| Linnet | Forest Scout | Ranged | Legendary | 6.5 | 2.2 | 0 | 5.5 | 5 | 3 | 1.5 |  |"
+        "| Umbo | Drum Shaman | Area | Legendary | 10 | 1.2 | 1.6 | 4 | 8 | 4 | 1.5 | yes |"
+        "| Cairn | Walking Stone | Front | Mythic | 9 | 3 | 1.3 | 3.8 | 5 | 7.5 | 1.5 |  |"
+        "| Asha | Snake Charmer | Ranged | Mythic | 8 | 1 | 0 | 5.5 | 5 | 4 | 1.5 |  |"
+        "| Nerys | Tide Caller | Area | Mythic | 9 | 1 | 1.1 | 4.5 | 5 | 7 | 1.5 |  |"
+    ]
+    for i in 0..HEROES.len() {
+        let h = HEROES[i]
+        let r = h.row()
+        let cells: Vec<str> = [h.name(), r.title.clone(), role_word(r.role), rarity_word(h.rarity()), plain(r.cooldown), plain(r.power)]
+        for x in [r.radius, r.range, r.seconds, r.knock, r.stun] { cells.push(cell(x)) }
+        cells.push(if r.aura { "yes" } else { "" })
+        assert h.ix() == i && table_row(cells) == table[i]
+    }
+}
+
+test "every role has the body of the balance table" {
+    let table = [
+        "| Front | 0.7 | 1.6 | Melee | 0.9 | 2.2 | 0.35 | 1.2 | 1 | 1.55 |"
+        "| Ranged | 1.6 | 0.6 | Shot | 1.1 | 4.4 | 0 | 0.8 | 2 | 1.5 |"
+        "| Area | 1 | 1 | Lob | 1.4 | 4 | 0.5 | 3 | 1 | 1.5 |"
+    ]
+    let roles: [Role; 3] = [.Front, .Ranged, .Area]
+    for i in 0..roles.len() {
+        let s = roles[i].stats()
+        let attack = match s.attack { .Melee => "Melee", .Shot => "Shot", .Lob => "Lob", _ => "?" }
+        let row: Vec<str> = [role_word(roles[i]), cell(s.damage), cell(s.hp), attack, cell(s.interval), cell(s.aggro), cell(s.splash), cell(s.knockback), "${s.pierce}", cell(s.speed)]
+        assert table_row(row) == table[i]
+        assert s.radius == 0.26 && s.mass == 6.4 && s.reach == 0.1
+    }
+}
+
+/// All but the last column, which is about `sim`. The document writes the Rift's power as 1.286e+05.
+test "every tower has the numbers of the balance table" {
+    let table = [
+        "| Archers | Common | 96 | an arrow | 5 |"
+        "| Ballista | Common | 2160 | a bolt | 5 |"
+        "| Rock Sling | Common | 2880 | a boulder | 5 |"
+        "| Cannon | Uncommon | 5320 | a ball | 5 |"
+        "| Mortar | Uncommon | 8870 | a shell | 5 |"
+        "| Rocket Rack | Uncommon | 425 | a rocket (16 a salvo) | 5 |"
+        "| Gatling | Rare | 320 | a bullet | 3.4 |"
+        "| Swinging Ball | Rare | 11500 | a sweep | 2.6 |"
+        "| Trebuchet | Rare | 1080 | a stone (14 a throw) | 5 |"
+        "| Storm Coil | Legendary | 16200 | a bolt | 5 |"
+        "| Storm Orb | Legendary | 27400 | a ball | 5 |"
+        "| Burning Glass | Legendary | 12200 | a second while the beam is on | 3.6 |"
+        "| Dragon Perch | Mythic | 96600 | a breath | 4.3 |"
+        "| The Rift | Mythic | 128600 | a rift | 5 |"
+        "| Stone Fist | Mythic | 95600 | a blow | 2.75 |"
+    ]
+    for i in 0..TOWERS.len() {
+        let t = TOWERS[i]
+        let r = t.row()
+        assert t.ix() == i && table_row([t.name(), rarity_word(t.rarity()), plain(r.power), r.per.clone(), cell(r.reach)]) == table[i]
+    }
+}
+
+/// The copies that make so many stars.
+priv fn copies_for(stars: u32) -> u32 {
+    let n: u32 = 0
+    for s in 1..=stars { n += s }
+    n
+}
+
+priv fn card(level: u32, stars: u32) -> HeroCard { HeroCard { level, copies: copies_for(stars) } }
+
+priv fn percent(share: f64) -> f64 { std.f64.round(share * 100.0) }
+
+test "a hero's damage is the percentages of the balance document" {
+    assert percent(Hero.Tamsin.damage_share(card(1, 1))) == 529.0
+    assert percent(Hero.Tamsin.damage_share(card(2, 1))) == 537.0
+    assert percent(Hero.Tamsin.damage_share(card(5, 1))) == 561.0
+    assert percent(Hero.Wick.damage_share(card(1, 0))) == 1152.0
+    // The formula gives 1208.6 and the document cuts it short.
+    assert near(Hero.Wick.damage_share(card(1, 1)), 12.08, 0.001)
+    // By the formula: 7.2 * 1.6 for the front's health, and a rarity is worth 3 of x.
+    assert percent(Hero.Tamsin.health_share(card(1, 0))) == 1152.0
+    assert near(Hero.Cairn.damage_share(card(50, 0)) / Hero.Tamsin.damage_share(card(1, 0)), std.f64.pow(1.271, 15.0), 1.0e-12)
+}
+
+test "owning a hero or a tower strengthens soldiers as the balance document says" {
+    assert near(Hero.Tamsin.owned_power(card(1, 0)), 1.17, 0.001) && near(Hero.Isolde.owned_power(card(1, 0)), 1.29, 0.001)
+    assert near(Tower.Archers.owned_power(TowerCard {}), 1.17, 1.0e-12) && near(Tower.Cannon.owned_power(TowerCard {}), 1.2856, 1.0e-12)
+    assert near(Tower.Cannon.owned_power(TowerCard { copies: copies_for(5) }), 1.2856 + 0.19, 1.0e-12)
+}
+
+test "stars take 1, 2, 3, 4 and 5 copies, and raise the level cap" {
+    let marks: [u32; 5] = [1, 3, 6, 10, 15]
+    for i in 0..marks.len() {
+        let n = i.to_u32() + 1
+        assert stars_from(marks[i] - 1).count == n - 1 && stars_from(marks[i]) == Stars { count: n, spare: 0 }
+    }
+    assert stars_from(5) == Stars { count: 2, spare: 2 } && stars_from(20) == Stars { count: 5, spare: 5 }
+    let caps: [u32; 6] = [10, 18, 26, 34, 42, 50]
+    for s in 0..6u64 { assert level_cap(s.to_u32()) == caps[s] }
+}
+
+test "a level costs 10 medals, and 12% more each time" {
+    assert medal_price(1) == 10 && medal_price(2) == 11 && medal_price(3) == 13 && medal_price(10) == 28 && medal_price(49) == 2304
+}
+
+test "stars 3 and 5 bring the next forms of the ability" {
+    let forms: [Form; 6] = [.First, .First, .First, .Second, .Second, .Third]
+    for s in 0..6u64 { assert Hero.Tamsin.champion(card(1, s.to_u32()), 1.0, 1.0).form == forms[s] }
+    let auras: [f32; 6] = [2.4, 2.4, 2.4, 4.2, 4.2, 6.3]
+    for h in HEROES { for s in 0..6u64 { assert h.champion(card(1, s.to_u32()), 1.0, 1.0).aura == (if h.row().aura { auras[s] } else { 1.0 }) } }
+}
+
+test "stars 2 and 4 give each role something else" {
+    for h in [Hero.Anselm, .Fuse, .Umbo] {
+        let r = h.row()
+        for stars in 0..=5u32 {
+            let c = h.champion(card(1, stars), 10.0, 100.0)
+            let grew = std.f64.pow(1.271, 3.0 * (h.ix() / 3).to_f64() + stars.to_f64() / 5.0)
+            let plain = r.role.stats()
+            let (two, four) = (stars >= 2, stars >= 4)
+            let health = if r.role is .Front && two { 1.25 } else { 1.0 }
+            let damage = if r.role is .Ranged && four { 1.25 } else { 1.0 }
+            assert near(c.stats.hp.to_f64(), 100.0 * 7.2 * plain.hp.to_f64() * grew * health, 1.0e-6)
+            assert near(c.stats.damage.to_f64(), 10.0 * 7.2 * plain.damage.to_f64() * grew * damage, 1.0e-6)
+            // The ability is so many times the hero's own damage, whatever made that.
+            assert near(c.power.to_f64(), c.stats.damage.to_f64() * r.power, 1.0e-6)
+            assert near(c.stats.interval.to_f64(), plain.interval.to_f64() / (if r.role is .Ranged && two { 1.25 } else { 1.0 }), 1.0e-6)
+            assert near(c.radius.to_f64(), r.radius.to_f64() * (if r.role is .Area && two { 1.2 } else { 1.0 }), 1.0e-6)
+            assert near(c.cooldown.to_f64(), r.cooldown * (if !(r.role is .Ranged) && four { 0.75 } else { 1.0 }), 1.0e-6)
+            assert c.kind == h && c.range == r.range && c.seconds == r.seconds && c.knock == r.knock && c.stun == r.stun
+        }
+    }
+}
+
+test "a tower hits for its share of Army Damage, and 5.42% more a star" {
+    let t = Tower.Mortar.turret(TowerCard { copies: copies_for(5) }, 2, 10.0)
+    assert t.kind == .Mortar && t.spot == 2 && near(t.power.to_f64(), 887.0 * 1.271, 1.0e-6)
+    assert near(Tower.Archers.turret(TowerCard {}, 0, 10.0).power.to_f64(), 9.6, 1.0e-6)
+}

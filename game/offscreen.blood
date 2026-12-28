@@ -2,7 +2,7 @@
 ///
 /// HORDE_SHOT=file.png draws one frame into a file. HORDE_SMOKE=seconds plays that much game time
 /// as fast as it goes, with taps, zooms and pans, and prints what each frame cost; with both, the
-/// picture is of the end. HORDE_SIZE=320x600 is the window's size, HORDE_TAB=skills the panel to begin with,
+/// picture is of the end. HORDE_SIZE=320x600 is the window's size, HORDE_TAB=skills or towers the panel to begin with,
 /// HORDE_SAMPLE=1 a player some days in instead of a new one, and HORDE_CARD=away or prestige the card on top.
 /// HORDE_ZOOM=4 looks at the middle of the field that close all the time, and then only taps.
 namespace game
@@ -17,6 +17,8 @@ pub struct Errand {
     w: f32 = WINDOW_W
     h: f32 = WINDOW_H
     tab: Tab = .Army
+    /// The other side of the Arsenal.
+    towers: bool = false
     sample: bool = false
     card: str = ""
     zoom: Option<f32> = .None
@@ -34,7 +36,9 @@ pub fn errand() -> Option<Errand> needs { std.sys.Env } {
         e.h = (std.num.parse_u64(size[1]) ?? 860).to_f32()
     }
     let tab = std.sys.Env.var("HORDE_TAB") ?? ""
-    for t in TABS { if t.name().lower() == tab { e.tab = t } }
+    for t in ALL_TABS { if t.name().lower() == tab { e.tab = t } }
+    if tab == "skills" || tab == "towers" { e.tab = .Arsenal }
+    e.towers = tab == "towers"
     e.sample = std.sys.Env.var("HORDE_SAMPLE") is .Some(_)
     let zoom = std.num.parse_u64(std.sys.Env.var("HORDE_ZOOM") ?? "") ?? 0
     if zoom > 0 { e.zoom = .Some(zoom.to_f32()) }
@@ -89,7 +93,9 @@ pub fn run(e: Errand, flags: rules.Flags) -> u8 needs { ui.WindowHost, std.sys.C
     if !sh.is_open() { return 2 }
     defer sh.close()
     let a = e.app()
+    if e.sample && flags.champions { enlist(mut a.player.profile) }
     a.allow(flags)
+    if e.towers && flags.champions { a.side = .Towers }
     a.icons = icons(mut sh)
     let scene = ui.Scene.new<Msg>(e.w, e.h)
     let _ = a.field.paint(0.0)

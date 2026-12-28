@@ -24,6 +24,19 @@ pub fn bench_plan(mut b: std.perf.Bencher) -> u64 {
     acc
 }
 
+/// With every hero and tower owned, which is the most there is to work out.
+pub fn bench_plan_champions(mut b: std.perf.Bencher) -> u64 {
+    let p = general()
+    p.set_flags(Flags { champions: true })
+    p.heroes = [.Some(HeroCard { level: 20, copies: 6 }); 15]
+    p.towers = [.Some(TowerCard { copies: 6 }); 15]
+    p.hero_slots = [.Some(.Wick), .Some(.Umbo), .Some(.Cairn)]
+    p.tower_slots = [.Some(.Rift), .Some(.Cannon), .Some(.Mortar)]
+    let acc: u64 = 0
+    while b.step() { acc += p.plan(acc).heroes.len() }
+    acc
+}
+
 pub fn bench_buy_one(mut b: std.perf.Bencher) -> u64 {
     let p = general()
     let acc: u64 = 0
@@ -66,6 +79,10 @@ pub fn bench_encode(mut b: std.perf.Bencher) -> u64 {
 @budget(max_heap_allocs: 2)
 priv fn planned(p: Profile) -> Plan { p.plan(1) }
 
+/// Heroes and towers are two more.
+@budget(max_heap_allocs: 4)
+priv fn fielded(p: Profile) -> Plan { p.plan(1) }
+
 @budget(max_heap_allocs: 0)
 priv fn shopping(mut p: Profile) -> bool {
     let bought = (try p.buy_levels(0, .One)).is_ok() && (try p.buy_levels(3, .Ten)).is_ok() && (try p.buy_levels(1, .Max)).is_ok()
@@ -73,10 +90,11 @@ priv fn shopping(mut p: Profile) -> bool {
     bought && (try p.buy_upgrade(.AttackSpeed)).is_ok() && (try p.buy_step(.Ninja)).is_ok() && (try p.start_boost()).is_ok()
 }
 
-test "a plan allocates its two lists, and buying allocates nothing" {
+test "a plan allocates only its lists, and buying allocates nothing" {
     let p = general()
     assert impossible(p) == .None
     assert planned(p).troops.len() == 10
+    assert fielded(commander()).heroes.len() == 2
     assert shopping(mut p)
 }
 
@@ -84,7 +102,7 @@ test "a plan allocates its two lists, and buying allocates nothing" {
 priv fn once() -> std.perf.Bencher { std.perf.Bencher.with_config("once", .{ warmup_batches: 0, samples: 1, fixed_batch_iters: .Some(1) }) }
 
 test "every benchmark measures work that is really done" {
-    let b = [once(), once(), once(), once(), once()]
-    assert bench_plan(mut b[0]) >= 10 && bench_buy_one(mut b[1]) >= 1 && bench_buy_max(mut b[2]) > 400
+    let b = [once(), once(), once(), once(), once(), once()]
+    assert bench_plan(mut b[0]) >= 10 && bench_plan_champions(mut b[5]) >= 3 && bench_buy_one(mut b[1]) >= 1 && bench_buy_max(mut b[2]) > 400
     assert bench_spell(mut b[3]) >= 1 && bench_encode(mut b[4]) > 500
 }

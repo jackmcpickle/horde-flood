@@ -1,0 +1,76 @@
+/// What is paid for good deeds besides cash: zone milestones, and medals and tokens from the chest and the
+/// day's quests.
+namespace rules
+
+@derive(Copy, Eq, Show)
+pub struct Prize {
+    gems: u64 = 0
+    medals: u64 = 0
+    tokens: u64 = 0
+}
+
+/// Medals and tower tokens from a chest, on top of what is in it, and from the Daily Champion: claiming
+/// every quest of a day. Tokens only once towers are open, medals once heroes are. For the bots to tune:
+/// a player who does it all gets 75 medals and 100 tokens a day.
+pub const CHEST_EXTRA: Prize = Prize { medals: 5, tokens: 5 }
+pub const DAY_EXTRA: Prize = Prize { medals: 25, tokens: 50 }
+
+priv const MILESTONE_LEVELS: [u32; 4] = [5, 10, 15, 20]
+
+/// Gems for clearing `level` of a zone for the first time, while `Flags.champions` is off.
+pub fn milestone(level: u32) -> u64 { match level { 5 | 10 => 25, 15 => 50, 20 => 100, _ => 0 } }
+
+/// The same with heroes and towers.
+pub fn zone_milestone(zone: u32, level: u32) -> Prize {
+    match level {
+        5 => Prize { gems: 125 }
+        10 => Prize { medals: 125 }
+        15 => if zone == 1 { Prize { gems: 125 } } else { Prize { tokens: 150 } }
+        20 => Prize { gems: 350 }
+        _ => Prize {}
+    }
+}
+
+priv fn award(mut p: Profile, x: Prize) {
+    add_gems(mut p, x.gems)
+    add_medals(mut p, x.medals)
+    add_tokens(mut p, x.tokens)
+}
+
+/// `x` without what the player has no use for yet.
+priv fn Profile.usable(p: Profile, x: Prize) -> Prize {
+    Prize { gems: x.gems, medals: if p.heroes_closed() is .None { x.medals } else { 0 }, tokens: if p.towers_closed() is .None { x.tokens } else { 0 } }
+}
+
+/// What the next chest pays on top of its loot, and the last quest of the day on top of its gems.
+pub fn Profile.chest_extra(p: Profile) -> Prize { p.usable(CHEST_EXTRA) }
+pub fn Profile.day_extra(p: Profile) -> Prize { p.usable(DAY_EXTRA) }
+
+/// Pays the milestones that were passed while `Flags.champions` was off, by the new table and less the gems
+/// they paid then. `honoured` remembers how far each zone is settled, so nothing is ever paid twice.
+priv fn settle_milestones(mut p: Profile) {
+    if !p.flags.champions { return }
+    while p.honoured.len() < p.cleared.len() { p.honoured.push(0) }
+    for i in 0..p.cleared.len() {
+        for level in MILESTONE_LEVELS {
+            if level <= p.honoured[i] || level > p.cleared[i] { continue }
+            let due = zone_milestone(i.to_u32() + 1, level)
+            award(mut p, Prize { gems: due.gems.saturating_sub(milestone(level)), ..due })
+        }
+        p.honoured[i] = p.cleared[i]
+    }
+}
+
+/// Pays for clearing `level` of the current zone for the first time.
+priv fn pay_milestone(mut p: Profile, level: u32) -> Prize {
+    let at = (p.zone - 1).to_u64()
+    if !p.flags.champions {
+        let paid = Prize { gems: milestone(level) }
+        award(mut p, paid)
+        return paid
+    }
+    let paid = zone_milestone(p.zone, level)
+    award(mut p, paid)
+    p.honoured[at] = level
+    paid
+}

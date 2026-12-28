@@ -47,22 +47,49 @@ pub fn action(mut v: ui.View<Msg>, name: str, style: ui.Style, chosen: bool, msg
 
 /// Whose picture an icon is.
 @derive(Copy)
-pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill) }
+pub enum Portrait { Unit(rules.Soldier), Skill(rules.Skill), Hero(rules.Hero), Tower(rules.Tower) }
 
 /// Pixels across an uploaded icon: sharp at 40 points on a dense screen.
 priv const ICON_PIXELS: u64 = 96
 
-/// Draws and uploads every icon: the soldiers, then the skills.
+/// Draws and uploads every icon: the soldiers, the skills, the heroes, then the towers.
 pub fn icons(mut sh: ui.Window) -> Vec<ui.ImageId> needs { ui.WindowHost } {
     let out: Vec<ui.ImageId> = []
     for s in rules.SOLDIERS { out.push(sh.replace_image(ui.ImageId.none(), art.icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     for s in rules.SKILLS { out.push(sh.replace_image(ui.ImageId.none(), art.skill_icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    for h in rules.HEROES { out.push(sh.replace_image(ui.ImageId.none(), champion_picture(.Hero(h), ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
+    for t in rules.TOWERS { out.push(sh.replace_image(ui.ImageId.none(), champion_picture(.Tower(t), ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
     out
 }
 
-/// The picture of a unit or a skill. The name is always beside it, so a screen reader skips it.
+/// The picture of a hero or a tower, RGBA.
+/// STAND-IN until `art` draws them: a disc for a hero, a block for a tower, in the colour of its rarity.
+priv fn champion_picture(who: Portrait, size: u64) -> Vec<u8> {
+    let (rare, round) = match who { .Hero(h) => (h.rarity(), true), .Tower(t) => (t.rarity(), false), .Unit(_) | .Skill(_) => (rules.Rarity.Common, true) }
+    let ink = rarity_ink(rare)
+    let px = Vec.filled(size * size * 4, 0u8)
+    let half = size.to_f32() / 2.0
+    for y in 0..size {
+        for x in 0..size {
+            let (dx, dy) = (std.f32.abs(x.to_f32() + 0.5 - half), std.f32.abs(y.to_f32() + 0.5 - half))
+            let off = if round { std.f32.sqrt(dx * dx + dy * dy) } else { std.f32.max(dx, dy) }
+            if off > half * 0.8 { continue }
+            let at = (y * size + x) * 4
+            px[at] = (ink >> 16 & 255).to_u8()
+            px[at + 1] = (ink >> 8 & 255).to_u8()
+            px[at + 2] = (ink & 255).to_u8()
+            px[at + 3] = 255
+        }
+    }
+    px
+}
+
+/// The picture of anything that has one. The name is always beside it, so a screen reader skips it.
 pub fn icon(a: App, mut v: ui.View<Msg>, key: str, who: Portrait, size: f32) {
-    let ix = match who { .Unit(s) => s.ix(), .Skill(s) => rules.SOLDIERS.len + s.ix() }
+    let ix = match who {
+        .Unit(s) => s.ix(), .Skill(s) => rules.SOLDIERS.len + s.ix()
+        .Hero(h) => rules.SOLDIERS.len + rules.SKILLS.len + h.ix(), .Tower(t) => rules.SOLDIERS.len + rules.SKILLS.len + rules.HEROES.len + t.ix()
+    }
     v.image(key, ui.Size { w: size, h: size }, if ix < a.icons.len() { a.icons[ix] } else { ui.ImageId.none() })
     v.decorative()
 }

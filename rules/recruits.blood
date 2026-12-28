@@ -1,0 +1,178 @@
+/// The heroes and towers a player owns: summoning them, their stars, levels and slots, and what they do
+/// for the army. All of it is hidden while `Flags.champions` is off.
+namespace rules
+
+/// Stars, and the copies that count towards the next. After the last star, copies only pile up.
+@derive(Copy, Eq, Show)
+pub struct Stars { count: u32, spare: u32 }
+
+/// Copies from so many stars to the next.
+pub fn star_copies(stars: u32) -> u32 { stars + 1 }
+
+/// The stars that so many copies make, by themselves and at once.
+pub fn stars_from(copies: u32) -> Stars {
+    let at = Stars { count: 0, spare: copies }
+    while at.count < MAX_STARS && at.spare >= star_copies(at.count) {
+        at.spare -= star_copies(at.count)
+        at.count += 1
+    }
+    at
+}
+
+/// A hero the player owns. `copies` are all that came after the first.
+@derive(Copy, Eq, Show)
+pub struct HeroCard {
+    level: u32 = 1
+    copies: u32 = 0
+}
+
+/// A tower the player owns. `copies` are all that came after the first.
+@derive(Copy, Eq, Show)
+pub struct TowerCard { copies: u32 = 0 }
+
+pub fn HeroCard.stars(c: HeroCard) -> u32 { stars_from(c.copies).count }
+pub fn TowerCard.stars(c: TowerCard) -> u32 { stars_from(c.copies).count }
+
+/// Heroes come when this level is first reached, and stay.
+pub const HEROES_LEVEL: u32 = 10
+
+pub fn Profile.medals(p: Profile) -> u64 { p.medals }
+pub fn Profile.tokens(p: Profile) -> u64 { p.tokens }
+/// Nothing for a hero not summoned yet.
+pub fn Profile.hero(p: Profile, h: Hero) -> Option<HeroCard> { p.heroes[h.ix()] }
+pub fn Profile.tower(p: Profile, t: Tower) -> Option<TowerCard> { p.towers[t.ix()] }
+/// The open slots and who is in them.
+pub fn Profile.hero_slots(p: Profile) -> [Option<Hero>] { p.hero_slots.view_of() }
+pub fn Profile.tower_slots(p: Profile) -> [Option<Tower>] { p.tower_slots.view_of() }
+pub fn Profile.hero_summoner(p: Profile) -> SummonerLevel { summoner_after(p.hero_summons) }
+pub fn Profile.tower_summoner(p: Profile) -> SummonerLevel { summoner_after(p.tower_summons) }
+
+/// Why heroes are out of reach, if they are.
+pub fn Profile.heroes_closed(p: Profile) -> Option<Refusal> {
+    if !p.flags.champions { return .Some(.StillHidden) }
+    // A level is reached by clearing the one before, and zone 1 comes first.
+    if p.cleared_in(1) + 1 < HEROES_LEVEL { .Some(.LevelTooLow) } else { .None }
+}
+
+/// Why towers are out of reach, if they are.
+pub fn Profile.towers_closed(p: Profile) -> Option<Refusal> {
+    if !p.flags.champions { return .Some(.StillHidden) }
+    if p.cleared_in(1) < ZONE_LEVELS { .Some(.TowersClosed) } else { .None }
+}
+
+priv fn need_heroes(p: Profile) fails { Refusal } { if p.heroes_closed() is .Some(r) { fail r } }
+priv fn need_towers(p: Profile) fails { Refusal } { if p.towers_closed() is .Some(r) { fail r } }
+
+priv fn add_medals(mut p: Profile, n: u64) { p.medals = std.num.min(p.medals + std.num.min(n, MAX_TREASURE), MAX_TREASURE) }
+priv fn add_tokens(mut p: Profile, n: u64) { p.tokens = std.num.min(p.tokens + std.num.min(n, MAX_TREASURE), MAX_TREASURE) }
+
+/// Gems for summoning heroes. The first is free.
+pub fn Profile.hero_price(p: Profile, pull: Pull) -> u64 { pull_price(p.hero_summons, pull) }
+/// Tower tokens for summoning towers. The first is free.
+pub fn Profile.tower_price(p: Profile, pull: Pull) -> u64 { pull_price(p.tower_summons, pull) }
+
+/// Summons heroes and returns them in order. Later ones of a kind are copies, which make stars.
+pub fn Profile.summon_heroes(mut p: Profile, pull: Pull) -> Vec<Hero> fails { Refusal } {
+    need_heroes(p)?
+    pay_gems(mut p, p.hero_price(pull))?
+    let got = [HEROES[i] for i in draw_places(mut p, p.hero_summons, pull)]
+    for h in got {
+        p.heroes[h.ix()] = match p.hero(h) {
+            .None => .Some(HeroCard {})
+            .Some(c) => .Some(HeroCard { copies: std.num.min(c.copies + 1, MAX_COPIES), ..c })
+        }
+    }
+    p.hero_summons = std.num.min(p.hero_summons + got.len(), MAX_TREASURE)
+    got
+}
+
+/// Summons towers and returns them in order. Later ones of a kind are copies, which make stars.
+pub fn Profile.summon_towers(mut p: Profile, pull: Pull) -> Vec<Tower> fails { Refusal } {
+    need_towers(p)?
+    let price = p.tower_price(pull)
+    if price > p.tokens { fail .NotEnoughTokens }
+    p.tokens -= price
+    let got = [TOWERS[i] for i in draw_places(mut p, p.tower_summons, pull)]
+    for t in got {
+        p.towers[t.ix()] = match p.tower(t) {
+            .None => .Some(TowerCard {})
+            .Some(c) => .Some(TowerCard { copies: std.num.min(c.copies + 1, MAX_COPIES) })
+        }
+    }
+    p.tower_summons = std.num.min(p.tower_summons + got.len(), MAX_TREASURE)
+    got
+}
+
+/// Raises a hero by a level for medals, as far as its stars allow.
+pub fn Profile.level_hero(mut p: Profile, h: Hero) fails { Refusal } {
+    need_heroes(p)?
+    let .Some(card) = p.hero(h) else { fail .HeroUnknown }
+    if card.level >= MAX_HERO_LEVEL { fail .Maxed }
+    if card.level >= level_cap(card.stars()) { fail .StarNeeded }
+    let price = medal_price(card.level)
+    if price > p.medals { fail .NotEnoughMedals }
+    p.medals -= price
+    p.heroes[h.ix()] = .Some(HeroCard { level: card.level + 1, ..card })
+}
+
+/// Puts a hero in an open slot, from the next battle on. If it was in another, the two slots swap.
+pub fn Profile.equip_hero(mut p: Profile, slot: u64, h: Hero) fails { Refusal } {
+    need_heroes(p)?
+    if p.hero(h) is .None { fail .HeroUnknown }
+    put_in_slot(mut p.hero_slots, slot, h)?
+}
+
+/// Puts a tower on one of the three spots, from the next battle on. If it was on another, the two swap.
+pub fn Profile.equip_tower(mut p: Profile, slot: u64, t: Tower) fails { Refusal } {
+    need_towers(p)?
+    if p.tower(t) is .None { fail .TowerUnknown }
+    put_in_slot(mut p.tower_slots, slot, t)?
+}
+
+/// Gems for the next hero slot; nothing once all three are open.
+pub fn Profile.hero_slot_price(p: Profile) -> Option<u64> { slot_price(p.hero_slots.len()) }
+pub fn Profile.tower_slot_price(p: Profile) -> Option<u64> { slot_price(p.tower_slots.len()) }
+
+pub fn Profile.buy_hero_slot(mut p: Profile) fails { Refusal } {
+    need_heroes(p)?
+    let .Some(price) = p.hero_slot_price() else { fail .AllSlotsOpen }
+    pay_gems(mut p, price)?
+    p.hero_slots.push(.None)
+}
+
+pub fn Profile.buy_tower_slot(mut p: Profile) fails { Refusal } {
+    need_towers(p)?
+    let .Some(price) = p.tower_slot_price() else { fail .AllSlotsOpen }
+    pay_gems(mut p, price)?
+    p.tower_slots.push(.None)
+}
+
+/// What all owned heroes and towers together multiply the damage and health of soldiers by. It is in
+/// `soldier_stats`, and so in Army Damage and all that is a share of it. Never apply it again.
+pub fn Profile.owned_power(p: Profile) -> f64 {
+    let all: f64 = 1.0
+    if !p.flags.champions { return all }
+    for h in HEROES { if p.hero(h) is .Some(c) { all *= h.owned_power(c) } }
+    for t in TOWERS { if p.tower(t) is .Some(c) { all *= t.owned_power(c) } }
+    all
+}
+
+/// The heroes for the next battle, in slot order.
+priv fn champions(p: Profile) -> Vec<Champion> {
+    let out: Vec<Champion> = []
+    if !p.flags.champions { return out }
+    let (damage, health) = (p.army_damage(), p.army_health())
+    for slot in p.hero_slots { if slot is .Some(h) && p.hero(h) is .Some(c) { out.push(h.champion(c, damage, health)) } }
+    out
+}
+
+/// The towers for the next battle. The slot is the spot, so an empty one leaves its spot bare.
+priv fn turrets(p: Profile) -> Vec<Turret> {
+    let out: Vec<Turret> = []
+    if !p.flags.champions { return out }
+    let damage = p.army_damage()
+    for i in 0..p.tower_slots.len() {
+        if p.tower_slots[i] is .Some(t) && p.tower(t) is .Some(c) { out.push(t.turret(c, i.to_u32(), damage)) }
+    }
+    out
+}

@@ -37,7 +37,7 @@ pub fn card(a: App, mut v: ui.View<Msg>, w: f32) {
         let pay = if deed is .Travel(_) {
             if due > 0 { "A new run begins there, and this one pays ${crowns(due)}." } else { "A new run begins there. Before level ${rules.PRESTIGE_LEVEL} this one pays no crowns." }
         } else { "A new run begins at level 1 of zone $to." }
-        modal(mut v, w, title, [pay, KEPT, LOST], .Dismissed) { mut v =>
+        modal(mut v, w, title, [pay, if a.champions() { KEPT_ALL } else { KEPT }, LOST], .Dismissed) { mut v =>
             press(mut v, "no", .Fill, Press { name: "Not now", main: "Not now", quiet: true }, .Dismissed)
             press(mut v, "yes", .Fill, Press { name: title.clone(), main: if deed is .Travel(_) { "Travel" } else { "Prestige" } }, .Did(deed))
         }

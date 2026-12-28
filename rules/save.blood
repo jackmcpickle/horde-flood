@@ -6,7 +6,7 @@
 ///     sum 0123456789abcdef
 ///
 /// A key that is missing keeps its value from a new profile, so a later version can add keys and still
-/// read old files. It raises `SAVE_VERSION` when older games could no longer make sense of the file.
+/// read old files. What came with heroes and towers is only written once there is some of it. It raises `SAVE_VERSION` when older games could no longer make sense of the file.
 /// Money and seconds are the bits of an f64, so a round trip is exact.
 namespace rules
 
@@ -83,9 +83,27 @@ pub fn Profile.encode(p: Profile) -> str {
     put(mut out, "boost", hex(p.boost.to_bits()))
     put(mut out, "seen", "${p.seen}")
     put(mut out, "luck", "${p.luck}")
+    put_champions(mut out, p)
     let sum = checksum(out)
     put(mut out, "sum", hex(sum))
     out
+}
+
+/// Each line only when it says something, so a player without heroes has the same save as before them.
+priv fn put_champions(mut out: str, p: Profile) {
+    if p.medals > 0 { put(mut out, "medals", "${p.medals}") }
+    if p.tokens > 0 { put(mut out, "tokens", "${p.tokens}") }
+    if p.honoured.len() > 0 { put(mut out, "honoured", std.text.join(["$n" for n in p.honoured], " ")) }
+    if p.hero_summons > 0 {
+        put(mut out, "hero_summons", "${p.hero_summons}")
+        put(mut out, "heroes", std.text.join([if x is .Some(c) { "${c.level}:${c.copies}" } else { "-" } for x in p.heroes], " "))
+    }
+    if p.hero_slots != [.None] { put(mut out, "hero_slots", std.text.join([if x is .Some(h) { "${h.ix()}" } else { "-" } for x in p.hero_slots], " ")) }
+    if p.tower_summons > 0 {
+        put(mut out, "tower_summons", "${p.tower_summons}")
+        put(mut out, "towers", std.text.join([if x is .Some(c) { "${c.copies}" } else { "-" } for x in p.towers], " "))
+    }
+    if p.tower_slots != [.None] { put(mut out, "tower_slots", std.text.join([if x is .Some(t) { "${t.ix()}" } else { "-" } for x in p.tower_slots], " ")) }
 }
 
 priv fn path_word(x: Path) -> str { match x { .Closed => "-", .Open(n) => "$n" } }

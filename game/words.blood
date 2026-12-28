@@ -11,6 +11,8 @@ pub const EMPTY_SLOT: str = "Pick a skill for this slot below"
 pub const NO_HOME: str = "Progress can't be saved: this system has no home folder."
 
 pub const KEPT: str = "You keep crowns, upgrades, paths, gems, skills, quests and zones."
+/// The same with heroes and towers.
+pub const KEPT_ALL: str = "You keep crowns, upgrades, paths, gems, medals, tokens, skills, heroes, towers, quests and zones."
 pub const LOST: str = "You lose cash, your army and your level."
 pub const PRESTIGE_LEAD: str = "Trade this run for crowns, which make every later run stronger."
 
@@ -27,6 +29,8 @@ pub fn income(x: f64) -> str { "+$$${rules.fmt_number(x)}/s" }
 pub fn price(x: f64) -> str { "$$${rules.fmt_price(x)}" }
 pub fn crowns(n: u64) -> str { counted(n, "crown", "crowns") }
 pub fn gems(n: u64) -> str { counted(n, "gem", "gems") }
+pub fn medals(n: u64) -> str { counted(n, "medal", "medals") }
+pub fn tokens(n: u64) -> str { counted(n, "token", "tokens") }
 pub fn level(n: u32) -> str { "Level $n" }
 
 /// `1 gem`, `1.2K gems`.
@@ -36,8 +40,11 @@ pub fn cant_read(path: str) -> str { "The save can't be read, so nothing will be
 pub fn cant_save(path: str) -> str { "Progress couldn't be saved: $path" }
 
 pub fn Tab.name(t: Tab) -> str {
-    match t { .Army => "Army", .Skills => "Skills", .Prestige => "Prestige", .Map => "Map", .Quests => "Quests" }
+    match t { .Army => "Army", .Heroes => "Heroes", .Arsenal => "Arsenal", .Prestige => "Prestige", .Map => "Map", .Quests => "Quests" }
 }
+
+/// Without towers the Arsenal has only skills, and says so.
+pub fn App.tab_name(a: App, t: Tab) -> str { if t is .Arsenal && !a.champions() { "Skills" } else { t.name() } }
 
 pub fn lot_name(lot: rules.Lot) -> str { match lot { .One => "x1", .Ten => "x10", .Max => "Max" } }
 
@@ -86,28 +93,46 @@ pub fn progress(q: rules.Quest) -> str {
     "${rules.fmt_cash(had)} / ${rules.fmt_cash(want)}"
 }
 
-/// What was just drawn: `Gale, Log x2`.
-pub fn drawn(skills: [rules.Skill]) -> str {
+/// What was just drawn, in table order: `Gale, Log x2`.
+pub fn drawn(skills: [rules.Skill]) -> str { tallied([s.ix() for s in skills], [s.name() for s in rules.SKILLS]) }
+pub fn met(heroes: [rules.Hero]) -> str { tallied([h.ix() for h in heroes], [h.name() for h in rules.HEROES]) }
+pub fn built(towers: [rules.Tower]) -> str { tallied([t.ix() for t in towers], [t.name() for t in rules.TOWERS]) }
+
+/// The names at these places, each once, with how many when there are more.
+priv fn tallied(places: [u64], names: [str]) -> str {
     let out = ""
-    for s in rules.SKILLS {
+    for i in 0..names.len {
         let n: u64 = 0
-        for d in skills { if d == s { n += 1 } }
+        for p in places { if p == i { n += 1 } }
         if n == 0 { continue }
         if !out.is_empty() { out.push(", ") }
-        out.push(s.name())
+        out.push(names[i])
         if n > 1 { out.push(" x$n") }
     }
     out
+}
+
+/// `+30 gems, +25 medals`, without what is none.
+pub fn prize(x: rules.Prize) -> str {
+    let parts: Vec<str> = []
+    if x.gems > 0 { parts.push("+${gems(x.gems)}") }
+    if x.medals > 0 { parts.push("+${medals(x.medals)}") }
+    if x.tokens > 0 { parts.push("+${tokens(x.tokens)}") }
+    std.text.join(parts, ", ")
 }
 
 /// What a deed brought, or nothing to say.
 pub fn Fruit.text(f: Fruit) -> str {
     match f {
         .Nothing => ""
-        .Gems(n) => "+${gems(n)}"
-        .Cash(x) => "+${cash(x)}"
+        .Won { cash: x, prize: more } => {
+            let rest = prize(more)
+            if x <= 0.0 { rest } else if rest.is_empty() { "+${cash(x)}" } else { "+${cash(x)}, $rest" }
+        }
         .NewRun(n) => if n == 0 { "A new run begins" } else { "+${crowns(n)}. A new run begins" }
         .Skills(got) => "You got ${drawn(got)}"
+        .Heroes(got) => "You got ${met(got)}"
+        .Towers(got) => "You got ${built(got)}"
     }
 }
 
@@ -137,8 +162,9 @@ pub fn Banner.detail(b: Banner) -> str {
 
 /// What a won level brought for good, if anything.
 priv fn won(c: rules.Clear) -> Option<str> {
-    if c.opened is .Some(zone) { return .Some("Zone $zone is open. +${gems(c.gems)}") }
-    if c.gems > 0 { .Some("+${gems(c.gems)}") } else { .None }
+    let paid = prize(rules.Prize { gems: c.gems, medals: c.medals, tokens: c.tokens })
+    if c.opened is .Some(zone) { return .Some("Zone $zone is open. $paid") }
+    if paid.is_empty() { .None } else { .Some(paid) }
 }
 
 pub fn ready_in(seconds: f64) -> str { "Ready in ${rules.fmt_time(std.f64.ceil(seconds))}" }
