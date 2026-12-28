@@ -11,7 +11,8 @@
 #
 # It works on copies in a new temporary directory, with a Blood cache of its own, and never writes to
 # the workspace. Survivors don't make it fail: each one is a question, because some changes make no
-# difference to behaviour.
+# difference to behaviour. A run that got no verdict on any mutant, as when setting up took all the time,
+# proves nothing: it says INCONCLUSIVE and exits 3.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 usage() { sed -n '2,/^set /{/^#/s/^# \{0,1\}//p;}' "$0" >&2; exit 2; }
@@ -160,16 +161,21 @@ for pid in $pids; do wait "$pid"; done
 
 # --- The report.
 cat "$tmp"/results[0-9] | sort -t '	' -k2,2V > "$tmp/results"
-awk -F '\t' -v total="$total" -v seed="$seed" -v took=$(($(date +%s) - start)) '
+awk -F '\t' -v total="$total" -v seed="$seed" -v warm="$warm" -v seconds="$seconds" -v took=$(($(date +%s) - start)) '
   { n[$1]++ }
   $1 == "survived" || $1 == "untested" || $1 == "unclear" {
     printf "%s  %s -> %s  %s\n    %s\n", $2, $3, $4, ($1 == "survived" ? "" : "(" $1 ")"), $5
   }
   END {
+    judged = n["killed"] + n["hung"] + n["survived"] + n["untested"]
     caught = n["killed"] + n["hung"]; missed = n["survived"] + n["untested"]
     printf "\n%d of %d mutants in %d s, seed %d: %d killed (%d by hanging), %d survived (%d reached by no test), %d did not compile",
       NR, total, took, seed, caught, n["hung"], missed, n["untested"], n["invalid"]
     if (n["unclear"]) printf ", %d unclear", n["unclear"]
-    if (caught + missed) printf ". Caught %d%%", 100 * caught / (caught + missed)
+    if (judged) printf ". Caught %d%%", 100 * caught / (caught + missed)
     print "."
+    if (!judged) {
+      printf "INCONCLUSIVE: no mutant was judged. Setting up took %d s of the %d; give it more with --seconds.\n", warm, seconds
+      exit 3
+    }
   }' "$tmp/results"
