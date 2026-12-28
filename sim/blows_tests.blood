@@ -131,8 +131,54 @@ priv fn wasteful(l: Layout) -> Close {
     healths(b)
 }
 
+// Orcs that turn on soldiers.
+
+test "an orc leaves its road for a soldier it can see 2.5 metres off, and not for one out of its aggro range" {
+    for (x, turns) in [(4.5f32, true), (3.1, false)] {
+        let b = still(RANGE)
+        for t in 0..9u64 { b.stats[b.troop_row(t)] = rules.Stats { speed: 0.0, aggro: 0.0, ..b.stats[b.troop_row(t)] } }
+        let orc = put_foe(mut b, 0, 7.0, 6.0)
+        let _ = put_man(mut b, 0, x, 6.0)
+        run(mut b, 40)
+        let .Some(i) = who(b, orc) else { return assert false }
+        assert (b.bodies.x[i] < 6.2) == turns
+    }
+}
+
+/// Whether every orc that knows of a soldier in its aggro range, sees him and can't reach him walks straight at
+/// him. The bug has them keep to their road until he is near.
+priv fn all_turn(l: Layout, timid: bool) -> bool {
+    let b = set(l)
+    for v in mut b.bodies.cool { v = 100.0 }
+    let after = targets_twin(b)
+    b.think()
+    for i in 0..b.bodies.n {
+        // Throwers stop to throw instead.
+        if !b.bodies.foe[i] || after[i] == 0 || b.bodies.row[i] == 1 { continue }
+        let s = b.stats[b.bodies.row[i].to_u64()]
+        let t = (after[i] - 1).to_u64()
+        let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
+        let him = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
+        let d = between(me, him)
+        if d >= s.aggro || d < 1.0 || !b.ground.sees(me, him) { continue }
+        if timid && d > 1.4 {
+            let road = b.down.dir(b.ground, me.x, me.y)
+            b.crowd.wx[i] = road.x * s.speed
+            b.crowd.wy[i] = road.y * s.speed
+        }
+        let way = towards(me, him)
+        if std.f32.abs(b.crowd.wx[i] - way.x * s.speed) > 0.001 || std.f32.abs(b.crowd.wy[i] - way.y * s.speed) > 0.001 { return false }
+    }
+    true
+}
+
+test "every orc goes straight for the soldier it is after" {
+    verify.property(.{ name: "aggro", seed: 22, trials: 40 }) { mut t => all_turn(draw_layout(mut t), false) }
+}
+
 test "a planted bug in a blow is noticed" {
     verify.assert_all_break([
+        verify.breaks("orcs that keep to their road", verify.check(.{ name: "timid", trials: 40, shrink_replays: 8 }) { mut t => all_turn(draw_layout(mut t), true) }, .{})
         verify.breaks("damage to spare is lost", verify.check_compare<Layout, Close>(.{ name: "waste", trials: 40, shrink_replays: 8 }, { mut t: std.Tape => draw_struck(mut t) }, { l: Layout => wasteful(l) }, { l: Layout => cuts_twin(l) }), .{})
     ])
 }

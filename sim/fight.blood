@@ -25,6 +25,8 @@ const RAGE_RATE: f32 = 1.8
 const RAGE_DAMAGE: f32 = 1.5
 /// Events other than deaths and base hits in one step.
 const MAX_FX: u64 = 1024
+/// A soldier leaves the lane for an orc this near, in metres. An orc does for any soldier in its aggro range.
+const CHASE: f32 = 1.4
 /// How far from the gates a hero stops, in metres.
 const DOORSTEP: f32 = 1.5
 
@@ -119,7 +121,7 @@ priv fn Battle.act(mut b: Battle, i: u64) {
                 return
             }
             walk = speed * 0.4
-        } else if d < 1.4 && b.ground.sees(me, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) {
+        } else if d < (if foe { s.aggro } else { CHASE }) && b.ground.sees(me, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) {
             b.crowd.wx[i] = dx / d * speed
             b.crowd.wy[i] = dy / d * speed
             return
