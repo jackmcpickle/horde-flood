@@ -1,0 +1,138 @@
+/// The rules of docs/balance.md, "Blows": how damage lands, spills and shoves. `dummies`, `lost` and `Layout` live
+/// in fight_tests.blood and twins_tests.blood.
+namespace sim
+
+/// Orcs in a file up the lane from (7, 9), all but touching.
+priv fn file_of(mut b: Battle, n: u64) -> Vec<u32> { [put_foe(mut b, 0, 7.0, 9.0 - k.to_f32() * 0.3) for k in 0..n] }
+
+test "a blow with damage to spare goes on to the orcs behind, and wastes nothing" {
+    let b = dummies(3.0)
+    let ids = file_of(mut b, 5)
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: Spot { x: 7.0, y: 9.4 }, damage: 10.0 })
+    // Three times three health, and one point for the fourth.
+    assert b.killed == 3 && b.foes == 2 && b.events.len() == 3
+    assert lost(b, ids[3], 3.0) == 1.0 && lost(b, ids[4], 3.0) == 0.0
+}
+
+test "a blow goes on through three more at most, and not over a gap" {
+    let b = dummies(3.0)
+    let _ = file_of(mut b, 7)
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: MIDDLE, damage: 1000.0 })
+    assert b.killed == 4
+    let far = dummies(3.0)
+    let _ = put_foe(mut far, 0, 7.0, 9.0)
+    // 0.28 to touch, and a little more than 0.3 on top.
+    let _ = put_foe(mut far, 0, 7.0, 8.41)
+    far.grid.sort(far.bodies)
+    far.cut(0, Hit { from: MIDDLE, damage: 1000.0 })
+    assert far.killed == 1
+}
+
+test "a strong warrior cuts through a file, a strong arrow through more than it pierces" {
+    for (troop, y) in [(0u64, 9.35f32), (1, 10.5)] {
+        let b = dummies(3.0)
+        b.stats[b.troop_row(troop)].damage = 12.0
+        b.stats[b.troop_row(troop)].pierce = 1
+        b.stats[b.troop_row(troop)].spread = 0.0
+        let _ = file_of(mut b, 6)
+        let _ = put_man(mut b, troop, 7.0, y)
+        b.stats[b.troop_row(troop)].interval = 100.0
+        b.bodies.cool[6] = 0.0
+        run(mut b, 15)
+        assert b.killed == 4
+    }
+}
+
+test "an orc's blow goes on through the ranks as well" {
+    let b = still(RANGE)
+    for s in mut b.stats { s.speed = 0.0 }
+    b.stats[0].damage = 65.0
+    let ids = [put_man(mut b, 0, 7.0, 10.0 + k.to_f32() * 0.3) for k in 0..4u64]
+    let _ = put_foe(mut b, 0, 7.0, 9.7)
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: Spot { x: 7.0, y: 9.7 }, damage: 65.0 })
+    assert b.fallen == 2 && lost(b, ids[2], 30.0) == 5.0 && lost(b, ids[3], 30.0) == 0.0
+}
+
+test "against an orc that is down, half the damage kills and the rest goes on" {
+    let b = dummies(10.0)
+    let ids = file_of(mut b, 2)
+    b.bodies.stun[0] = 1.0
+    b.grid.sort(b.bodies)
+    b.cut(0, Hit { from: MIDDLE, damage: 8.0 })
+    assert b.killed == 1 && lost(b, ids[1], 10.0) == 3.0
+}
+
+// Against a slow twin.
+
+/// The body that a drawn blow starts at, and its damage.
+priv fn first_struck(l: Layout) -> u64 { l.salt % std.num.max(l.pins.len(), 1) }
+priv fn heft(l: Layout) -> f32 { 1.0 + (l.salt * 7 % 160).to_f32() }
+
+/// A crowd with something to strike, weak enough that blows go on.
+priv fn draw_struck(mut t: std.Tape) -> Layout {
+    let l = draw_layout(mut t)
+    if l.pins.is_empty() { t.reject() }
+    move l
+}
+priv fn set_weak(l: Layout) -> Battle {
+    let b = set(l)
+    for i in 0..b.bodies.n { b.bodies.hp[i] = 5.0 + (i % 7).to_f32() * 4.0 }
+    move b
+}
+priv fn healths(b: Battle) -> Close { Close { v: [fmax(b.bodies.hp[i], 0.0) for i in 0..b.bodies.n] } }
+
+priv fn cuts(l: Layout) -> Close {
+    let b = set_weak(l)
+    if l.pins.is_empty() { return healths(b) }
+    b.cut(first_struck(l), Hit { from: MIDDLE, damage: heft(l) })
+    healths(b)
+}
+
+/// Looks at everybody for each of the four, and takes health by hand.
+priv fn cuts_twin(l: Layout) -> Close {
+    let b = set_weak(l)
+    if l.pins.is_empty() { return healths(b) }
+    let at = first_struck(l)
+    let left = heft(l)
+    for _ in 0..4u64 {
+        let takes = fmin(left, b.bodies.hp[at])
+        b.bodies.hp[at] -= takes
+        left -= takes
+        if left <= 0.0 || b.bodies.hp[at] > 0.0 { break }
+        let next = at
+        let best: f32 = 0.3
+        for i in 0..b.bodies.n {
+            if b.bodies.foe[i] != b.bodies.foe[at] || b.bodies.hp[i] <= 0.0 { continue }
+            let gap = std.f32.sqrt(near2(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[at], y: b.bodies.y[at] })) - b.bodies.r[at] - b.bodies.r[i]
+            // They were put there in the order of their ids.
+            if gap < best || (gap == best && next == at) {
+                best = gap
+                next = i
+            }
+        }
+        if next == at { break }
+        at = next
+    }
+    healths(b)
+}
+
+test "a blow goes on to the same bodies that a slow search finds" {
+    verify.compare<Layout, Close>(.{ name: "spill", seed: 21, trials: 100 }, { mut t: std.Tape => draw_struck(mut t) }, { l: Layout => cuts(l) }, { l: Layout => cuts_twin(l) })
+}
+
+/// What is left after a kill is lost.
+priv fn wasteful(l: Layout) -> Close {
+    let b = set_weak(l)
+    if l.pins.is_empty() { return healths(b) }
+    b.hurt(first_struck(l), Hit { from: MIDDLE, damage: heft(l) })
+    healths(b)
+}
+
+test "a planted bug in a blow is noticed" {
+    verify.assert_all_break([
+        verify.breaks("damage to spare is lost", verify.check_compare<Layout, Close>(.{ name: "waste", trials: 40, shrink_replays: 8 }, { mut t: std.Tape => draw_struck(mut t) }, { l: Layout => wasteful(l) }, { l: Layout => cuts_twin(l) }), .{})
+    ])
+}

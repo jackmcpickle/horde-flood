@@ -163,8 +163,10 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
             if near2(spot, s.burst_at) < s.gap * s.gap { continue }
             s.burst_at = spot
             b.burst(spot, s.blast, true, s.hit)
-        } else {
+        } else if s.high {
             b.hurt(found, s.hit)
+        } else {
+            b.cut(found, s.hit)
         }
         s.pierce -= 1
         if s.pierce == 0 { return false }
