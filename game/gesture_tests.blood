@@ -1,0 +1,129 @@
+/// The gesture machine, explored in full: every order of presses, moves, releases, scrolls and
+/// interruptions over a handful of telling points.
+namespace game
+
+/// The first two are within a tap of each other, the third is exactly at the limit, the fourth is
+/// just past it (but not from the second), and the last is far off.
+priv const SPOTS: [(f32, f32); 5] = [(100.0, 100.0), (104.0, 104.0), (108.0, 100.0), (109.0, 100.0), (140.0, 60.0)]
+
+/// What the player would complain about.
+@derive(Copy, Eq, Hash, Show)
+priv enum Fault { DragStruck, TapIgnored, MissedSpot, NeverLetGo, PictureSlipped, ZoomedWhilePressed }
+
+/// The machine, and what a careful witness remembers about the press.
+@derive(Copy, Eq, Hash)
+priv struct Seen {
+    gesture: Gesture = .Idle
+    pressed: bool = false
+    from_x: f32 = 0.0
+    from_y: f32 = 0.0
+    /// It has been more than SLOP away from where it began.
+    far: bool = false
+    /// All pans since the press.
+    pan_x: f32 = 0.0
+    pan_y: f32 = 0.0
+    fault: Option<Fault> = .None
+}
+
+@derive(Copy, Eq)
+priv enum Bug { None, StrikesAfterDrag, IgnoresTaps, StrikesAtRelease, StaysDown, KeepsPressOnCancel, DropsFirstMove, ZoomsUnderFinger }
+
+@derive(Copy)
+priv struct Finger { bug: Bug }
+
+/// The real machine, or one with a planted bug.
+priv fn Finger.next(m: Finger, g: Gesture, t: Touch) -> (Gesture, Intent) {
+    let (after, intent) = g.next(t)
+    match (m.bug, t) {
+        (.StrikesAfterDrag, .Up { x, y }) => (after, .Tap { x, y })
+        (.IgnoresTaps, .Up { .. }) => (after, .Nothing)
+        (.StrikesAtRelease, .Up { x, y }) => (after, if intent is .Tap { .. } { .Tap { x, y } } else { intent })
+        (.StaysDown, .Up { .. }) => (g, intent)
+        (.KeepsPressOnCancel, .Cancel) => (g, intent)
+        (.DropsFirstMove, .Move { .. }) => (after, if g is .Held { .. } { .Nothing } else { intent })
+        (.ZoomsUnderFinger, .Wheel { x, y, .. }) => (after, .Zoom { x, y, factor: 1.2 })
+        _ => (after, intent)
+    }
+}
+
+priv fn Seen.reach(mut s: Seen, x: f32, y: f32) {
+    if s.pressed && std.f32.hypot(x - s.from_x, y - s.from_y) > SLOP { s.far = true }
+}
+
+priv fn Seen.judge(before: Seen, after: Seen, t: Touch, intent: Intent) -> Option<Fault> {
+    if intent is .Tap { x, y } {
+        if !before.pressed || after.far { return .Some(.DragStruck) }
+        if x != after.from_x || y != after.from_y { return .Some(.MissedSpot) }
+    } else if t is .Up { .. } && before.pressed && !after.far { return .Some(.TapIgnored) }
+    if (t is .Up { .. } | .Cancel) && !(after.gesture is .Idle) { return .Some(.NeverLetGo) }
+    if intent is .Zoom { .. } && before.pressed { return .Some(.ZoomedWhilePressed) }
+    // What was grabbed stays under the finger.
+    let at: Option<(f32, f32)> = match t { .Move { x, y } | .Up { x, y } => .Some((x, y)), _ => .None }
+    if at is .Some(p) && before.pressed && after.far {
+        if after.pan_x != p.0 - after.from_x || after.pan_y != p.1 - after.from_y { return .Some(.PictureSlipped) }
+    }
+    .None
+}
+
+impl verify.Model<Seen, Touch> for Finger {
+    fn init(_m: Self, mut out: Vec<Seen>) { out.push(Seen {}) }
+    fn actions(_m: Self, s: Seen, mut out: Vec<Touch>) {
+        if s.fault is .Some(_) { return }
+        for p in SPOTS {
+            out.push(.Down { x: p.0, y: p.1 })
+            out.push(.Move { x: p.0, y: p.1 })
+            out.push(.Up { x: p.0, y: p.1 })
+        }
+        out.push(.Wheel { x: 100.0, y: 100.0, dy: 40.0 })
+        out.push(.Cancel)
+    }
+    fn step(m: Self, s: Seen, t: Touch) -> Option<Seen> {
+        let (gesture, intent) = m.next(s.gesture, t)
+        let next = Seen { gesture, ..s }
+        match t {
+            .Down { x, y } => next = Seen { gesture, pressed: true, from_x: x, from_y: y }
+            .Move { x, y } | .Up { x, y } => next.reach(x, y)
+            _ => ()
+        }
+        if intent is .Pan { dx, dy } { next.pan_x += dx; next.pan_y += dy }
+        next.fault = s.judge(next, t, intent)
+        if (t is .Up { .. } | .Cancel) && next.fault is .None { next = Seen { gesture } }
+        .Some(next)
+    }
+    fn check(_m: Self, s: Seen, mut broken: Vec<verify.FailureId>) {
+        if s.fault is .Some(f) { broken.push(verify.FailureId.invariant("finger", .Custom("$f"))) }
+    }
+}
+
+impl verify.Named<Touch> for Finger {
+    fn action_name(_m: Self, t: Touch) -> str {
+        match t { .Down { .. } => "down", .Move { .. } => "move", .Up { .. } => "up", .Cancel => "cancel", .Wheel { .. } => "wheel" }
+    }
+}
+
+priv fn explore(bug: Bug) -> verify.Proof<Touch> {
+    verify.spec<Finger, Seen, Touch>(Finger { bug }).try_explore(.{ name: "gesture" }).verdict
+}
+
+test "a drag never strikes, a tap always does, and every press ends" { explore(.None).assert_proved() }
+
+test "each law of the finger catches the bug it is there for" {
+    let bugs: [(Bug, Fault); 7] = [
+        (.StrikesAfterDrag, .DragStruck), (.IgnoresTaps, .TapIgnored), (.StrikesAtRelease, .MissedSpot)
+        (.StaysDown, .NeverLetGo), (.KeepsPressOnCancel, .NeverLetGo)
+        (.DropsFirstMove, .PictureSlipped), (.ZoomsUnderFinger, .ZoomedWhilePressed)
+    ]
+    for b in bugs {
+        verify.breaks("${b.1}", explore(b.0), op: .Some("finger"), kind: .Some(.Custom("${b.1}"))).assert_caught()
+    }
+}
+
+priv fn zoom(dy: f32) -> f32 {
+    match Gesture.Idle.next(.Wheel { x: 1.0, y: 2.0, dy }).1 { .Zoom { factor, .. } => factor, _ => 0.0 }
+}
+
+test "scrolling up zooms in, scrolling back undoes it, and one flick is limited" {
+    assert zoom(-40.0) > 1.1 && zoom(-40.0) < 1.2
+    assert std.f32.abs(zoom(-40.0) * zoom(40.0) - 1.0) < 1e-5
+    assert zoom(-200.0) == zoom(-100000.0) && zoom(-200.0) > 2.0 && zoom(-200.0) < 2.1
+}
