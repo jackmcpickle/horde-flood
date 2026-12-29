@@ -144,12 +144,12 @@ pub fn Profile.quests(p: Profile) -> [Quest; 5] { p.quests }
 /// Seconds of Boost left.
 pub fn Profile.boost_left(p: Profile) -> f64 { p.boost }
 
-/// What clearing level 20 of the first zones earned, for good.
+/// What clearing level 20 of a zone earned, for good.
 @derive(Copy, Eq, Show)
-pub enum Blessing { DoubleCrowns, TripleCrowns, DoubleCash }
+pub enum Blessing { DoubleCash }
 
 pub fn Profile.has(p: Profile, b: Blessing) -> bool {
-    p.zones_open() > (match b { .DoubleCrowns => 1, .TripleCrowns => 2, .DoubleCash => 3 })
+    p.zones_open() > (match b { .DoubleCash => 3 })
 }
 
 /// Everything that multiplies the gold of a kill, but for level and zone.

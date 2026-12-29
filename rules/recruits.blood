@@ -192,7 +192,7 @@ pub fn Profile.owned_power(p: Profile) -> f64 {
 priv fn champions(p: Profile) -> Vec<Champion> {
     let out: Vec<Champion> = []
     if !p.flags.champions { return out }
-    let (damage, health) = (p.army_damage(), p.army_health())
+    let (damage, health) = (p.support_damage(), p.army_health())
     for slot in p.hero_slots { if slot is .Some(h) && p.hero(h) is .Some(c) { out.push(h.champion(c, damage, health)) } }
     out
 }
@@ -201,7 +201,7 @@ priv fn champions(p: Profile) -> Vec<Champion> {
 priv fn turrets(p: Profile) -> Vec<Turret> {
     let out: Vec<Turret> = []
     if !p.flags.champions { return out }
-    let damage = p.army_damage()
+    let damage = p.support_damage()
     for i in 0..p.tower_slots.len() {
         if p.tower_slots[i] is .Some(t) && p.tower(t) is .Some(c) { out.push(t.turret(c, i.to_u32(), damage)) }
     }

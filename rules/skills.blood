@@ -17,7 +17,7 @@ pub struct SkillRow {
     name: str
     /// Seconds between casts, before Skill Cooldown.
     cooldown: f64
-    /// Percent of Army Damage at skill level 1.
+    /// Percent of Support Damage at skill level 1.
     power: f64
     count: u32
     seconds: f64
@@ -62,12 +62,12 @@ priv const PER_LEVEL: f64 = 0.05
 pub const MAX_SKILL_LEVEL: u32 = 1000
 
 /// One cast. Levels add damage; a skill that deals none lasts longer instead.
-pub fn Skill.spell(s: Skill, level: u32, army_damage: f64) -> Spell {
+pub fn Skill.spell(s: Skill, level: u32, support_damage: f64) -> Spell {
     let row = s.row()
     let grown = 1.0 + PER_LEVEL * (level - 1).to_f64()
     let longer = if row.power > 0.0 { 1.0 } else { grown }
     Spell {
-        kind: s, damage: (army_damage * row.power / 100.0 * grown).to_f32(), count: row.count
+        kind: s, damage: (support_damage * row.power / 100.0 * grown).to_f32(), count: row.count
         seconds: (row.seconds * longer).to_f32(), radius: row.radius.to_f32(), force: row.force
     }
 }

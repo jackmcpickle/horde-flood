@@ -20,7 +20,7 @@ Change a number in `rules/`, not here, once the game has its own balance.
   multiplied by `flow^-0.834` and damage by `flow^-0.637`, both times a tuning factor per map, found by
   the bots (0.55 to 1.45 in the reference). Checks: level 11 on flow 4 has 21,600 orcs; level 7 on 1.33
   has about 3,200.
-- **Breakthrough.** The army pushes up from the start. Once 25 soldiers have walked out through the
+- **Breakthrough.** The army pushes up from the start. Once 25 soldiers, and from level 11 on 10 more for each level, have walked out through the
   gates the level is won, and every orc not yet killed pays its gold as if it had been. Killing the
   whole budget wins too.
 - **Faucet.** The pour follows the battle. Take how far up their road the last 30 orcs died, as a median
@@ -72,6 +72,9 @@ How damage lands, for soldiers and orcs alike unless it says otherwise:
 - **Blasts shove by harm.** A blast's shove reaches 1.6 times its damage radius. The dead fly in full. A living orc
   is shoved by the share of its health that the blast is worth, and never on towards the base. Skills and heroes
   always shove in full.
+- **Stuns don't chain** (ours). A stun on an orc isn't renewed while it lasts, and only a longer one replaces it. For 1 second after
+  it, no other takes hold. Before, a few Shockers held a horde for ever. Being thrown down, blown over and frozen are not stuns
+  in this sense.
 - **Fire** keeps burning for 1.6 seconds after it last touched an orc, at half the Flamer's damage a second.
 - **Frozen and blown over.** The army's own blows, heroes' plain ones included, count double on an orc that is frozen
   (Freeze, Snowball) or that the Gale blew over, which lasts 1 second after the wind. Skills, towers, heroes'
@@ -82,7 +85,10 @@ How damage lands, for soldiers and orcs alike unless it says otherwise:
 
 ## Prestige
 
-- From level 10. Crowns = `max(30, floor(10 * (run gold / 69.034)^0.15))`.
+- From level 10. Crowns = `max(30, floor(10 * (run gold / 69.034)^0.15))` times the crown bonus.
+- **Crown bonus** (ours) = `2 + 1.5 * ((zone - 1) + highest level of the run / 20)`: x3.5 at level 20 of zone 1, x5 in zone 2,
+  x12.5 in zone 7. It takes the place of the reference's x2 and x3 for good, which multiplied to x12 from zone 3 on and left
+  every later zone without a fight.
 - Resets cash, army and level. Keeps crowns, upgrades, gems, skills, quests and zones. Travelling to
   another open zone is a prestige too, and pays the same (nothing below level 10).
 - General upgrades appear one at a time, at the reveal cost in the table; Unit Slots, Cash Multiplier
@@ -105,9 +111,10 @@ paid nothing. Compare with the reference like for like: its unpaid pace against 
 | Sold there | Here |
 |---|---|
 | x2 units for 5 minutes, by ad | the Boost button, free, up to 25 minutes stacked |
-| x2 crowns on a prestige, by ad | always on |
+| x2 crowns on a prestige, by ad | always on, as the start of the crown bonus |
 | x2 offline cash, by ad | always on |
-| permanent x2 crowns, x3 crowns, x2 cash | Blessings: earned by clearing level 20 of zones 1, 2 and 3 |
+| permanent x2 crowns, x3 crowns | the crown bonus, which grows with every level and zone |
+| permanent x2 cash | a Blessing: earned by clearing level 20 of zone 3 |
 | gems | stars, quests, zone milestones (see Medals and tokens) and the chest |
 | the flying chest | 30%: 20 to 30 gems; 70%: 30 seconds of income times 14. Every 60 seconds, 10 a day |
 
@@ -210,7 +217,10 @@ Steps are bought in order. A step replaces an earlier one of the same kind. `are
 | freeze | Mythic | 55 | 0 | 0 | 5 | 2 | 0.05 |
 | reinforcements | Mythic | 63 | 25 | 2 | 1 | 0.7 | 0.05 |
 
-Power is a percentage of Army Damage: the summed damage of one soldier of each unlocked unit.
+Power is a percentage of Support Damage, as it is for heroes and towers. Army Damage is the summed damage of one soldier
+of each unlocked unit. Support Damage (ours) is the same sum with each unit's part times `sqrt(1 + 0.05(N-1))` at unit
+level N: the square root of what its levels do to the bodies it sends. Without it all three fall behind, as an army
+grows in numbers as well as in strength. Taps go by Army Damage.
 
 ## Heroes
 
@@ -219,7 +229,7 @@ first summon is free. They come out of the base before the first soldiers of eac
 gone until the next battle. Kept through a prestige.
 
 - Let `x = 3 * rarity + stars / 5 + 3 * (level - 1) / 49`, with rarity 0 to 4.
-- Damage = Army Damage * 7.2 * role damage * 1.271^x. Health = Army Health (summed the same way) * 7.2 * role
+- Damage = Support Damage * 7.2 * role damage * 1.271^x. Health = Army Health (summed the same way) * 7.2 * role
   health * 1.271^x. Checks: front, common, 1 star: 529% damage at level 1, 537% at 2, 561% at 5; ranged,
   common: 1152%, with 1 star 1208%.
 - Every hero owned, fielded or not, multiplies the damage and health of all soldiers by
@@ -283,7 +293,7 @@ gems. They open after level 20 of zone 1. Orcs can't hurt them. They stand high:
 beams and breath, the Swinging Ball, the Storm Orb on its way and the Storm Coil's first bolt cross rock. What bursts
 or opens on the ground comes down on the road, and rock shields those behind it; lightning doesn't jump through rock.
 
-- Damage of a hit = Army Damage * power% * (1 + 0.0542 * stars). Towers have stars, with a hero's copies, but no
+- Damage of a hit = Support Damage * power% * (1 + 0.0542 * stars). Towers have stars, with a hero's copies, but no
   levels.
 - Every tower owned, standing or not, multiplies the damage and health of all soldiers by
   `1 + 0.17 * 1.68^rarity + 0.038 * stars`. Checks: common x1.17, uncommon x1.2856.

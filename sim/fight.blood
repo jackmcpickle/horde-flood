@@ -43,16 +43,34 @@ const DOORSTEP: f32 = 1.5
 
 pub fn swing_time(s: rules.Stats) -> f32 { clampf(s.interval, 0.1, 0.4) }
 
+/// So long after a stun an orc shrugs off the next, or a few Shockers would hold a horde for ever.
+const WARY: f32 = 1.0
+
+/// Stuns a body. A stun under way only gives way to a longer one: it doesn't begin again.
+fn Battle.daze(mut b: Battle, i: u64, seconds: f32) {
+    if seconds <= 0.0 { return }
+    if b.bodies.foe[i] {
+        if b.bodies.wary[i] > 0.0 || seconds <= b.bodies.dazed[i] { return }
+        b.bodies.dazed[i] = seconds
+    }
+    b.bodies.stun[i] = fmax(b.bodies.stun[i], seconds)
+}
+
 fn Battle.show(mut b: Battle, e: Event) {
     if b.events.len() < b.events.cap() - MAX_BODIES { b.events.push(e) }
 }
 
 /// Runs down for everybody at once how long they lie or stay frozen, and notes who is still held in this step. Were it
 /// done one by one between the blows, what a blow does would hang on who came to the field first.
-priv fn Battle.recover(mut b: Battle) {
+fn Battle.recover(mut b: Battle) {
     for i in 0..b.bodies.n {
         b.crowd.held[i] = b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0
+        b.bodies.wary[i] = fmax(b.bodies.wary[i] - DT, 0.0)
         b.bodies.stun[i] = fmax(b.bodies.stun[i] - DT, 0.0)
+        if b.bodies.dazed[i] > 0.0 && b.bodies.stun[i] <= 0.0 {
+            b.bodies.dazed[i] = 0.0
+            b.bodies.wary[i] = WARY
+        }
         b.bodies.cold[i] = fmax(b.bodies.cold[i] - DT, 0.0)
         b.bodies.down[i] = fmax(b.bodies.down[i] - DT, 0.0)
     }
@@ -339,7 +357,7 @@ fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
         b.pending_damage.add(source, lost)
     }
     if h.force > 0.0 && !(b.hero_of(i) is .Some(_)) { b.shove(i, h.from, h.force, false) }
-    b.bodies.stun[i] = fmax(b.bodies.stun[i], h.stun)
+    b.daze(i, h.stun)
     b.bodies.cold[i] = fmax(b.bodies.cold[i], h.cold)
     if h.fire > 0.0 {
         // A weaker flame can extend a burn but doesn't take credit for its heat.

@@ -186,8 +186,8 @@ test "a prestige needs level 10, in this run, even if a lost base has since take
     assert (try p.prestige()) == .Err(.LevelTooLow)
     win(mut p, 1)
     p.base_lost()
-    assert p.level() == 9 && p.crowns_due() == 60
-    assert p.prestige()? == 60
+    assert p.level() == 9 && p.crowns_due() == 82
+    assert p.prestige()? == 82
     assert (try p.prestige()) == .Err(.LevelTooLow)
 }
 
@@ -202,11 +202,11 @@ test "a prestige resets the run and nothing else" {
     p.killed(.Orc, 200000.0)
     p.pass(1.0, NOON + 1)
     let (crowns, gems) = (p.crowns(), p.gems())
-    // Everyone gets double: 33 at $200K is 66.
-    assert p.crowns_due() == 66 && p.prestige()? == 66
+    // 33 at $200K, times 2.75 at level 10 of zone 1.
+    assert p.crowns_due() == 90 && p.prestige()? == 90
     assert p.cash() == 0.0 && p.run_gold() == 0.0 && p.gold_rate() == 0.0 && p.fresh_gold == 0.0 && p.level() == 1 && p.peak() == 1
     assert p.army().len() == 1 && p.army()[0] == Row { kind: .Warrior, level: 1 } && p.offer() is .Two { reroll: true, .. }
-    assert p.crowns() == crowns + 66 && p.gems() == gems && p.rank(.SpawnRate) == 1 && p.summons == 1 && p.cleared_in(1) == 9
+    assert p.crowns() == crowns + 90 && p.gems() == gems && p.rank(.SpawnRate) == 1 && p.summons == 1 && p.cleared_in(1) == 9
 }
 
 test "travel needs an open zone, and pays like a prestige" {
@@ -216,12 +216,12 @@ test "travel needs an open zone, and pays like a prestige" {
     win(mut p, 19)
     assert p.zones_open() == 1
     assert p.level_cleared() == Clear { gems: 100, opened: .Some(2) }
-    // The first Blessing doubles the double.
-    assert p.travel(2)? == 120
+    // 30 times 3.575 at level 21 of zone 1.
+    assert p.travel(2)? == 107
     assert p.zone() == 2 && p.level() == 1
     win(mut p, 3)
     assert p.travel(1)? == 0
-    assert p.zone() == 1 && p.level() == 1 && p.crowns() == 120
+    assert p.zone() == 1 && p.level() == 1 && p.crowns() == 107
     quest_of(mut p, .Prestige)
     p.killed(.Orc, 5.0)
     // Too early to pay, so no prestige for the quest; and the last kills stay behind.
@@ -246,15 +246,37 @@ test "milestones pay gems the first time in each zone" {
     assert p.gems() == 225
 }
 
-test "Blessings come from the first three zones and multiply" {
+test "clearing the third zone doubles all cash for good, and changes no crowns" {
     let p = player()
-    assert !p.has(.DoubleCrowns) && p.cash_power() == 1.0
-    p.cleared = [20, 20, 0]
     p.peak = 10
-    assert p.has(.DoubleCrowns) && p.has(.TripleCrowns) && !p.has(.DoubleCash)
-    assert p.crowns_due() == 30 * 2 * 6 && p.cash_power() == 1.0
+    p.cleared = [20, 20, 0]
+    let due = p.crowns_due()
+    assert !p.has(.DoubleCash) && p.cash_power() == 1.0
     p.cleared = [20, 20, 20, 0]
-    assert p.has(.DoubleCash) && p.cash_power() == 2.0
+    assert p.has(.DoubleCash) && p.cash_power() == 2.0 && p.crowns_due() == due
+}
+
+test "the crown bonus grows by the same step with every zone and with every level" {
+    assert crown_bonus(1, 10) == 2.75 && crown_bonus(1, 20) == 3.5 && crown_bonus(2, 20) == 5.0 && crown_bonus(7, 20) == 12.5
+    for zone in 1..9u32 { for peak in 10..40u32 {
+        assert near(crown_bonus(zone + 1, peak) - crown_bonus(zone, peak), 1.5, 1e-9)
+        assert near(crown_bonus(zone, peak + 1) - crown_bonus(zone, peak), 0.075, 1e-9)
+    } }
+    let p = player()
+    p.peak = 20
+    p.zone = 4
+    assert p.crowns_due() == 240
+    // Going back a level takes nothing away.
+    p.level = 12
+    assert p.crowns_due() == 240
+}
+
+test "crowns stay finite in the highest zone at the highest level" {
+    let p = player()
+    p.zone = MAX_ZONE
+    p.peak = MAX_LEVEL
+    p.run_gold = MAX_CASH
+    assert p.crowns_due() > 0 && p.crowns_due() <= MAX_CROWNS.to_u64()
 }
 
 test "losing the base costs one level and no cash" {

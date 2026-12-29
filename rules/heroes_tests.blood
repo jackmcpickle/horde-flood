@@ -151,7 +151,7 @@ test "stars 2 and 4 give each role something else" {
     }
 }
 
-test "a tower hits for its share of Army Damage, and 5.42% more a star" {
+test "a tower hits for its share of Support Damage, and 5.42% more a star" {
     let t = Tower.Mortar.turret(TowerCard { copies: copies_for(5) }, 2, 10.0)
     assert t.kind == .Mortar && t.spot == 2 && near(t.power.to_f64(), 887.0 * 1.271, 1.0e-6)
     assert near(Tower.Archers.turret(TowerCard {}, 0, 10.0).power.to_f64(), 9.6, 1.0e-6)

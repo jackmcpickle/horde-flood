@@ -199,7 +199,7 @@ test "offline cash not claimed yet still counts for a prestige" {
     let p = player()
     win(mut p, 9)
     p.away = 200000.0
-    assert p.prestige()? == 66 && p.offline_cash() == 0.0
+    assert p.prestige()? == 90 && p.offline_cash() == 0.0
 }
 
 const HOUR: i64 = 3600

@@ -8,7 +8,7 @@ pub const TOWERS: [Tower; 15] = [
 
 pub struct TowerRow {
     name: str
-    /// Percent of Army Damage in one hit, without stars.
+    /// Percent of Support Damage in one hit, without stars.
     power: f64
     /// What one hit is.
     per: str
@@ -48,7 +48,7 @@ pub fn Tower.row(t: Tower) -> TowerRow {
 
 pub fn Tower.name(t: Tower) -> str { t.row().name.clone() }
 
-/// The damage of one hit as a share of Army Damage: 0.96 is 96%.
+/// The damage of one hit as a share of Support Damage: 0.96 is 96%.
 pub fn Tower.damage_share(t: Tower, card: TowerCard) -> f64 { t.row().power / 100.0 * (1.0 + 0.0542 * card.stars().to_f64()) }
 
 /// What owning the tower multiplies the damage and health of all soldiers by.
@@ -57,6 +57,6 @@ pub fn Tower.owned_power(t: Tower, card: TowerCard) -> f64 {
 }
 
 /// The tower as a battle needs it, on one of the map's three spots.
-pub fn Tower.turret(t: Tower, card: TowerCard, spot: u32, army_damage: f64) -> Turret {
-    Turret { kind: t, spot, power: grown(1.0, army_damage * t.damage_share(card)) }
+pub fn Tower.turret(t: Tower, card: TowerCard, spot: u32, support_damage: f64) -> Turret {
+    Turret { kind: t, spot, power: grown(1.0, support_damage * t.damage_share(card)) }
 }

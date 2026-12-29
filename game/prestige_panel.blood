@@ -8,6 +8,7 @@ pub fn prestige_rows(a: App, mut v: ui.View<Msg>) {
         let refused = Deed.Prestige.refusal(p)
         let sub = if refused is .Some(r) { r.text() } else { "+$due" }
         press(mut v, "prestige", .Fill, Press { name: "Prestige for $due", main: "Prestige", sub, refused }, .Asked(.Prestige))
+        note(mut v, "bonus", "Crown bonus x${rules.fmt_number(p.crown_bonus())}. It grows with every level and zone.")
         let open = a.more == .Some(.Kept)
         fold(mut v, "lead", PRESTIGE_LEAD, "What you keep, and what you lose", [], open, .Opened(.Kept))
         if open {

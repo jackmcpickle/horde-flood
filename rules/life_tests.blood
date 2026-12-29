@@ -14,8 +14,8 @@ priv struct Run {
     zone: u8 = 1
     /// Strides cleared in each zone, ever.
     best: [u8; 3] = [0, 0, 0]
-    /// Crowns due in units of 60, and all the milestone gems so far: both follow from the rest.
-    due: u8 = 0
+    /// Crowns due, and all the milestone gems so far: both follow from the rest.
+    due: u32 = 0
     gems: u32 = 0
 }
 
@@ -23,7 +23,7 @@ priv struct Run {
 priv enum Turn { Clear, Lose, Prestige, Travel(u8) }
 
 @derive(Copy, Eq)
-priv enum Flaw { None, PeakFalls, EarlyPrestige, ClosedZones, ZonesClose, GemsAgain, NoBlessing }
+priv enum Flaw { None, PeakFalls, EarlyPrestige, ClosedZones, ZonesClose, GemsAgain, NoBonus }
 
 @derive(Copy)
 priv struct RunModel { flaw: Flaw = .None }
@@ -34,8 +34,10 @@ priv fn Run.open(r: Run) -> u8 { if r.best[0] < 7 { 1 } else if r.best[1] < 7 { 
 priv fn Run.settled(r: Run) -> Run {
     let gems: u32 = 0
     for b in r.best { gems += if b >= 7 { 200 } else if b >= 5 { 100 } else if b >= 4 { 50 } else if b >= 2 { 25 } else { 0 } }
-    let blessed = match r.open() { 1 => 1u8, 2 => 2, _ => 6 }
-    Run { due: if r.peak >= 4 { blessed } else { 0 }, gems, ..r }
+    // 30 crowns: twice, 1.5 times more for each zone, and a twentieth of that for each level.
+    let level = (r.peak.to_u32() - 1) * STRIDE + 1
+    let due = 60 + 45 * (r.zone.to_u32() - 1) + 9 * level / 4
+    Run { due: if r.peak >= 4 { due } else { 0 }, gems, ..r }
 }
 
 priv fn RunModel.next(m: RunModel, r: Run, a: Turn) -> Option<Run> {
@@ -103,10 +105,10 @@ impl verify.Sut<Run, Turn> for RealRun {
     }
     fn observe(sut: Self) -> Run {
         let p = sut.p
-        let due = if sut.flaw is .NoBlessing { std.num.min(p.crowns_due(), 60) } else { p.crowns_due() }
+        let due = if sut.flaw is .NoBonus { std.num.min(p.crowns_due(), 60) } else { p.crowns_due() }
         let best: [u8; 3] = [0, 0, 0]
         for z in 1..=3u32 { best[(z - 1).to_u64()] = (p.cleared_in(z) / STRIDE).to_u8() }
-        Run { level: ((p.level() - 1) / STRIDE + 1).to_u8(), peak: ((p.peak() - 1) / STRIDE + 1).to_u8(), zone: p.zone().to_u8(), best, due: (due / 60).to_u8(), gems: p.gems().to_u32() }
+        Run { level: ((p.level() - 1) / STRIDE + 1).to_u8(), peak: ((p.peak() - 1) / STRIDE + 1).to_u8(), zone: p.zone().to_u8(), best, due: due.to_u32(), gems: p.gems().to_u32() }
     }
 }
 
@@ -124,7 +126,7 @@ test "the model of a run catches a run that breaks its rules" {
     }
     let spec = verify.spec<RunModel, Run, Turn>(RunModel {})
     let space = spec.explore(.{ name: "run" })
-    let flaws: [(Flaw, str); 5] = [(.PeakFalls, "peak falls"), (.EarlyPrestige, "early prestige"), (.ZonesClose, "zones close"), (.GemsAgain, "gems again"), (.NoBlessing, "no blessing")]
+    let flaws: [(Flaw, str); 5] = [(.PeakFalls, "peak falls"), (.EarlyPrestige, "early prestige"), (.ZonesClose, "zones close"), (.GemsAgain, "gems again"), (.NoBonus, "no bonus")]
     for (flaw, name) in flaws {
         let real = RealRun { p: Profile.new(1, NOON), flaw }
         verify.breaks(name, spec.try_conform(space, mut real, .{ name: "run" }), .{}).assert_caught()
