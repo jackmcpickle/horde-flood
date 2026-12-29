@@ -81,7 +81,7 @@ pub fn Profile.encode(p: Profile) -> str {
     put(mut out, "chests", "${p.chests}")
     put(mut out, "chest_wait", hex(p.chest_wait.to_bits()))
     put(mut out, "boost", hex(p.boost.to_bits()))
-    put(mut out, "seen", "${p.seen}")
+    put(mut out, if p.seen_here { "seen" } else { "last" }, "${p.seen}")
     put(mut out, "luck", "${p.luck}")
     put_champions(mut out, p)
     let sum = checksum(out)

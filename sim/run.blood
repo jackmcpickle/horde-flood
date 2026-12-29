@@ -70,11 +70,11 @@ pub fn Run.step(mut r: Run, mut p: rules.Profile) {
     if r.rest is .Some(left) { r.rest = .Some(left - DT) }
 }
 
-/// Tells the profile that `seconds` of play went by and that it is `now`; see `Profile.pass`. The battle hears of
+/// Tells the profile that `seconds` of play went by and that it is `now`, `ahead` where the player is; see `Profile.pass`. The battle hears of
 /// it when that ends the Boost.
-pub fn Run.pass(mut r: Run, mut p: rules.Profile, seconds: f64, now: u64) {
+pub fn Run.pass(mut r: Run, mut p: rules.Profile, seconds: f64, now: u64, ahead: i64 = 0) {
     let boosted = p.boost_left() > 0.0
-    p.pass(seconds, now)
+    p.pass(seconds, now, ahead)
     if boosted != (p.boost_left() > 0.0) { r.reinforce(p) }
 }
 

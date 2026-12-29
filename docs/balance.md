@@ -91,7 +91,8 @@ How damage lands, for soldiers and orcs alike unless it says otherwise:
 ## Offline
 
 Away for 3 minutes or more, up to 4 hours plus Offline Duration: 10% of the recent gold rate, times
-Offline Income.
+Offline Income. Time away is real time: summer time, a journey, or a clock set back and right again pay nothing.
+Quests and chests renew at the player's own midnight, and no day comes twice.
 
 ## No money, no ads
 

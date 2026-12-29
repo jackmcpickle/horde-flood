@@ -140,3 +140,32 @@ test "nothing is asked of the sound before the first picture, and nothing is los
         s.close()
     }
 }
+
+/// A clock in some part of the world.
+layer There(at: Instant, ahead: i64): std.sys.Clock {
+    fn now() -> u64 { at.steady }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: at.wall } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { ahead }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+test "an open game goes by real time for pay and by the player's midnight for the day" {
+    // 22:00 UTC, which is half past eight in the morning at ten and a half hours ahead.
+    let noon: i64 = 1_750_000_000 / 86400 * 86400
+    let start = noon + 22 * 3600
+    let home: i64 = 37800
+    provide { std.sys.MemFs, std.sys.Threads.Denied, Unplugged, Speaker, There(Instant { steady: 1_000_000_000, wall: start * 1_000_000_000 }, home) } {
+        let s = Session.open(.Some(HOUSE), rules.SHIPPED)
+        s.app.player.profile.killed(.Elite, 1.0e6)
+        let fresh = Deed.OpenChest.attempt(mut s.app.player.profile) is .None
+        let chests: Vec<bool> = []
+        // An hour of summer time at the next tick; then five hours to the west; then midnight there.
+        for (seconds, ahead) in [(1i64, home), (2, home + 3600), (3, home - 18000)] {
+            provide { There(Instant { steady: 1_000_000_000 + seconds.to_u64() * 500_000_000, wall: start * 1_000_000_000 + seconds * 500_000_000 }, ahead) } { let _ = s.turn(true) }
+            chests.push(s.app.player.profile.chest() is .Waiting(_))
+        }
+        let paid = s.app.player.profile.offline_cash()
+        s.close()
+        assert fresh && paid == 0.0 && chests == [true, true, true]
+    }
+}

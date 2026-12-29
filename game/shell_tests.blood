@@ -193,7 +193,7 @@ test "closing the window saves, and pays for the time since the last frame" {
         assert sh.is_open()
         defer sh.close()
         std.sys.Clock.TestControl.set_step(std.time.millis(50))
-        let a = App.new(Player.new(1, today()), 1)
+        let a = App.new(Player.new(1, today().0), 1)
         a.player.profile.killed(.Orc, 42.0)
         // Nothing new to paint, for the painter's sprites take seconds in a test build. HORDE_SMOKE paints.
         a.field.stale = false

@@ -10,8 +10,8 @@ pub struct Player {
     last_pay: u64 = 0
 }
 
-/// A new game. `seed` decides its luck; `now` is in seconds since 1970, local time.
-pub fn Player.new(seed: u64, now: u64) -> Player { Player { profile: rules.Profile.new(seed, now) } }
+/// A new game. `seed` decides its luck; `now` and `ahead` are those of `rules.Profile.pass`.
+pub fn Player.new(seed: u64, now: u64, ahead: i64 = 0) -> Player { Player { profile: rules.Profile.new(seed, now, ahead) } }
 
 /// The bytes that save.blood wraps: the choices, then the profile's own. The first byte is 1 with AUTO on, 2 more
 /// since the volumes are kept too, in the three bytes after it, and 4 more since the last pay is, in eight more.

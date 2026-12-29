@@ -28,11 +28,16 @@ pub fn Session.open(dir: Option<str>, flags: rules.Flags) -> Session needs { std
 pub fn Session.turn(mut s: Session, ticked: bool) -> Option<f32> needs { std.sys.Fs, std.sys.Clock } {
     let at = now()
     let turn = s.watch.turn(ticked, at)
-    if turn.seconds is .Some(seconds) { s.app.pass(seconds, today()) }
+    if turn.seconds is .Some(seconds) { s.pass(seconds) }
     s.pass_sound()
     s.pictured = true
     if turn.save || s.app.save_now { s.keep(at) }
     if turn.seconds is .Some(seconds) { .Some(std.f64.min(seconds, AWAY).to_f32()) } else { .None }
+}
+
+priv fn Session.pass(mut s: Session, seconds: f64) needs { std.sys.Clock } {
+    let (now, ahead) = today()
+    s.app.pass(seconds, now, ahead)
 }
 
 /// Whether anybody can see the game, as far as the display tells.
@@ -63,7 +68,7 @@ priv fn Session.keep(mut s: Session, at: Instant) needs { std.sys.Fs, std.sys.Cl
 /// here.
 pub fn Session.leave(mut s: Session) needs { std.sys.Fs, std.sys.Clock } {
     let at = now()
-    s.app.pass(s.watch.leave(at), today())
+    s.pass(s.watch.leave(at))
     s.keep(at)
 }
 

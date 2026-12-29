@@ -89,7 +89,7 @@ test "a save from a newer version says so" {
 test "an older save without the newest lines keeps the starting values" {
     let body = body_of(player().encode())
     let from = body.find("boost ")?
-    let old = sealed("${body[0..from]}${body[body.find("seen ")?..body.len()]}")
+    let old = sealed("${body[0..from]}${body[body.find("last ")?..body.len()]}")
     assert Profile.decode(old)? == player()
     assert refused(" 0 0\npaths", "\npaths") == .None
 }
@@ -210,5 +210,8 @@ test "a save written by version 1 reads the same for ever" {
         "sum 5e299996afbb7f32"
     ]
     let save = "${std.text.join(lines, "\n")}\n"
-    assert Profile.decode(save)? == halfway() && halfway().encode() == save
+    // It counts by the player's own clock, until it is played.
+    let then = halfway()
+    then.seen_here = true
+    assert Profile.decode(save)? == then && then.encode() == save
 }

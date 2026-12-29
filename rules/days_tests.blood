@@ -201,3 +201,125 @@ test "offline cash not claimed yet still counts for a prestige" {
     p.away = 200000.0
     assert p.prestige()? == 66 && p.offline_cash() == 0.0
 }
+
+const HOUR: i64 = 3600
+
+/// Who has an income, the chests opened, and a finished quest not claimed yet.
+priv fn traveller() -> Profile {
+    let p = Profile.new(5, NOON)
+    p.rate = 100.0
+    p.chests = 7
+    p
+}
+
+/// What a clock may not change.
+priv fn same_day(a: Profile, b: Profile) -> bool { a.quests() == b.quests() && a.chests == b.chests && a.offline_cash() == b.offline_cash() }
+
+test "summer time and a journey are no time away" {
+    for ahead in [HOUR, -HOUR, 5 * HOUR, -5 * HOUR] {
+        let (p, before) = (traveller(), traveller())
+        p.pass(0.0, NOON + 1, ahead)
+        assert p.offline_cash() == 0.0 && same_day(p, before)
+    }
+}
+
+test "time away pays the same wherever the player comes back" {
+    verify.property(seed: 63, trials: 200) { mut t =>
+        let gone = t.pick(30_000)
+        let zone = (t.pick(27).to_i64() - 12) * HOUR
+        let (home, abroad) = (traveller(), traveller())
+        home.pass(0.0, NOON + gone)
+        abroad.pass(0.0, NOON + gone, zone)
+        home.offline_cash() == abroad.offline_cash() && (gone >= 180) == (abroad.offline_cash() > 0.0)
+    }
+}
+
+test "the day turns at the player's own midnight" {
+    let p = traveller()
+    let late = NOON + 6 * 3600
+    p.pass(1.0, late - 1, 6 * HOUR)
+    assert p.chests == 7
+    p.pass(1.0, late, 6 * HOUR)
+    assert p.chests == 0
+}
+
+test "yesterday doesn't come again: not by flying west, nor by setting the clock" {
+    for back in [2u64, 20] {
+        let p = traveller()
+        // Just past midnight, a new day.
+        p.pass(1.0, NOON + DAY_SECONDS / 2 + 60)
+        p.chests = 9
+        p.quests[1].progress = .Running(p.quests[1].goal.target())
+        let before = p.clone()
+        // Yesterday evening again, by the zone and then by the clock.
+        p.pass(1.0, NOON + DAY_SECONDS / 2 + 61, -(back.to_i64()) * HOUR)
+        assert same_day(p, before)
+        p.pass(1.0, NOON + DAY_SECONDS / 2 + 60 - back * 3600)
+        assert same_day(p, before)
+        // And midnight comes a second time.
+        p.pass(1.0, NOON + DAY_SECONDS / 2 + 62)
+        assert same_day(p, before)
+        // The day after is a new one.
+        p.pass(1.0, NOON + DAY_SECONDS * 3 / 2)
+        assert p.chests == 0
+    }
+}
+
+test "a clock that was years ahead and is set right doesn't stop the days, or the pay" {
+    let p = traveller()
+    let year = 365 * DAY_SECONDS
+    p.pass(1.0, NOON + year)
+    let _ = p.claim_offline() ?? 0.0
+    p.chests = 9
+    let before = p.clone()
+    p.pass(1.0, NOON + 60)
+    assert same_day(p, before)
+    p.pass(0.0, NOON + DAY_SECONDS)
+    assert p.chests == 0 && p.offline_cash() > 0.0
+}
+
+/// Sets the clock and travels at random. Whatever happens, no more is paid than for the real time that the clock has
+/// newly shown, and no more days come than it has shown. `naive` plants going by the player's own clock, as it was.
+priv fn honest_clock(mut t: std.Tape, naive: bool) -> bool {
+    let p = traveller()
+    let furthest = NOON
+    let days: u64 = 0
+    for _ in 0..1 + t.pick(12) {
+        // Within a day, back and forth.
+        let to = NOON + t.pick(DAY_SECONDS - 1)
+        let ahead = (t.pick(27).to_i64() - 12) * HOUR
+        let (cash, quests) = (p.offline_cash(), p.quests())
+        p.rate = 100.0
+        p.chests = 7
+        if naive { p.pass(0.0, (to.to_i64() + ahead).to_u64()) } else { p.pass(0.0, to, ahead) }
+        let fresh = to.saturating_sub(furthest)
+        if p.offline_cash() - cash > fresh.to_f64() * 20.0 + 1e-6 { return false }
+        if p.chests == 0 { days += 1 } else if p.quests() != quests { return false }
+        furthest = std.num.max(furthest, to)
+    }
+    // From noon to noon, anywhere on earth, no more than two midnights go by.
+    days <= 2
+}
+
+test "no way of setting the clock pays for time that didn't pass" {
+    verify.property(seed: 64, trials: 400) { mut t => honest_clock(mut t, false) }
+    verify.breaks("going by the clock on the wall", verify.check(.{ seed: 64, trials: 200, shrink_replays: 20 }) { mut t => honest_clock(mut t, true) }, .{}).assert_caught()
+}
+
+test "a save from before goes over to real time without a gap" {
+    for ahead in [-8 * HOUR, 0, 10 * HOUR + HOUR / 2] {
+        // Kept two hours ago, by the clock at home.
+        let old = traveller()
+        old.seen = (NOON.to_i64() + ahead).to_u64()
+        old.day = day_of(NOON, ahead)
+        old.seen_here = true
+        let text = old.encode()
+        assert text.contains("\nseen ") && !text.contains("\nlast ")
+        let p = Profile.decode(text)?
+        p.pass(0.0, NOON + 7200, ahead)
+        assert near(p.offline_cash(), 7200.0 * 20.0, 1.0e-9)
+        assert p.encode().contains("\nlast ${NOON + 7200}\n") && Profile.decode(p.encode())? == p
+        p.pass(0.0, NOON + 7201, ahead)
+        assert near(p.offline_cash(), 7200.0 * 20.0, 1.0e-9)
+    }
+}

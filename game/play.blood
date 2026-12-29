@@ -21,17 +21,17 @@ fn App.cast(mut a: App, slot: u64) {
 
 pub fn App.fighting(a: App) -> bool { a.field.run.phase() is .Fighting }
 
-/// Lets `seconds` of real time pass, until `now` in seconds since 1970, local time.
-pub fn App.pass(mut a: App, seconds: f64, now: u64) {
+/// Lets `seconds` of real time pass, until `now`, `ahead` where the player is; see `rules.Profile.pass`.
+pub fn App.pass(mut a: App, seconds: f64, now: u64, ahead: i64 = 0) {
     match a.pacer.pass(seconds) {
         .Away { .. } => {
             // Nobody played, so for the rules it is a gap and not play.
-            a.field.run.pass(mut a.player.profile, 0.0, now)
+            a.field.run.pass(mut a.player.profile, 0.0, now, ahead)
             a.save_now = true
         }
         .Play { steps } => {
             for _ in 0..steps { a.step() }
-            a.field.run.pass(mut a.player.profile, seconds, now)
+            a.field.run.pass(mut a.player.profile, seconds, now, ahead)
             a.fade(seconds)
         }
     }

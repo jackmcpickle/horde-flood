@@ -84,7 +84,12 @@ priv fn read_line(mut p: Profile, key: str, value: str) fails { Unreadable } {
         "chests" => { p.chests = small(value)? }
         "chest_wait" => { p.chest_wait = amount(value)? }
         "boost" => { p.boost = amount(value)? }
-        "seen" => { p.seen = number(value)? }
+        "last" => { p.seen = number(value)? }
+        // Until the end of 2026 it was by the player's own clock.
+        "seen" => {
+            p.seen = number(value)?
+            p.seen_here = true
+        }
         "luck" => { p.luck = number(value)? }
         "medals" => { p.medals = number(value)? }
         "tokens" => { p.tokens = number(value)? }

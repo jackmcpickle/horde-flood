@@ -24,11 +24,11 @@ pub fn present(a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, offscreen: b
 
 pub fn now() -> Instant needs { std.sys.Clock } { Instant { steady: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns } }
 
-/// Seconds since 1970 by the clock on the wall, so that the rules turn the day at the player's midnight.
-pub fn today() -> u64 needs { std.sys.Clock } {
+/// Seconds since 1970, the same everywhere, and how many the player's own clock is ahead of that.
+pub fn today() -> (u64, i64) needs { std.sys.Clock } {
     let t = std.sys.Clock.wall()
-    let shift = try { minutes_ahead(std.time.local(t)?, std.time.utc(t)) * 60 } catch { std.sys.IoError { .. } => 0 }
-    std.num.max(t.ns / 1_000_000_000 + shift, 0).to_u64()
+    let ahead = try { minutes_ahead(std.time.local(t)?, std.time.utc(t)) * 60 } catch { std.sys.IoError { .. } => 0 }
+    (std.num.max(t.ns / 1_000_000_000, 0).to_u64(), ahead)
 }
 
 /// How far the clock on the wall is ahead of UTC, from what both show at the same moment.
@@ -39,7 +39,8 @@ pub fn minutes_ahead(here: std.time.DateTime, utc: std.time.DateTime) -> i64 {
 
 priv fn beginning(flags: rules.Flags) -> App needs { std.sys.Clock } {
     let seed = std.sys.Clock.wall().ns.to_u64()
-    let player = Player.new(seed, today())
+    let (now, ahead) = today()
+    let player = Player.new(seed, now, ahead)
     player.profile.set_flags(flags)
     let a = App.new(move player, seed)
     a.teach()
@@ -59,7 +60,8 @@ pub fn wake(dir: Option<str>, flags: rules.Flags) -> App needs { std.sys.Fs, std
         let .Some(player) = Player.from_save(saved.profile) else { return beginning(flags) }
         player.profile.set_flags(flags)
         let a = App.new(move player, std.sys.Clock.wall().ns.to_u64())
-        a.pass(AWAY, today())
+        let (now, ahead) = today()
+        a.pass(AWAY, now, ahead)
         a
     } catch {
         std.sys.IoError { path, .. } => {

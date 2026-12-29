@@ -66,14 +66,16 @@ pub struct Profile {
     priv tower_slots: Vec<Option<Tower>> = [.None]
     priv tower_summons: u64 = 0
     priv quests: [Quest; 5]
-    /// Days since 1970, by the clock the caller passes in.
+    /// The latest day that the player has seen, in days since 1970 where they are.
     priv day: u64
     priv chests: u32 = 0
     /// Seconds until the next chest, and of Boost left.
     priv chest_wait: f64 = 0.0
     priv boost: f64 = 0.0
-    /// When the profile was last played, in seconds since 1970.
+    /// When the profile was last played, in seconds since 1970, the same everywhere on earth.
     priv seen: u64
+    /// `seen` comes from a save of before it was that: it is by the player's own clock, until the next `pass`.
+    priv seen_here: bool = false
     /// The state of every later draw.
     priv luck: u64
 }
@@ -81,12 +83,12 @@ pub struct Profile {
 pub const DAY_SECONDS: u64 = 86400
 pub const FIRST_SLOTS: u64 = 3
 
-/// A new player. `now` is in seconds since 1970, shifted to local time so that days turn at midnight.
-pub fn Profile.new(seed: u64, now: u64) -> Profile {
+/// A new player. See `Profile.pass` for the two numbers of the clock.
+pub fn Profile.new(seed: u64, now: u64, ahead: i64 = 0) -> Profile {
     let rng = std.rand.seeded(seed)
     let p = Profile {
         cleared: [0], army: [Row { kind: .Warrior }], offer: .Full, ranks: [0; 12], paths: [.Closed; 10], skills: [.Unknown; 15]
-        slots: [.None], quests: draw_quests(mut rng), day: now / DAY_SECONDS, seen: now, luck: rng.next()
+        slots: [.None], quests: draw_quests(mut rng), day: day_of(now, ahead), seen: now, luck: rng.next()
     }
     p.paths[Soldier.Warrior.ix()] = .Open(0)
     refresh_offer(mut p)
