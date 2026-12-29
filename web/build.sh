@@ -15,7 +15,7 @@ fi
 for part in abi editor host render trap window; do cp "$ui/js/$part.js" "$out/ui/"; done
 cp "$(sh hooks/run.sh mise where github:anomalyco/blood)/LICENSE" "$out/ui/LICENSE"
 chmod -R u+w "$out/ui"
-cp web/native/index.html web/native/page.js "$out/"
+cp web/native/index.html web/native/*.js "$out/"
 
 sh hooks/run.sh blood build web --release --emit cdylib --target wasm32-unknown-unknown -o "$out/horde-flood.wasm"
 sh tools/icon.sh

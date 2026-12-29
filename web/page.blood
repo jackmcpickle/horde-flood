@@ -1,5 +1,6 @@
 /// The game in a page of a browser. The page has no files, so every call that may save gets an empty folder in memory,
-/// and what the game leaves there waits for the page to fetch it. There are no threads either, and so no sound.
+/// and what the game leaves there waits for the page to fetch it. There are no threads either, so
+/// what the game wants heard goes to the page as well; see mixer.blood.
 namespace web
 
 priv const FOLDER: str = "/save"
@@ -13,7 +14,7 @@ pub layer Told(at: game.Instant, zone: i64): std.sys.Clock {
     fn sleep(_d: std.time.Duration) { () }
 }
 
-/// Nothing can ever play.
+/// Nothing plays on this side.
 pub layer Silence: game.Output {
     fn wait() -> i32 { -1 }
     fn push(_lr: [f32]) { () }
@@ -40,7 +41,6 @@ pub fn Page.open(save: [u8], w: f32, h: f32, reduced: bool) -> Page needs { std.
     let play = game.Session.open(.Some(FOLDER), rules.SHIPPED)
     // A save that the game can't read is moved aside.
     let refused = save.len > 0 && !(std.sys.Fs.exists(FILE) ?? false)
-    play.app.soundless = true
     play.app.icons = [ui.ImageId { raw: (i + 1).to_u32() } for i in 0..game.icon_count()]
     play.app.picture = ui.ImageId { raw: picture_id() }
     Page { play: move play, surface: ui.web.Surface.open<game.Msg>(w, h, reduced), refused, w, h }
@@ -83,6 +83,16 @@ pub fn Page.leave(mut p: Page) needs { std.sys.Fs, std.sys.Clock } {
 priv fn Page.collect(mut p: Page) needs { std.sys.Fs } {
     let saved = try { std.sys.Fs.read(FILE)? } catch { std.sys.IoError { .. } => [] }
     if saved.len() > 0 { p.unsaved = move saved }
+}
+
+/// Whether the player can hear the page now.
+pub fn Page.listen(mut p: Page, on: bool) { p.play.listen(on) }
+
+/// What the game said since the last time, as numbers for the mixer.
+pub fn Page.says(mut p: Page) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for say in p.play.overhear() { write_say(mut out, say) }
+    out
 }
 
 /// The newest save, once.

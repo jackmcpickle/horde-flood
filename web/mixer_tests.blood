@@ -1,0 +1,52 @@
+/// What the game says must sound the same after it went through the page as numbers.
+namespace web
+
+priv fn passes(say: sound.Say, cues: [sound.Cue]) -> bool {
+    let out: Vec<f32> = [9.0]
+    write_say(mut out, say)
+    if out.len() != WORD + 1 { return false }
+    let .Some(back) = read_say(out.view_of()[1..WORD + 1], cues) else { return false }
+    match (say, back) {
+        (.Play(a), .Play(b)) => a.cue == b.cue && a.take == b.take && a.gain == b.gain && a.pan == b.pan && a.rate == b.rate && a.dull == b.dull
+        (.Air(a), .Air(b)) => a == b
+        (.Turn(a), .Turn(b)) => a == b
+        _ => false
+    }
+}
+
+test "every word of the game arrives in the mixer as it was said" {
+    let m = Mixer.new()
+    for cue in sound.all_cues() { assert passes(.Play(sound.Play { cue, take: 3, gain: 0.5, pan: -0.25, rate: 1.5, dull: 0.75 }), m.cues.view_of()) }
+    assert passes(.Air(sound.Air { heat: 0.5, loops: [0.1, 0.2, 0.3], pan: [-1.0, 0.0, 1.0], music: 0.4, effects: 0.6, hush: true }), m.cues.view_of())
+    for t in [sound.Turn.Won { great: true }, .Won { great: false }, .Lost] { assert passes(.Turn(t), m.cues.view_of()) }
+}
+
+test "nonsense is no word" {
+    let m = Mixer.new()
+    for x in [-1.0f32, 3.0, std.f32.NAN] { assert read_say([x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], m.cues.view_of()) is .None }
+    for x in [-1.0f32, 1000.0, std.f32.NAN] { assert read_say([0.0, x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], m.cues.view_of()) is .None }
+    assert read_say([1.0], m.cues.view_of()) is .None
+}
+
+test "a press is heard as soon as its recording is made, and a hush ends it" {
+    let m = Mixer.new()
+    let out = Vec.filled<f32>(sound.BLOCK * 2, 0.0)
+    // Nothing to hear until somebody listens.
+    assert !m.render(mut out)
+    let press = sound.Cue.Buy.ix()
+    let slot = m.desk.bank.cues[press]
+    while m.desk.bank.clips[slot].s.is_empty() && m.make() {}
+    let words: Vec<f32> = []
+    write_say(mut words, .Air(sound.Air { effects: 1.0 }))
+    write_say(mut words, .Play(sound.Play { cue: .Buy }))
+    m.hear(words)
+    let top: f32 = 0.0
+    for _ in 0..200u64 { if m.render(mut out) { top = std.f32.max(top, sound.peak(out)) } }
+    assert top > 0.01
+    words.clear()
+    write_say(mut words, .Air(sound.Air { hush: true }))
+    m.hear(words)
+    let blocks: u64 = 0
+    while m.render(mut out) && blocks < 5000 { blocks += 1 }
+    assert blocks < 5000
+}

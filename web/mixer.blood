@@ -1,0 +1,87 @@
+/// The sound of the page. A page can't share a thread with the game, but it can run the module twice: the page writes
+/// down what the game says as numbers, and a worker's copy reads them to the same mixing desk that a Mac has.
+namespace web
+
+/// How many numbers a word takes. The first says what it is.
+pub const WORD: u64 = 11
+priv const PLAY: f32 = 0.0
+priv const AIR: f32 = 1.0
+priv const TURN: f32 = 2.0
+
+/// Adds a word to `out`.
+pub fn write_say(mut out: Vec<f32>, say: sound.Say) {
+    let end = out.len() + WORD
+    match say {
+        .Play(p) => { for x in [PLAY, p.cue.ix().to_f32(), p.take.to_f32(), p.gain, p.pan, p.rate, p.dull] { out.push(x) } }
+        .Air(a) => { for x in [AIR, a.heat, a.loops[0], a.loops[1], a.loops[2], a.pan[0], a.pan[1], a.pan[2], a.music, a.effects, yes(a.hush)] { out.push(x) } }
+        .Turn(t) => match t {
+            .Won { great } => { for x in [TURN, 1.0, yes(great)] { out.push(x) } }
+            .Lost => { for x in [TURN, 0.0] { out.push(x) } }
+        }
+    }
+    for _ in out.len()..end { out.push(0.0) }
+}
+
+priv fn yes(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
+
+/// Reads a word, or nothing if it isn't one.
+pub fn read_say(w: [f32], cues: [sound.Cue]) -> Option<sound.Say> {
+    if w.len != WORD { return .None }
+    if w[0] == AIR { return .Some(.Air(sound.Air { heat: w[1], loops: [w[2], w[3], w[4]], pan: [w[5], w[6], w[7]], music: w[8], effects: w[9], hush: w[10] != 0.0 })) }
+    if w[0] == TURN { return .Some(.Turn(if w[1] == 1.0 { .Won { great: w[2] != 0.0 } } else { .Lost })) }
+    if w[0] != PLAY || !(w[1] >= 0.0 && w[1] < cues.len.to_f32()) || !(w[2] >= 0.0 && w[2] < 1000.0) { return .None }
+    .Some(.Play(sound.Play { cue: cues[w[1].to_u64()], take: w[2].to_u32(), gain: w[3], pan: w[4], rate: w[5], dull: w[6] }))
+}
+
+/// The desk and the recordings still to make for it.
+pub struct Mixer {
+    priv desk: sound.Desk
+    priv jobs: Vec<sound.Job>
+    priv made: u64 = 0
+    /// Each cue at its own number.
+    priv cues: Vec<sound.Cue>
+}
+
+pub fn Mixer.new() -> Mixer {
+    let (bank, jobs) = sound.Bank.plan()
+    let cues = sound.all_cues()
+    cues.sort_by({ a, b => a.ix().cmp(b.ix()) })
+    Mixer { desk: sound.Desk.new(move bank, 11), jobs: move jobs, cues: move cues }
+}
+
+/// Makes the next recording, and says whether there are more to make.
+pub fn Mixer.make(mut m: Mixer) -> bool {
+    if m.made >= m.jobs.len() { return false }
+    let job = m.jobs[m.made]
+    m.desk.bank.keep(job.slot, job.make())
+    m.made += 1
+    m.made < m.jobs.len()
+}
+
+pub fn Mixer.hear(mut m: Mixer, words: [f32]) {
+    for i in 0..words.len / WORD { if read_say(words[i * WORD..(i + 1) * WORD], m.cues.view_of()) is .Some(say) { m.desk.hear(say) } }
+}
+
+/// Makes the next `sound.BLOCK` frames, or says that there is nothing to hear.
+pub fn Mixer.render(mut m: Mixer, mut out: [f32]) -> bool {
+    if m.desk.still || out.len != sound.BLOCK * 2 { return false }
+    m.desk.render(mut out)
+    true
+}
+
+@export("mixer_open")
+pub fn mixer_open() -> u64 { std.hot.box_new<Mixer>(Mixer.new()) }
+
+@export("mixer_make")
+pub fn mixer_make(mixer: u64) -> bool { std.hot.with_box_mut<Mixer, bool>(mixer, { mut m => m.make() }) }
+
+@export("mixer_hear")
+pub fn mixer_hear(mixer: u64, words: [f32]) { std.hot.with_box_mut<Mixer, ()>(mixer, { mut m => m.hear(words) }) }
+
+@export("mixer_render")
+pub fn mixer_render(mixer: u64, mut out: [f32]) -> bool {
+    let .Some(m) = std.hot.try_box_take<Mixer>(mixer) else { return false }
+    defer { std.hot.box_put<Mixer>(mixer, move m) }
+    let len = out.len
+    m.render(mut out[0..len])
+}

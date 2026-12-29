@@ -49,6 +49,9 @@ pub fn Session.listen(mut s: Session, on: bool) {
     s.pass_sound()
 }
 
+/// What the game wants heard, for a host that has no threads and mixes somewhere else.
+pub fn Session.overhear(mut s: Session) -> Vec<sound.Say> { s.wire.overhear() }
+
 /// A game that is out of sight or can't be listened to is silent.
 priv fn Session.pass_sound(mut s: Session) {
     let hush = s.deaf || !s.watch.seen

@@ -40,7 +40,6 @@ test "a save that can't be read is reported, and a new game begins that saves ag
 
 test "a page has no volume to set, and a name for every icon and the battle" {
     let p = begin([], 0)?
-    assert p.play.app.soundless
     assert p.play.app.icons.len() == game.icon_count() && p.play.app.icons[0].raw == 1
     assert p.play.app.picture.raw == picture_id() && picture_id().to_u64() == game.icon_count() + 1
     p.close()

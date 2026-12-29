@@ -53,6 +53,18 @@ pub fn hw_save(page: u64, mut out: [u8]) -> u32 {
     save.len().to_u32()
 }
 
+@export("hw_listen")
+pub fn hw_listen(page: u64, on: bool) { std.hot.with_box_mut<Page, ()>(page, { mut p => p.listen(on) }) }
+
+/// Writes what the game wants heard into `out`, and says how many numbers that is. What has no room is dropped.
+@export("hw_says")
+pub fn hw_says(page: u64, mut out: [f32]) -> u32 {
+    let says = std.hot.with_box_mut<Page, Vec<f32>>(page, { mut p => p.says() })
+    let n = std.num.min(says.len(), out.len / WORD * WORD)
+    for i in 0..n { out[i] = says[i] }
+    n.to_u32()
+}
+
 @export("hw_picture_id")
 pub fn hw_picture_id() -> u32 { picture_id() }
 

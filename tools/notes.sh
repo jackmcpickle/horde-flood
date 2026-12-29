@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tag=$1
 cat <<N
-**[Play in the browser](https://jackmcpickle.github.io/horde-flood/)**, without sound for now.
+**[Play in the browser](https://jackmcpickle.github.io/horde-flood/)**. The sound starts with your first press.
 
 **On a Mac** with Apple Silicon, unpack the zip that ends in \`mac-arm64\` and open the app. It isn't notarized, so the first
 time macOS refuses: then choose Open Anyway in System Settings > Privacy & Security.

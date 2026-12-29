@@ -3,8 +3,9 @@
 // Its renderer has no pictures yet and the battle is one, so the layers are put together here.
 import { EV, FACE, STRIDE, QUAD } from './ui/abi.js'
 import { ensureHostStyle, semantics } from './ui/host.js'
-import { drawQuads2d, labels } from './ui/render.js'
+import { decodeHalf, drawQuads2d, labels } from './ui/render.js'
 import { openWindow } from './ui/window.js'
+import { openSound } from './sound.js'
 
 const SAVE = 'horde-flood.save'
 const LARGEST_SAVE = 4 * 1024 * 1024
@@ -48,10 +49,11 @@ function writeSave(bytes) {
 // it gets is wrapped to add them.
 async function open(bytes, w, h, reduced) {
   const real = WebAssembly.instantiate
-  let game, page = 0
+  let game, code, page = 0
   WebAssembly.instantiate = async (...args) => {
     const { module, instance } = await real.apply(WebAssembly, args)
     game = instance.exports
+    code = module
     const open_surface = (w, h, reduced) => {
       const save = readSave()
       const at = game.blood_alloc(Math.max(save.length, 1), 16) >>> 0
@@ -65,7 +67,7 @@ async function open(bytes, w, h, reduced) {
   }
   try {
     const ui = await openWindow(bytes, w, h, reduced)
-    return { ui, game, page }
+    return { ui, game, code, page }
   } finally { WebAssembly.instantiate = real }
 }
 
@@ -74,7 +76,7 @@ async function start() {
   const response = await fetch('horde-flood.wasm')
   if (!response.ok) throw Error(`horde-flood.wasm: HTTP ${response.status}`)
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const { ui, game, page } = await open(await response.arrayBuffer(), surface.clientWidth, surface.clientHeight, reduced)
+  const { ui, game, code, page } = await open(await response.arrayBuffer(), surface.clientWidth, surface.clientHeight, reduced)
   // A save that this version can't read is put aside, not lost.
   if (game.hw_refused(page)) {
     try { localStorage.setItem(`${SAVE}.damaged-${Date.now()}`, localStorage.getItem(SAVE)) } catch {}
@@ -133,10 +135,37 @@ async function start() {
       const [u0, v0, u1, v1] = [8, 9, 10, 11].map(n => d.getFloat32(at + n * 4, true))
       ctx.save()
       clipTo(d, at + 16, flags, frame)
+      // A picture is tinted by how opaque it is, and by nothing else.
+      ctx.globalAlpha = Math.min(Math.max(decodeHalf(d.getUint16(at + 54, true)), 0), 1)
       ctx.drawImage(from, u0 * from.width, v0 * from.height, (u1 - u0) * from.width, (v1 - v0) * from.height, x, y, w, h)
       ctx.restore()
     }
   }
+
+  // Symbols are the system's on a Mac. The game has one, the gear of the sound settings.
+  function drawGears(frame, overlay, band) {
+    const d = new DataView(frame.icons.buffer, frame.icons.byteOffset, frame.icons.byteLength)
+    ctx.setTransform(scale, 0, 0, scale, 0, 0)
+    for (let i = 0; i < frame.iconCount; i++) {
+      const at = i * STRIDE.icon, kind = d.getUint8(at + 42)
+      if (!!(kind & 128) !== overlay || iconBand(d, at) !== band) continue
+      const [x, y, w, h] = [0, 1, 2, 3].map(n => d.getFloat32(at + n * 4, true))
+      const [r, g, b, a] = [44, 45, 46, 47].map(n => d.getUint8(at + n))
+      ctx.save()
+      ctx.translate(x + w / 2, y + h / 2)
+      ctx.strokeStyle = ctx.fillStyle = `rgba(${r},${g},${b},${a / 255})`
+      ctx.lineWidth = w * 0.2
+      ctx.beginPath()
+      ctx.arc(0, 0, w * 0.25, 0, 7)
+      ctx.stroke()
+      for (let n = 0; n < 8; n++) {
+        ctx.rotate(Math.PI / 4)
+        ctx.fillRect(-w * 0.075, -h * 0.46, w * 0.15, h * 0.14)
+      }
+      ctx.restore()
+    }
+  }
+  const iconBand = (d, at) => ((d.getUint8(at + 42) >>> 2) & 15) | (d.getUint8(at + 43) & 240)
 
   // The highest band in use: what lies in a higher one covers all of a lower one.
   function bands(frame) {
@@ -147,6 +176,8 @@ async function start() {
     }
     scan(frame.quads, frame.count, STRIDE.quad, QUAD.flags)
     scan(frame.images, frame.imageCount, STRIDE.image, 60)
+    const icons = new DataView(frame.icons.buffer, frame.icons.byteOffset, frame.icons.byteLength)
+    for (let i = 0; i < frame.iconCount; i++) top = Math.max(top, iconBand(icons, i * STRIDE.icon))
     for (const r of frame.runs) top = Math.max(top, r.band || 0)
     return top
   }
@@ -162,7 +193,7 @@ async function start() {
 
   function paint(frame) {
     // Drawing an icon may move Blood's memory, and these are windows into it.
-    for (const plane of ['quads', 'images', 'clips']) frame[plane] = frame[plane].slice()
+    for (const plane of ['quads', 'images', 'icons', 'clips']) frame[plane] = frame[plane].slice()
     if (game.hw_picture(page, room, PICTURE_W * PICTURE_H * 4)) put(pictureId, PICTURE_W, PICTURE_H)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, screen.width, screen.height)
@@ -172,9 +203,17 @@ async function start() {
       for (let band = 0; band <= top; band++) {
         drawQuads2d(ctx, frame, width, height, scale, layer, false, band)
         drawPictures(frame, layer === 'overlay', band)
+        drawGears(frame, layer === 'overlay', band)
         labels(ctx, runs, width, height, scale, layer, false, band)
       }
     }
+  }
+
+  const sound = openSound(code)
+  const MOST_WORDS = 4096
+  function speak() {
+    const n = game.hw_says(page, room, MOST_WORDS) >>> 0
+    if (n) sound.say(new Float32Array(game.memory.buffer, room, n).slice())
   }
 
   let pointed = false, broken = false, request = 0, turns = 0
@@ -187,6 +226,7 @@ async function start() {
       frame.pointerFocus = pointed
       paint(frame)
       sync(frame, kind === EV.down)
+      speak()
       const n = game.hw_save(page, room, roomFor) >>> 0
       if (n) writeSave(new Uint8Array(game.memory.buffer, room, n).slice())
     } catch (err) {
@@ -199,6 +239,9 @@ async function start() {
     if (broken) return
     try {
       game.hw_leave(page, steady(), wall(), zone())
+      game.hw_listen(page, 0)
+      speak()
+      sound.rest()
       const n = game.hw_save(page, room, roomFor) >>> 0
       if (n) writeSave(new Uint8Array(game.memory.buffer, room, n).slice())
     } catch (err) {
@@ -295,7 +338,14 @@ async function start() {
     if (++turns === 60 && !broken) console.info('Horde Flood is playing')
     request = requestAnimationFrame(turn)
   }
-  const wake = () => { if (!request && !document.hidden) request = requestAnimationFrame(turn) }
+  const wake = () => {
+    if (broken || request || document.hidden) return
+    game.hw_listen(page, 1)
+    sound.wake(false)
+    request = requestAnimationFrame(turn)
+  }
+  // A browser starts no sound but in answer to one of these.
+  for (const kind of ['pointerup', 'keydown']) addEventListener(kind, () => sound.wake(true), { capture: true })
   // The browser may end a hidden page without another word, so everything is kept as soon as it hides.
   document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else wake() })
   addEventListener('pagehide', leave)

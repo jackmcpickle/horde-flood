@@ -42,6 +42,8 @@ pub linear struct Wire {
     /// Whether nobody is there to listen. The thread looks at it before every block, so that silence never has to
     /// wait for room on the wire.
     priv hidden: std.sync.Shared<Hidden>
+    /// The far end, if there is no thread to hold it. A host that mixes somewhere else reads it with `overhear`.
+    priv loose: Option<std.sync.Channel<sound.Say>> = .None
 }
 
 /// One word between the two threads: 1 for hidden.
@@ -58,7 +60,7 @@ priv struct Made { slot: u64, clip: sound.Clip }
 
 const LONGEST_NAP: u64 = 200_000_000
 
-/// Starts the sound. If no thread can be had, everything sent is dropped and the game goes on in silence.
+/// Starts the sound. If no thread can be had, the game goes on in silence, unless its host overhears it.
 pub fn Wire.open() -> Wire needs { std.sys.Threads, Output, Manners } {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
     let sink = ch.sink()
@@ -67,9 +69,8 @@ pub fn Wire.open() -> Wire needs { std.sys.Threads, Output, Manners } {
         .Ok(t) => Wire { sink: move sink, thread: .Some(move t), told: unheard(), hidden: move hidden }
         .Err(e) => {
             let (wire, away) = move e.arg
-            std.sync.Channel.release(move wire)
             std.sync.Shared.release(move away)
-            Wire { sink: move sink, thread: .None, told: unheard(), hidden: move hidden }
+            Wire { sink: move sink, thread: .None, told: unheard(), hidden: move hidden, loose: .Some(move wire) }
         }
     }
 }
@@ -86,13 +87,21 @@ pub fn Wire.send(mut w: Wire, mut d: sound.Director) {
     d.out.clear()
 }
 
+/// Everything said since the last time, for a host without threads.
+pub fn Wire.overhear(mut w: Wire) -> Vec<sound.Say> {
+    let out: Vec<sound.Say> = []
+    if w.loose is .Some(ch) { while ch.try_recv() is .Ok(say) { out.push(say) } }
+    out
+}
+
 /// Hangs up, and waits for the thread to fade out and let go of the device.
 pub fn Wire.close(move w: Wire) {
-    let Wire { sink, thread, hidden, .. } = move w
+    let Wire { sink, thread, hidden, loose, .. } = move w
     std.sync.Shared.release(move hidden)
     std.sync.Sink.close(sink)
     std.sync.Sink.release(move sink)
     if move thread is .Some(t) { std.sys.Thread.join(move t) }
+    if move loose is .Some(ch) { std.sync.Channel.release(move ch) }
 }
 
 /// Makes every recording in turn, until nobody wants them any more.

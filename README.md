@@ -51,8 +51,9 @@ System Settings > Privacy & Security. There is no Windows build for now.
 ## In the browser
 
 `web` hosts the same game as the Mac and the phone, compiled to WebAssembly. `web/native` is the page: it passes on input and
-time, draws, and keeps the save in the browser's `localStorage`, so clearing the site's data deletes the save. There is no
-sound, because a page gives the game no thread to mix it on.
+time, draws, and keeps the save in the browser's `localStorage`, so clearing the site's data deletes the save. A
+page has no threads to share, so a worker runs the module a second time, only for the mixing desk. Browsers allow no sound
+before the first press.
 
 ## On an iPhone
 
