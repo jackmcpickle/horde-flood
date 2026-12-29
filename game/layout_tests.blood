@@ -56,6 +56,7 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     let a = App.new(players[t.pick(players.len)].clone(), 1)
     a.allow(rules.SHIPPED)
     let size = SIZES[t.pick(5)]
+    a.stats = t.bool()
     let tabs = a.tabs()
     if t.bool() { a.go(tabs[t.pick(tabs.len())]) }
     a.side = any_side(mut t)

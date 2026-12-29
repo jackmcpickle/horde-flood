@@ -57,6 +57,8 @@ pub enum Msg {
     /// The skill in this slot.
     Cast(u64)
     ToggledAuto
+    ToggledStats
+    ToggledPlayer
     /// A deed that wants a second thought first.
     Asked(Deed)
     Dismissed
@@ -141,6 +143,8 @@ pub struct App {
     guest: bool = false
     /// The sound card is open.
     tuning: bool = false
+    stats: bool = false
+    player_stats: bool = false
 }
 
 pub fn App.new(move player: Player, seed: u64) -> App {
@@ -222,6 +226,8 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Did(deed) => a.act(deed)
         .Took(q) => a.take(q)
         .OpenedSound => { a.tuning = true; a.director.news(.Tick) }
+        .ToggledStats => { a.stats = !a.stats; a.director.news(.Tick) }
+        .ToggledPlayer => { a.player_stats = !a.player_stats; a.director.news(.Tick) }
         .ClosedSound => { a.tuning = false; a.director.news(.Tick) }
         .SetVolumes(v) => a.set_volumes(v)
     }
@@ -315,7 +321,7 @@ fn App.look_up(mut a: App, who: Option<Subject>) {
 /// Whether a page covers the battle.
 pub fn App.paged(a: App) -> bool { !(a.tab is .Battle) || a.about is .Some(_) }
 /// Whether a card waits for an answer.
-pub fn App.carded(a: App) -> bool { a.tuning || a.asked is .Some(_) || a.player.profile.offline_cash() > 0.0 }
+pub fn App.carded(a: App) -> bool { a.tuning || a.player_stats || a.asked is .Some(_) || a.player.profile.offline_cash() > 0.0 }
 
 /// The next battle, whatever became of this one.
 fn App.fight(mut a: App) {

@@ -1,0 +1,72 @@
+/// Damage credited to the attacker, across all bodies of the same kind.
+namespace game
+
+fn battle_stats(a: App, mut v: ui.View<Msg>) {
+    v.row("stats", ui.Box { w: .Hug, h: .Fixed { pt: TOUCH }, gap: GAP_SMALL }) { mut v =>
+        v.stack("toggle", ui.Box.fixed(60.0, TOUCH)) { mut v =>
+            action(mut v, if a.stats { "Hide battle stats" } else { "Show battle stats" }, flat_style(), false, .ToggledStats)
+            if a.stats { v.describe(ui.EXPANDED, "") }
+            v.col("face", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+                v.decorative()
+                v.text("word", if a.stats { "Stats −" } else { "Stats +" }, v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, TORCH)))
+            }
+        }
+        if a.stats { press(mut v, "all", .Fixed { pt: 62.0 }, Press { name: "Player stats", main: "Player", quiet: true }, .ToggledPlayer) }
+    }
+    if !a.stats { return }
+    let d = a.field.run.battle.damage
+    v.text("damage", "Damage  ${rules.fmt_number(d.total())}", v.style(count_style(TEXT_SMALL, TORCH)))
+    damage_rows(a, mut v, d, false)
+}
+
+fn player_card(a: App, mut v: ui.View<Msg>, w: f32) {
+    let p = a.player.profile
+    let d = p.lifetime_damage()
+    modal(mut v, w, "Player stats", [], .ToggledPlayer) { mut v =>
+        v.col("totals", ui.Box { gap: GAP }) { mut v =>
+            v.col("kills", ui.Box {}) { mut v => heading(mut v, "Lifetime kills", rules.fmt_count(p.lifetime_kills())) }
+            heading(mut v, "Lifetime damage", rules.fmt_number(d.total()))
+            damage_rows(a, mut v, d, true)
+            note(mut v, "help", "Damage counts health taken from orcs. Totals carry over after prestige.")
+            press(mut v, "done", .Fill, Press { name: "Close player stats", main: "Done" }, .ToggledPlayer)
+        }
+    }
+}
+
+priv fn damage_rows(a: App, mut v: ui.View<Msg>, d: rules.Damage, lifetime: bool) {
+    let plan = a.field.run.battle.plan()
+    let total = d.total()
+    let rows: Vec<rules.Source> = []
+    for s in rules.SOLDIERS { if d.get(.Soldier(s)) > 0.0 || plan.troops.any({ t => t.kind == s }) { rows.push(.Soldier(s)) } }
+    for h in rules.HEROES { if d.get(.Hero(h)) > 0.0 || plan.heroes.any({ t => t.kind == h }) { rows.push(.Hero(h)) } }
+    for t in rules.TOWERS { if d.get(.Tower(t)) > 0.0 || plan.towers.any({ g => g.kind == t }) { rows.push(.Tower(t)) } }
+    for s in rules.SKILLS { if d.get(.Skill(s)) > 0.0 || a.player.profile.skill_slots().any({ slot => slot == .Some(s) }) { rows.push(.Skill(s)) } }
+    if d.get(.Tap) > 0.0 { rows.push(.Tap) }
+    rows.sort_by { x, y => if d.get(x) > d.get(y) { .Less } else if d.get(x) < d.get(y) { .Greater } else { .Equal } }
+    let height = if lifetime { std.f32.min(256.0, 23.0 * rows.len().to_f32()) } else { std.f32.min(136.0, 20.0 * rows.len().to_f32()) }
+    v.scroll("damage list", ui.Box { h: .Fixed { pt: height }, gap: GAP_SMALL }) { mut v =>
+        damage_list(a, mut v, rows, d, total, lifetime)
+    }
+}
+
+priv fn damage_list(a: App, mut v: ui.View<Msg>, rows: [rules.Source], d: rules.Damage, total: f64, lifetime: bool) {
+    let size = if lifetime { TEXT } else { TEXT_TINY }
+    for i in 0..rows.len {
+        let n = d.get(rows[i])
+        let (name, picture): (str, Option<Portrait>) = match rows[i] {
+            .Soldier(s) => (s.name(), .Some(.Unit(s)))
+            .Hero(h) => (h.name(), .Some(.Hero(h)))
+            .Tower(t) => (t.name(), .Some(.Tower(t)))
+            .Skill(s) => (s.name(), .Some(.Skill(s)))
+            .Tap => ("Taps", .None)
+        }
+        v.row_ix(i, ui.Box { gap: GAP_SMALL, align: .Center }) { mut v =>
+            if picture is .Some(pic) { icon(a, mut v, "icon", pic, if lifetime { 19.0 } else { 16.0 }) }
+            v.text_box("name", name, .Fill, .Hug, v.style(text_style(size, ui.FACE_MEDIUM, INK)))
+            if lifetime { bar(mut v, "share", 70.0, 5.0, if total > 0.0 { n / total } else { 0.0 }, TORCH) }
+            v.col("amount", ui.Box { w: if lifetime { .Fixed { pt: 72.0 } } else { .Hug }, align: .End }) { mut v =>
+                v.text("value", rules.fmt_number(n), v.style(count_style(size, if n > 0.0 { INK } else { INK_DIM })))
+            }
+        }
+    }
+}

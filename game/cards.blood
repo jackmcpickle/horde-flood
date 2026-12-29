@@ -39,7 +39,7 @@ pub fn cancel_id() -> ui.Id { ui.key("window").child("card").child("middle").chi
 pub fn card(a: App, mut v: ui.View<Msg>, w: f32) {
     let p = a.player.profile
     let earned = p.offline_cash()
-    if a.tuning { sound_card(a, mut v, w) } else if a.asked is .Some(deed) {
+    if a.player_stats { player_card(a, mut v, w) } else if a.tuning { sound_card(a, mut v, w) } else if a.asked is .Some(deed) {
         let due = p.crowns_due()
         let to = if deed is .Travel(zone) { zone } else { p.zone() }
         let title = if deed is .Travel(_) { "Travel to zone $to?" } else { "Prestige for ${crowns(due)}?" }

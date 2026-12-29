@@ -4,7 +4,7 @@
 /// as fast as it goes, with taps, zooms and pans, and prints what each frame cost; with both, the
 /// picture is of the end. HORDE_SIZE=320x600 is the window's size, HORDE_TAB=quests, skills, towers or orcs the page to begin with,
 /// HORDE_SAMPLE=1 a player some days in instead of a new one, and HORDE_CARD=away, prestige or sound the card on top,
-/// or offer for the choice of a new unit.
+/// or offer for the choice of a new unit. Use unit, stats or player for battle details.
 /// HORDE_ABOUT=archer or grunt opens the page of a soldier or an orc.
 /// HORDE_ZOOM=4 looks at the middle of the field that close all the time, and then only taps.
 /// HORDE_KEEP=folder writes a save there at the end. HORDE_SAVE=folder begins with the one there, and then the
@@ -77,6 +77,9 @@ pub fn Errand.app(e: Errand, flags: rules.Flags) -> App needs { std.sys.Fs } {
     a.go(e.tab)
     a.look_up(e.about)
     if e.card == "offer" { a.more = .Some(.Offer) }
+    if e.card == "unit" { a.more = .Some(.Unit(0)) }
+    a.stats = e.card == "stats" || e.card == "player"
+    a.player_stats = e.card == "player"
     if e.zoom is .Some(z) { a.field.zoom_at(art.WIDTH.to_f32() / 2.0, art.HEIGHT.to_f32() / 2.0, z) }
     a
 }

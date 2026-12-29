@@ -88,12 +88,14 @@ priv fn holding(a: App, mut v: ui.View<Msg>, key: str, badge: art.Badge, n: u64,
 priv fn hud(a: App, mut v: ui.View<Msg>) {
     v.row("hud", ui.Box { justify: .SpaceBetween, pad: ui.Insets.xy(GAP, GAP_SMALL) }) { mut v =>
         let glass = v.style(ui.Style { pad: ui.Insets.xy(GAP, 2.0), ..glass_style() })
-        v.col("cash", ui.Box { w: .Hug, style: glass }) { mut v =>
+        let panel = if a.stats { v.style(ui.Style { bg: .Some(colour(SLATE)), radius: RADIUS, pad: ui.Insets.xy(GAP, 2.0) }) } else { glass }
+        v.col("cash", ui.Box { w: if a.stats { .Fixed { pt: std.f32.min(174.0, v.width() - BOOST_W - MORE_W - 2.0 * GAP) } } else { .Hug }, style: panel }) { mut v =>
             v.text("amount", cash(a.player.profile.cash()), v.style(count_style(TEXT_BIG, TORCH)))
             let rate = a.player.profile.gold_rate()
             if rate > 0.0 { v.text("rate", income(rate), v.style(count_style(TEXT_SMALL, INK_DIM))) }
             v.text("left", orcs_left(a), v.style(count_style(TEXT_TINY, INK)))
             v.text("killed", "${rules.fmt_count(a.field.orcs_killed().to_u64())} killed", v.style(count_style(TEXT_TINY, INK_DIM)))
+            battle_stats(a, mut v)
         }
         v.col("right", ui.Box { w: .Hug, align: .End }) { mut v =>
             v.row("top", ui.Box { w: .Hug, align: .Center }) { mut v =>

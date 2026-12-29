@@ -72,6 +72,7 @@ pub fn pips(n: u32) -> str {
 
 /// Levels from one star to the next.
 pub fn to_star(level: u32) -> str {
+    if level == rules.MAX_UNIT_LEVEL { return "Max level" }
     let left = rules.STAR_LEVELS - level % rules.STAR_LEVELS
     if left == 1 { "1 level to a star" } else { "$left levels to a star" }
 }

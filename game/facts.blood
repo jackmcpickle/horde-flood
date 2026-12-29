@@ -13,7 +13,7 @@ pub struct Fact {
 priv const SHOVES: f32 = 1.0
 
 /// How far off a body can hurt another: past its own edge if it has to come close.
-priv fn range(s: rules.Stats) -> f64 { (if s.attack is .Shot | .Lob | .Cone { s.aggro } else { s.reach }).to_f64() }
+fn range(s: rules.Stats) -> f64 { (if s.attack is .Shot | .Lob | .Cone { s.aggro } else { s.reach }).to_f64() }
 
 priv fn attacks(s: rules.Stats) -> f64 { if s.attack is .Suicide { 0.0 } else { 1.0 / std.f64.max(s.interval.to_f64(), 0.01) } }
 

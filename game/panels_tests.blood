@@ -19,10 +19,12 @@ test "buying levels takes the lot that is chosen, and pays for it" {
 test "a unit shows more of itself when it is pressed, and less when it is pressed again" {
     let b = Bench.tall(.Battle)
     assert !b.shows("/s, ")
-    b.click_on("Warrior, Level 61, 2 stars")
     let p = b.app.player.profile
-    let power = "${rules.fmt_number(p.bodies(0))}/s, ${rules.fmt_number(p.soldier_stats(0).damage.to_f64())} damage"
-    assert b.shows(power) && b.shows("14 levels to a star")
+    let power = "${rules.fmt_number(p.soldier_stats(0).hp.to_f64())} health"
+    let rate = "${rules.fmt_number(p.bodies(0))}/s, "
+    assert b.button("Warrior, Level 61, 2 stars").contains("${rules.fmt_number(p.soldier_stats(0).damage.to_f64())} damage per hit, 14 levels to a star")
+    b.click_on("Warrior, Level 61, 2 stars")
+    assert b.shows(power) && b.shows(rate)
     let second = b.app.player.profile.army()[1].kind.name()
     b.click_on("$second, Level")
     assert b.shows("/s, ") && !b.shows(power) && b.app.more == .Some(.Unit(1))
@@ -31,6 +33,24 @@ test "a unit shows more of itself when it is pressed, and less when it is presse
 }
 
 priv fn numbered(b: Bench, what: str) -> u64 { [f.role for f in b.found() if f.name == what].len() }
+
+test "battle damage folds independently of a unit and player totals survive the next battle" {
+    let b = Bench.plain(375.0, 667.0)
+    b.click_on("Warrior, Level")
+    b.click_on("Show battle stats")
+    assert b.shows("Damage  0") && b.shows("About the Warrior")
+    for _ in 0..30u64 { if b.app.player.profile.lifetime_kills() > 0 { break }; b.wait() }
+    let total = b.app.player.profile.lifetime_damage().get(.Soldier(.Warrior))
+    assert total > 0.0
+    b.app.fight()
+    b.look()
+    assert b.shows("Damage  0")
+    b.click_on("Player stats")
+    assert b.shows("Lifetime kills") && b.shows(rules.fmt_number(total))
+    b.click_on("Close player stats")
+    b.click_on("Hide battle stats")
+    assert !b.shows("Player stats") && b.shows("About the Warrior")
+}
 
 test "the base has a number only once it is hurt" {
     let b = Bench.tall(.Battle)
