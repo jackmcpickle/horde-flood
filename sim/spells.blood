@@ -237,10 +237,10 @@ priv fn Battle.keep_up(mut b: Battle, mut c: Cast) {
 /// Seconds that an orc lies after the gale has let go of it.
 const BLOWN_OVER: f32 = 1.0
 
-/// The wind blows over every orc in it and carries it up the lane, the heavy ones slower.
+/// The wind blows over every orc in it that isn't behind rock, and carries it up the lane, the heavy ones slower.
 priv fn Battle.blow_back(mut b: Battle, c: Cast, force: f32) {
     for i in 0..b.bodies.n {
-        if !b.bodies.foe[i] || near2(c.at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) > c.spell.radius * c.spell.radius { continue }
+        if !b.bodies.foe[i] || near2(c.at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) > c.spell.radius * c.spell.radius || !b.ground.sees(c.at, b.spot(i)) { continue }
         let d = b.up.dir(b.ground, b.bodies.x[i], b.bodies.y[i])
         let k = fmin(force / std.f32.sqrt(b.bodies.m[i]), FASTEST)
         b.bodies.kx[i] = d.x * k
@@ -250,7 +250,7 @@ priv fn Battle.blow_back(mut b: Battle, c: Cast, force: f32) {
     }
 }
 
-/// The log flattens whom it touches, once each.
+/// The log flattens whom it touches, once each. What of it sticks into rock harms nobody beyond.
 priv fn Battle.roll(mut b: Battle, c: Cast) {
     let s = c.spell
     for i in 0..b.bodies.n {
@@ -259,7 +259,7 @@ priv fn Battle.roll(mut b: Battle, c: Cast) {
         let dy = b.bodies.y[i] - c.at.y
         let along = dx * c.dir.x + dy * c.dir.y
         let across = dy * c.dir.x - dx * c.dir.y
-        if along * along > 0.16 || across * across > s.radius * s.radius * 0.25 { continue }
+        if along * along > 0.16 || across * across > s.radius * s.radius * 0.25 || !b.ground.sees(c.at, b.spot(i)) { continue }
         b.bodies.swept[i] = c.sweep
         let from = Spot { x: b.bodies.x[i] - c.dir.x, y: b.bodies.y[i] - c.dir.y }
         b.hurt(i, Hit { from, damage: s.damage, force: if s.force > 0.0 { s.force } else { 5.0 }, stun: 0.5 })
@@ -277,7 +277,7 @@ priv fn Battle.beat(mut b: Battle, mut c: Cast) {
             let to = b.near_by(c.at, r)
             b.throw(Drop { look, from: Spot { x: to.x - 1.0, y: to.y - 0.5 }, to, time: 0.3, high: 4.0, radius: 0.35, hit: Hit { force: 0.2, ..hard } })
         }
-        .Airstrike => b.throw(Drop { look, from: c.at, to: c.at, time: 0.35, high: 2.5, radius: r, hit: hard })
+        .Airstrike => b.throw(Drop { look, from: c.at, to: b.ground.open_near(c.at), time: 0.35, high: 2.5, radius: r, hit: hard })
         .Meteor => {
             c.last = b.pack(c.last, r)
             let from = Spot { x: c.last.x + 3.0, y: c.last.y - 2.0 }

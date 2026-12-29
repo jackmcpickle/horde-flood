@@ -205,6 +205,7 @@ priv fn cuts_twin(l: Layout) -> Close {
             if b.bodies.foe[i] != b.bodies.foe[at] || b.bodies.hp[i] <= 0.0 { continue }
             let gap = std.f32.sqrt(near2(Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, Spot { x: b.bodies.x[at], y: b.bodies.y[at] })) - b.bodies.r[at] - b.bodies.r[i]
             // They were put there in the order of their ids.
+            if !unhidden(b.ground, b.spot(at), b.spot(i)) { continue }
             if gap < best || (gap == best && next == at) {
                 best = gap
                 next = i
@@ -321,6 +322,7 @@ priv fn lob_at_twin(l: Layout) -> u64 {
     let r = Rng.new(l.salt)
     let me = Spot { x: l.x, y: l.y }
     let blasts = [spot_near(mut r, me) for _ in 0..l.salt % 6]
+    let g = Ground.new(rules.map_rows(l.map))
     let best: f64 = 0.0
     let found: u64 = CELLS
     for c in 0..CELLS {
@@ -328,14 +330,19 @@ priv fn lob_at_twin(l: Layout) -> u64 {
         if away > 9.0 { continue }
         let here: u64 = 0
         let near: f64 = 0.0
+        let seen = false
         for p in l.pins {
-            if p.foe && cell_at(p.x, p.y) == c { here += 1 }
+            if p.foe && cell_at(p.x, p.y) == c {
+                // The oldest in the cell is the one he aims at.
+                if here == 0 { seen = unhidden(g, me, Spot { x: p.x, y: p.y }) }
+                here += 1
+            }
             if p.foe && touching(cell_at(p.x, p.y), c) { near += 1.0 }
         }
         let coming: f64 = 1.0
         for q in blasts { if touching(cell_at(q.x, q.y), c) { coming += 1.0 } }
         let share = near / coming
-        if here == 0 || share < best - 1.0e-9 { continue }
+        if here == 0 || !seen || share < best - 1.0e-9 { continue }
         if share < best + 1.0e-9 && away <= near2(centre(found), me) { continue }
         best = share
         found = c
@@ -344,7 +351,7 @@ priv fn lob_at_twin(l: Layout) -> u64 {
 }
 
 test "a lob falls where a slow search finds the largest share of orcs" {
-    verify.compare<Layout, u64>(.{ name: "lob", seed: 23, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => lob_at(l, true) }, { l: Layout => lob_at_twin(l) })
+    verify.compare<Layout, u64>(.{ name: "lob", seed: 23, trials: 100 }, { mut t: std.Tape => draw_sighted(mut t, 0.0) }, { l: Layout => lob_at(l, true) }, { l: Layout => lob_at_twin(l) })
 }
 
 // Shoves.
@@ -396,10 +403,12 @@ priv fn flung(l: Layout, gust: f32) -> Vec<u32> {
 
 priv fn flung_twin(l: Layout) -> Vec<u32> {
     let out: Vec<u32> = []
+    let g = Ground.new(rules.map_rows(l.map))
+    let at = Spot { x: l.x, y: l.y + 0.01 }
     for i in 0..l.pins.len() {
         let p = l.pins[i]
         let r: f32 = if p.kind == 3 { 0.29 } else if p.kind == 2 { 0.19 } else { 0.14 }
-        if p.foe && between(Spot { x: p.x, y: p.y }, Spot { x: l.x, y: l.y + 0.01 }) <= 0.8 + r { out.push(i.to_u32() + 1) }
+        if p.foe && between(Spot { x: p.x, y: p.y }, at) <= 0.8 + r && unhidden(g, at, Spot { x: p.x, y: p.y }) { out.push(i.to_u32() + 1) }
     }
     out
 }
@@ -417,7 +426,7 @@ priv fn none_on(l: Layout, by_harm: bool) -> bool {
 }
 
 test "a blast shoves whom a slow search finds, and no orc on towards the base" {
-    verify.compare<Layout, Vec<u32>>(.{ name: "gust", seed: 24, trials: 100 }, { mut t: std.Tape => draw_layout(mut t) }, { l: Layout => flung(l, GUST) }, { l: Layout => flung_twin(l) })
+    verify.compare<Layout, Vec<u32>>(.{ name: "gust", seed: 24, trials: 100 }, { mut t: std.Tape => draw_sighted(mut t, 0.01) }, { l: Layout => flung(l, GUST) }, { l: Layout => flung_twin(l) })
     verify.property(.{ name: "tame", seed: 25, trials: 60 }) { mut t => none_on(draw_layout(mut t), true) }
 }
 

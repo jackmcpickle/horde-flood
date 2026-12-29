@@ -1,0 +1,548 @@
+/// Rock stops everything but what comes from the sky or from a tower: for each kind of attack an orc behind a thin wall
+/// is safe where one as near in the open is hurt, and on every real map nobody is ever harmed through rock.
+namespace sim
+
+/// Whether the straight way from `a` to `b` keeps clear of every rock on the map, each grown by `by` on all sides, or
+/// shrunk if that is less than 0. Cuts the way down to what lies within each rock, one after another.
+priv fn clear_by(g: Ground, a: Spot, b: Spot, by: f32) -> bool {
+    for c in 0..CELLS {
+        if g.cells[c] != WALL { continue }
+        let p = centre(c)
+        let (from, to): (f32, f32) = (0.0, 1.0)
+        for (at, way, mid) in [(a.x, b.x - a.x, p.x), (a.y, b.y - a.y, p.y)] {
+            let lo = mid - 0.25 - by
+            let hi = mid + 0.25 + by
+            if std.f32.abs(way) < 0.000001 {
+                if at <= lo || at >= hi { to = -1.0 }
+                continue
+            }
+            from = fmax(from, fmin((lo - at) / way, (hi - at) / way))
+            to = fmin(to, fmax((lo - at) / way, (hi - at) / way))
+        }
+        if from < to { return false }
+    }
+    true
+}
+priv fn unhidden(g: Ground, a: Spot, b: Spot) -> bool { clear_by(g, a, b, 0.0) }
+/// So near to a corner that rounding decides.
+priv fn grazes(g: Ground, a: Spot, b: Spot) -> bool { clear_by(g, a, b, 0.001) != clear_by(g, a, b, -0.001) }
+
+/// A drawn crowd without those whom the middle of the blow, `down` below (x, y), sees just past a corner.
+priv fn draw_sighted(mut t: std.Tape, down: f32) -> Layout {
+    let l = draw_layout(mut t)
+    let g = Ground.new(rules.map_rows(l.map))
+    let pins = [p for p in l.pins if !grazes(g, Spot { x: l.x, y: l.y + down }, Spot { x: p.x, y: p.y })]
+    Layout { pins: move pins, ..l }
+}
+
+// The line itself.
+
+/// One look on a real map, from open ground to anywhere nearby.
+@derive(Copy, Show)
+priv struct Glance { map: u32, a: Point, b: Point }
+@derive(Copy, Show)
+priv struct Point { x: f32, y: f32 }
+priv fn Point.spot(s: Point) -> Spot { Spot { x: s.x, y: s.y } }
+
+priv fn draw_look(mut t: std.Tape) -> Glance {
+    let map = t.pick(rules.MAPS.to_u64()).to_u32()
+    let g = Ground.new(rules.map_rows(map))
+    let open: Vec<u64> = [c for c in 0..CELLS if g.cells[c] == OPEN]
+    let p = centre(open[t.pick(open.len())])
+    let a = Spot { x: p.x + t.pick(49).to_f32() * 0.01 - 0.24, y: p.y + t.pick(49).to_f32() * 0.01 - 0.24 }
+    let b = Spot { x: clampf(a.x + t.pick(601).to_f32() * 0.01 - 3.0, 0.01, WIDE - 0.01), y: clampf(a.y + t.pick(601).to_f32() * 0.01 - 3.0, 0.01, TALL - 0.01) }
+    if grazes(g, a, b) { t.reject() }
+    Glance { map, a: Point { x: a.x, y: a.y }, b: Point { x: b.x, y: b.y } }
+}
+
+/// How `Ground.sees` once worked: a look at a point every fifth of a unit.
+priv fn sees_roughly(g: Ground, a: Spot, b: Spot) -> bool {
+    let n = (between(a, b) * 5.0).to_u64() + 1
+    for k in 1..n { if g.shut(cell_at(a.x + (b.x - a.x) * k.to_f32() / n.to_f32(), a.y + (b.y - a.y) * k.to_f32() / n.to_f32())) { return false } }
+    true
+}
+
+/// `airy` is how many times too large each cell takes the open ground round it to be.
+priv fn looks_over(l: Glance, airy: f32) -> bool {
+    let g = Ground.new(rules.map_rows(l.map))
+    for v in mut g.air { v *= airy }
+    g.sees(l.a.spot(), l.b.spot())
+}
+
+test "a line is clear just when it crosses no rock on the map, not even a corner" {
+    verify.compare<Glance, bool>(.{ name: "sees", seed: 51, trials: 1500 }, { mut t: std.Tape => draw_look(mut t) }, { l: Glance => looks_over(l, 1.0) }, { l: Glance => unhidden(Ground.new(rules.map_rows(l.map)), l.a.spot(), l.b.spot()) })
+}
+
+/// Whether a throw comes down on open ground that the thrower sees, on the way to its mark, and short of it only for rock.
+priv fn falls_short(l: Glance, far: bool) -> bool {
+    let g = Ground.new(rules.map_rows(l.map))
+    let (a, b) = (l.a.spot(), l.b.spot())
+    let p = if far { b } else { g.short_of(a, b) }
+    let clear = unhidden(g, a, b)
+    if g.shut(cell_at(p.x, p.y)) || !clear_by(g, a, p, -0.001) || std.f32.abs(between(a, p) + between(p, b) - between(a, b)) > 0.001 { return false }
+    if clear { near2(p, b) == 0.0 } else { !clear_by(g, a, along(p, towards(a, b), MARGIN * 2.0), 0.0) || near2(a, p) == 0.0 }
+}
+
+/// Whether what falls from the sky on rock slides to the nearest open ground within a unit, or stays.
+priv fn slides(l: Glance) -> bool {
+    let g = Ground.new(rules.map_rows(l.map))
+    let b = Spot { x: clampf(l.b.x, MARGIN, WIDE - MARGIN), y: clampf(l.b.y, MARGIN, TALL - MARGIN) }
+    let p = g.open_near(b)
+    let best: f32 = 99.0
+    for c in 0..CELLS {
+        if g.shut(c) { continue }
+        let m = centre(c)
+        best = fmin(best, between(b, Spot { x: clampf(b.x, m.x - 0.2, m.x + 0.2), y: clampf(b.y, m.y - 0.2, m.y + 0.2) }))
+    }
+    // Right at the limit rounding decides.
+    if std.f32.abs(best - SLIDE) < 0.001 { return true }
+    if !g.shut(cell_at(b.x, b.y)) || best > SLIDE { return between(p, b) <= 0.05 }
+    !g.shut(cell_at(p.x, p.y)) && between(p, b) <= best + 0.001
+}
+
+test "a throw falls just short of the first rock in its way, and a bomb over rock slides to the nearest road" {
+    verify.property(.{ name: "short", seed: 52, trials: 800 }) { mut t => falls_short(draw_look(mut t), false) }
+    verify.property(.{ name: "slide", seed: 53, trials: 400 }) { mut t => slides(draw_look(mut t)) }
+}
+
+// One attack at a time, on both sides of a thin wall.
+
+/// Sturdy fighters on both sides who neither walk nor get thrown far, on the ground with the thin wall.
+priv fn nook(move heroes: Vec<rules.Champion>, move towers: Vec<rules.Turret>) -> Battle {
+    let p = plan(NOOK, 1)
+    for f in mut p.bands { f.stats = rules.Stats { hp: STURDY, speed: 0.0, aggro: 0.0, ..f.stats } }
+    let b = field_battle(rules.Plan { pour: 0.0, troops: all_troops(0.0), heroes: move heroes, towers: move towers, ..p })
+    for t in 0..10u64 {
+        let row = b.troop_row(t)
+        b.stats[row].speed = 0.0
+        b.stats[row].hp = STURDY
+    }
+    move b
+}
+
+/// Where the attacker stands, close under the wall, and the two whom he could harm: one above the wall and one as far
+/// below him.
+const UNDER: Spot = Spot { x: 3.0, y: 10.9 }
+const ABOVE: f32 = 9.8
+const BELOW: f32 = 12.0
+
+/// Whether anything at all has happened to this body.
+priv fn touched(b: Battle, id: u32) -> bool {
+    let .Some(i) = who(b, id) else { return true }
+    b.bodies.hp[i] < STURDY || b.bodies.stun[i] > 0.0 || b.bodies.cold[i] > 0.0 || b.bodies.fire[i] > 0.0 || b.bodies.kx[i] != 0.0 || b.bodies.ky[i] != 0.0
+}
+
+test "no soldier's attack reaches an orc behind the wall, and each reaches one as near in the open" {
+    for troop in 0..10u64 {
+        for hidden_only in [true, false] {
+            let b = nook([], [])
+            let row = b.troop_row(troop)
+            // Far more than enough to reach both, but for the wall.
+            b.stats[row].aggro = 3.4
+            b.stats[row].splash = if b.stats[row].attack is .Melee | .Shot | .Cone { 0.0 } else { 1.3 }
+            if b.stats[row].attack is .Melee | .Spin | .Suicide { b.stats[row].reach = 1.2 }
+            let hidden = put_foe(mut b, 0, UNDER.x, ABOVE)
+            let open = if hidden_only { hidden } else { put_foe(mut b, 0, UNDER.x, BELOW) }
+            let _ = put_man(mut b, troop, UNDER.x, UNDER.y)
+            run(mut b, 60)
+            std.test.assert_eq("troop $troop, hidden", touched(b, hidden), false)
+            std.test.assert_eq("troop $troop, open", touched(b, open), !hidden_only)
+        }
+    }
+}
+
+test "no orc's attack reaches a soldier behind the wall, javelins least of all" {
+    for band in 0..4u64 {
+        let b = nook([], [])
+        b.stats[band].aggro = 3.4
+        b.stats[band].reach = 1.2
+        if band != 0 { b.stats[band].splash = 1.3 }
+        let hidden = put_man(mut b, 0, UNDER.x, ABOVE)
+        let open = put_man(mut b, 0, UNDER.x, BELOW)
+        for t in 0..10u64 { b.stats[b.troop_row(t)].aggro = 0.0 }
+        let _ = put_foe(mut b, band, UNDER.x, UNDER.y)
+        run(mut b, 60)
+        std.test.assert_eq("band $band", touched(b, open) && !touched(b, hidden), true)
+    }
+}
+
+test "a blast, a shove, a cut, a pull and a flame stop at the wall, and only a dragon's breath from a tower doesn't" {
+    let hit = Hit { from: UNDER, damage: 1.0, force: 1.0 }
+    for kind in 0..7u64 {
+        let b = nook([], [])
+        let hidden = put_foe(mut b, 0, UNDER.x, ABOVE)
+        let open = put_foe(mut b, 0, UNDER.x, BELOW)
+        b.grid.sort(b.bodies)
+        // Along the wall, and wide enough for both.
+        let side = Spot { x: 1.0, y: 0.0 }
+        match kind {
+            0 => b.burst(UNDER, 1.2, true, Hit { force: 0.0, ..hit })
+            // Too far off to be harmed, near enough to be shoved.
+            1 => b.burst(UNDER, 0.8, true, hit)
+            2 => b.mow(UNDER, 1.2, 1, hit)
+            3 => b.drag(UNDER, 1.2, 1.0, 1.0, 0.0)
+            4 => b.fan(UNDER, side, 1.5, 1.7, hit, false)
+            5 => b.fan(UNDER, side, 1.5, 1.7, hit, true)
+            _ => { let _ = b.sweep(UNDER, 1.2, true, hit, 100, MAX_BODIES) }
+        }
+        std.test.assert_eq("open $kind", touched(b, open), true)
+        std.test.assert_eq("hidden $kind", touched(b, hidden), kind == 5)
+    }
+}
+
+test "a fast arrow doesn't clip the end of a wall, though it would come out in the open" {
+    for (x, stopped) in [(10.9f32, true), (11.2, false)] {
+        let b = nook([], [])
+        // Up and to the right, half a unit a step, past the end of the wall at x 11.
+        let way = towards(Spot { x: 10.9, y: 10.55 }, Spot { x: 11.05, y: 10.0 })
+        let at = Spot { x, y: 10.55 }
+        let end = along(at, way, 0.7)
+        let id = put_foe(mut b, 0, end.x, end.y)
+        b.grid.sort(b.bodies)
+        b.shots.push(Shot { look: .Shot(.Minigunner), at, vel: Spot { x: way.x * 21.0, y: way.y * 21.0 }, life: 1.0, pierce: 9, hit: Hit { from: at, damage: 1.0 } })
+        b.fly()
+        std.test.assert_eq("$x", touched(b, id), !stopped)
+        assert b.shots.is_empty() == stopped
+    }
+}
+
+test "every skill spares the orcs on the far side of the wall, unless it comes down there" {
+    for kind in ALL_SKILLS {
+        if kind is .GhostArmy | .Rage | .Freeze { continue }
+        let b = nook([], [])
+        // The front, and the thickest pack, right below the wall. The way up the lane leads off to the right.
+        let pack = block(mut b, UNDER.x, UNDER.y + 0.3, 4, 4)
+        let hidden = put_foe(mut b, 0, UNDER.x, ABOVE)
+        for m in mut b.bodies.m { m = 1.0e6 }
+        b.cast(spell(kind, 10.0))
+        if kind is .Log {
+            // From here rather than from the base, and sideways along the wall.
+            b.step()
+            b.casts[0].at = Spot { x: UNDER.x - 1.0, y: UNDER.y }
+        }
+        let hurt = false
+        for _ in 0..200u64 {
+            b.step()
+            let above = false
+            for e in b.events { if e is .Blast { y, .. } { above = above || y < 10.0 } }
+            for s in b.squads { above = above || s.y < 10.0 }
+            // Whatever lands on their side may hurt them, and the soldiers that landed with it.
+            if above || b.soldiers > 0 { break }
+            hurt = hurt || touched(b, hidden)
+        }
+        std.test.assert_eq("$kind", struck_of(b, pack) > 0 && !hurt, true)
+    }
+}
+
+/// Hero `k` under the wall, as `stage` has him on the range.
+priv fn under_wall(k: u64, form: rules.Form) -> Battle {
+    let c = hero(k, form, 1.0, 1.0)
+    c.power = c.power / c.stats.damage * 10.0
+    c.cooldown = 1000.0
+    c.stats = rules.Stats { damage: 0.0, speed: 0.0, aggro: 0.0, ..c.stats }
+    let b = nook([c], [])
+    b.step()
+    b.bodies.x[0] = UNDER.x
+    b.bodies.y[0] = UNDER.y
+    move b
+}
+
+test "no hero's ability reaches an orc behind the wall, nor is it wasted on one" {
+    for k in 0..15u64 {
+        // The hawk flies: it finds orcs, and drops its darts, on either side.
+        if ALL_HEROES[k] is .Merrin { continue }
+        for form in FORMS {
+            let b = under_wall(k, form)
+            let hidden = put_foe(mut b, 0, UNDER.x, ABOVE)
+            b.bodies.m[1] = 1.0e6
+            for _ in 0..30u64 {
+                b.step()
+                for e in b.events { assert !(e is .HeroActs { .. }) }
+            }
+            let pack = block(mut b, UNDER.x, BELOW - 0.1, 4, 2)
+            run(mut b, 150)
+            std.test.assert_eq("${ALL_HEROES[k]} $form", struck_of(b, pack) > 0 && !touched(b, hidden), true)
+        }
+    }
+}
+
+test "round the end of the wall a blade doesn't reach, nor does what a blow has left over" {
+    for (x, open) in [(10.7f32, false), (11.3, true)] {
+        let b = nook([], [])
+        b.stats[b.troop_row(0)].reach = 1.2
+        let id = put_foe(mut b, 0, x, 9.7)
+        let _ = put_man(mut b, 0, x, 10.8)
+        run(mut b, 60)
+        std.test.assert_eq("a sword at $x", touched(b, id), open)
+    }
+    for (x, open) in [(10.75f32, false), (12.0, true)] {
+        let b = nook([], [])
+        let _ = put_foe(mut b, 0, x, 10.65)
+        let next = put_foe(mut b, 0, x + 0.4, 10.25)
+        b.grid.sort(b.bodies)
+        b.cut(0, Hit { from: UNDER, damage: STURDY * 1.5 })
+        std.test.assert_eq("a blow at $x", b.killed == 1 && touched(b, next) == open, true)
+    }
+}
+
+test "Pell's side nets, Ragna's axe on its way back and Asha's snake don't cross the wall" {
+    let net = under_wall(5, .Third)
+    // Along the wall, so that one of the side nets is thrown at it.
+    let caught = put_foe(mut net, 0, 6.0, UNDER.y)
+    let beyond = put_foe(mut net, 0, 5.6, 9.5)
+    run(mut net, 40)
+    assert touched(net, caught) && !touched(net, beyond)
+
+    let axe = under_wall(9, .Second)
+    let _ = put_foe(mut axe, 0, UNDER.x, 12.9)
+    let home = put_foe(mut axe, 0, UNDER.x, 9.5)
+    run(mut axe, 20)
+    // He has gone round the wall by the time it turns back.
+    axe.bodies.y[0] = 8.4
+    run(mut axe, 100)
+    assert axe.crafts.is_empty() && !touched(axe, home)
+
+    let snake = under_wall(13, .Second)
+    snake.bodies.y[0] = 13.5
+    let bitten = put_foe(mut snake, 0, UNDER.x, 11.5)
+    let safe = put_foe(mut snake, 0, UNDER.x, 9.7)
+    run(mut snake, 60)
+    assert touched(snake, bitten) && !touched(snake, safe)
+}
+
+// Towers.
+
+/// Tower `kind` in the thin wall itself, with a hit that costs 10.
+priv fn wall_tower(kind: rules.Tower) -> Battle {
+    let b = nook([], [rules.Turret { kind, spot: 0, power: 10.0 }])
+    b.guns[0].at = Spot { x: UNDER.x, y: 10.25 }
+    move b
+}
+
+test "a tower shoots over rock, whatever it shoots with" {
+    for kind in ALL_TOWERS {
+        let b = wall_tower(kind)
+        // On the road beyond another stretch of rock, which only a tower sees over.
+        for c in 23 * COLS + 1..23 * COLS + 15 { b.ground.cells[c] = WALL }
+        for v in mut b.ground.air { v = 0.0 }
+        let pack = block(mut b, UNDER.x, 12.4, 5, 2)
+        for m in mut b.bodies.m { m = 1.0e6 }
+        run(mut b, 420)
+        std.test.assert_eq("$kind", struck_of(b, pack) > 0, true)
+    }
+}
+
+test "where a tower's missile or blow bursts, rock shields those behind it" {
+    for kind in [rules.Tower.RockSling, .Mortar, .Trebuchet, .RocketRack, .Rift, .StoneFist] {
+        let b = wall_tower(kind)
+        b.guns[0].at = Spot { x: UNDER.x - 1.5, y: 10.25 }
+        let pack = block(mut b, UNDER.x, UNDER.y + 0.1, 5, 3)
+        let hidden = put_foe(mut b, 0, UNDER.x, ABOVE)
+        for m in mut b.bodies.m { m = 1.0e6 }
+        let hurt = false
+        for _ in 0..420u64 {
+            b.step()
+            for e in b.events { if e is .Blast { y, .. } { std.test.assert_eq("$kind on the road", y < 10.0 || y > 10.5, true) } }
+            // Stones that scatter may come down on the far side.
+            if [e for e in b.events if e is .Blast { y: y, .. } && y < 10.0].len() > 0 { break }
+            hurt = hurt || touched(b, hidden)
+        }
+        std.test.assert_eq("$kind", struck_of(b, pack) > 0 && !hurt, true)
+    }
+}
+
+test "lightning jumps from orc to orc round a wall, not through it" {
+    for (y, jumps) in [(9.8f32, false), (11.6, true)] {
+        let b = wall_tower(.StormCoil)
+        let first = put_foe(mut b, 0, UNDER.x, 10.7)
+        let next = put_foe(mut b, 0, UNDER.x, y)
+        // The tower stands off to the side, so that the first is nearest.
+        b.guns[0].at = Spot { x: UNDER.x, y: 12.0 }
+        if jumps { b.guns[0].at.y = 8.0 }
+        until_fired(mut b)
+        run(mut b, 40)
+        assert touched(b, first) && touched(b, next) == jumps
+    }
+}
+
+test "a storm orb that ends over rock comes down beside it" {
+    let b = wall_tower(.StormOrb)
+    // It flies nine units, straight up from here to the middle of the wall.
+    b.guns[0].at = Spot { x: UNDER.x, y: 19.25 }
+    let _ = block(mut b, UNDER.x, 15.5, 1, 3)
+    until_fired(mut b)
+    let bursts: Vec<f32> = []
+    for _ in 0..130u64 {
+        b.step()
+        for e in b.events { if e is .Blast { y, .. } { bursts.push(y) } }
+    }
+    assert bursts.len() == 1 && (bursts[0] < 10.0 || bursts[0] > 10.5) && std.f32.abs(bursts[0] - 10.25) < 0.4
+}
+
+test "the iron ball strikes whom it touches while it swings over rock" {
+    let b = wall_tower(.SwingingBall)
+    b.guns[0].at = Spot { x: UNDER.x, y: 11.6 }
+    // It swings out as far as the first; when it gets to the second its middle is over the wall again.
+    let ids = [put_foe(mut b, 0, UNDER.x, 9.8), put_foe(mut b, 0, UNDER.x + 1.3, 9.84)]
+    until_fired(mut b)
+    run(mut b, 45)
+    assert lost(b, ids[0], STURDY) == 10.0 && lost(b, ids[1], STURDY) == 10.0
+}
+
+test "a pack that stands round the end of a wall is aimed at beside the rock, not in it" {
+    let b = nook([], [])
+    for k in 0..3u64 {
+        let _ = put_foe(mut b, 0, 10.65 + k.to_f32() * 0.05, 9.8)
+        let _ = put_foe(mut b, 0, 10.65 + k.to_f32() * 0.05, 10.7)
+    }
+    let _ = put_foe(mut b, 0, 11.2, 10.25)
+    b.grid.sort(b.bodies)
+    let .Some(p) = b.pack_near(Spot { x: 12.0, y: 12.0 }, 5.0) else { return assert false }
+    assert !b.ground.shut(cell_at(p.x, p.y)) && near2(p, Spot { x: 10.77, y: 10.25 }) < 0.1
+}
+
+// Nobody waits for ever.
+
+test "whoever shoots or throws walks on until he has a clear line, and then strikes" {
+    // Not the Flamer: he stops a hand short of what his flames reach, and counts on the orc to come on.
+    for troop in [1u64, 2, 3, 5, 7, 8] {
+        let b = still(NOOK)
+        for f in 0..4u64 { b.stats[f] = rules.Stats { hp: STURDY, speed: 0.0, aggro: 0.0, ..b.stats[f] } }
+        let id = put_foe(mut b, 0, 9.0, 9.0)
+        let _ = put_man(mut b, troop, 9.0, 11.5)
+        run(mut b, 20)
+        assert !touched(b, id)
+        run(mut b, 280)
+        std.test.assert_eq("troop $troop", touched(b, id), true)
+    }
+    // And an orc with javelins comes round the wall before he throws at the soldier on his road.
+    let b = still(NOOK)
+    for t in 0..10u64 { b.stats[b.troop_row(t)] = rules.Stats { hp: STURDY, speed: 0.0, aggro: 0.0, ..b.stats[b.troop_row(t)] } }
+    let man = put_man(mut b, 0, 11.9, 12.4)
+    let _ = put_foe(mut b, 1, 10.2, 9.6)
+    b.bodies.cool[1] = 0.0
+    run(mut b, 15)
+    assert b.drops.is_empty() && !touched(b, man)
+    run(mut b, 200)
+    assert touched(b, man)
+}
+
+test "on every map a lone wizard gets to throw at an orc, wherever it stands" {
+    for map in 0..rules.MAPS {
+        let r = Rng.new(map.to_u64() + 1)
+        let b = still(map)
+        for f in 0..4u64 { b.stats[f] = rules.Stats { hp: STURDY, speed: 0.0, aggro: 0.0, ..b.stats[f] } }
+        crowd(mut b, mut r, 0, 1)
+        let id = b.bodies.id[0]
+        let c = centre(b.ground.base[0].to_u64())
+        let _ = put_man(mut b, 2, c.x, c.y - 0.6)
+        b.stats[b.troop_row(2)].speed = 3.0
+        for _ in 0..1200u64 { if !touched(b, id) { b.step() } }
+        std.test.assert_eq("map $map", touched(b, id), true)
+    }
+}
+
+// Every map, every attack, drawn crowds.
+
+/// One attacker, or one skill, and a crowd that stands still. `who` is a soldier, then a hero, a skill or a tower.
+@derive(Show)
+priv struct Onslaught { l: Layout, who: u64, form: u64 }
+
+/// Those whose arrows vanish in the step that they strike aren't here; the twin of a shot sees to them.
+priv const STRIKERS: [u64; 7] = [0, 2, 3, 4, 6, 8, 9]
+priv const BURSTING: [rules.Tower; 6] = [.RockSling, .Mortar, .Trebuchet, .RocketRack, .Rift, .StoneFist]
+
+priv fn draw_onslaught(mut t: std.Tape) -> Onslaught { Onslaught { l: draw_layout(mut t), who: t.pick(7 + 3 + 12 + 12 + 6), form: t.pick(3) } }
+
+/// The first body harmed through rock in the first seconds, or "" if there is none: whatever harms it has to have a
+/// clear line to it from where it is or bursts. `leaky` lets everybody see through rock.
+priv fn through_rock(o: Onslaught, leaky: bool) -> str {
+    let l = o.l
+    let heroes: Vec<rules.Champion> = []
+    let towers: Vec<rules.Turret> = []
+    let w = o.who
+    if w >= 10 && w < 22 {
+        // Of the three with arrows only Fuse, whose arrows burst. Not the hawk either, which flies.
+        let k = [0u64, 2, 3, 5, 6, 7, 8, 9, 11, 12, 13, 14][w - 10]
+        heroes.push(rules.Champion { cooldown: 1.0, ..hero(k, FORMS[o.form], 1.0, 1.0e9) })
+    }
+    if w >= 34 { towers.push(rules.Turret { kind: BURSTING[w - 34], spot: o.form.to_u32(), power: 10.0 }) }
+    let b = field_battle(rules.Plan { pour: 0.0, troops: all_troops(0.0), heroes: move heroes, towers: move towers, ..plan(l.map, l.salt) })
+    if leaky { for v in mut b.ground.air { v = 1.0e9 } }
+    b.step()
+    // From here on nobody walks, and only the attacker strikes. All are sturdy and all but stuck to the ground.
+    for s in mut b.stats {
+        s.speed = 0.0
+        s.hp = STURDY
+        s.mass = 1.0e6
+        s.spread = fmax(s.spread, 0.3)
+    }
+    // A hero uses his ability only: his plain cleave spreads from the orc he strikes, not from him.
+    if w >= 10 && w < 22 { b.stats[b.plan.bands.len()] = rules.Stats { aggro: 0.0, damage: 0.0, knockback: 0.0, ..b.stats[b.plan.bands.len()] } }
+    // As in the rules. A cleave would spread from whom it strikes, not from the elite.
+    b.stats[3].attack = .Spin
+    let orcs = w >= 7 && w < 10
+    // Nor do squads from the sky join in.
+    if w >= 7 { for t in 0..10u64 { b.stats[b.troop_row(t)].aggro = 0.0 } }
+    if !orcs { for f in 0..4u64 { b.stats[f].aggro = 0.0 } }
+    for p in l.pins { let _ = if orcs { put_man(mut b, 0, p.x, p.y) } else { put_foe(mut b, p.kind, p.x, p.y) } }
+    let lob = w == 1 || w == 2 || w == 5 || w == 7
+    if w < 7 { let _ = put_man(mut b, STRIKERS[w], l.x, l.y) } else if w < 10 { let _ = put_foe(mut b, w - 6, l.x, l.y) }
+    else if w < 22 {
+        b.bodies.x[0] = l.x
+        b.bodies.y[0] = l.y
+    } else if w < 34 { b.cast(spell([s for s in ALL_SKILLS if !(s is .GhostArmy | .Rage | .Freeze)][w - 22], 10.0)) }
+    for m in mut b.bodies.m { m = 1.0e6 }
+    for g in mut b.guns { g.clock = 9.0 }
+    for _ in 0..75u64 {
+        for i in 0..b.bodies.n {
+            b.bodies.hp[i] = STURDY
+            b.bodies.stun[i] = 0.0
+            b.bodies.cold[i] = 0.0
+            b.bodies.fire[i] = 0.0
+            b.bodies.kx[i] = 0.0
+            b.bodies.ky[i] = 0.0
+        }
+        // From where harm may come in this step.
+        let from: Vec<Spot> = []
+        for i in 0..b.bodies.n { if b.bodies.foe[i] == orcs { from.push(b.spot(i)) } }
+        let stood = from.clone()
+        for c in b.crafts { from.push(c.at) }
+        for c in b.casts { from.push(c.at) }
+        let were = [b.spot(i) for i in 0..b.bodies.n]
+        let ids = b.bodies.id.clone()
+        b.step()
+        for c in b.crafts { from.push(c.at) }
+        for c in b.casts { from.push(c.at) }
+        for i in 0..b.bodies.n { if b.bodies.foe[i] == orcs { from.push(b.spot(i)) } }
+        for e in b.events {
+            if e is .Bolt { x, y, .. } { from.push(Spot { x, y }) }
+            if e is .Blast { x, y, .. } {
+                let at = Spot { x, y }
+                from.push(at)
+                if lob && !stood.is_empty() && !clear_by(b.ground, stood[0], at, -0.01) { return "thrown over rock" }
+            }
+        }
+        for i in 0..were.len() {
+            if i >= b.bodies.n || b.bodies.id[i] != ids[i] || b.bodies.foe[i] == orcs || !touched(b, ids[i]) { continue }
+            let seen = false
+            for at in from { seen = seen || (near2(at, were[i]) < 16.0 && clear_by(b.ground, at, were[i], -0.01)) }
+            if !seen { return "harmed through rock" }
+        }
+    }
+    ""
+}
+
+@timeout(ms: 120000)
+test "on every map, nobody is ever harmed through rock" {
+    verify.property(.{ name: "rock", seed: 54, trials: 250, shrink_replays: 60 }) { mut t => through_rock(draw_onslaught(mut t), false).is_empty() }
+}
+
+test "a planted bug in how rock shields is noticed" {
+    verify.assert_all_break([
+        verify.breaks("a look that skips corners", verify.check_compare<Glance, bool>(.{ name: "rough", trials: 1500, shrink_replays: 8 }, { mut t: std.Tape => draw_look(mut t) }, { l: Glance => sees_roughly(Ground.new(rules.map_rows(l.map)), l.a.spot(), l.b.spot()) }, { l: Glance => unhidden(Ground.new(rules.map_rows(l.map)), l.a.spot(), l.b.spot()) }), .{})
+        verify.breaks("more open ground than there is", verify.check_compare<Glance, bool>(.{ name: "airy", trials: 1500, shrink_replays: 8 }, { mut t: std.Tape => draw_look(mut t) }, { l: Glance => looks_over(l, 4.0) }, { l: Glance => unhidden(Ground.new(rules.map_rows(l.map)), l.a.spot(), l.b.spot()) }), .{})
+        verify.breaks("throws that go all the way", verify.check(.{ name: "over", trials: 200, shrink_replays: 8 }) { mut t => falls_short(draw_look(mut t), true) }, .{})
+        verify.breaks("rock that shields nobody", verify.check(.{ name: "leaky", trials: 60, shrink_replays: 8 }) { mut t => through_rock(draw_onslaught(mut t), true).is_empty() }, .{})
+    ])
+}

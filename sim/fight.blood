@@ -93,8 +93,8 @@ priv fn Battle.eye(mut b: Battle, i: u64, s: rules.Stats) -> Option<u64> {
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     b.bodies.aim_id[i] = 0
     if b.grid.target(b.bodies, foe, me.x, me.y, s.aggro) is .Some(t) {
-        // A shot or a flame needs a clear line. The rest walk round, or throw over.
-        if s.attack is .Shot | .Cone && !b.ground.sees(me, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) { return .None }
+        // Whoever shoots, throws or burns needs a clear line, or else walks on until he has one. The rest walk round.
+        if s.attack is .Shot | .Lob | .Cone && !b.ground.sees(me, b.spot(t)) { return .None }
         b.bodies.aim[i] = t.to_u32()
         b.bodies.aim_id[i] = b.bodies.id[t]
         return .Some(t)
@@ -123,7 +123,8 @@ priv fn Battle.act(mut b: Battle, i: u64) {
             .Shot | .Lob | .Cone => s.aggro
         }
         b.face(i, dx / d, dy / d)
-        if gap <= reach {
+        // `eye` has looked for those who fight from afar; a blade doesn't reach through a corner either.
+        if gap <= reach && (s.attack is .Shot | .Lob | .Cone || b.ground.sees(me, b.spot(t))) {
             let ready = b.looks(i, Spot { x: dx / d, y: dy / d }, s.attack)
             let blows: u64 = 0
             while ready && b.bodies.cool[i] <= 0.0 && blows < 4 && b.bodies.hp[i] > 0.0 {
@@ -205,30 +206,41 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
 
 /// Everybody in front of `me` within the spread, as far as the flame reaches.
 priv fn Battle.flame(mut b: Battle, me: Spot, to: Spot, s: rules.Stats, hit: Hit) {
-    b.fan(me, to, s.aggro, fmin(s.spread, 3.0), hit)
+    b.fan(me, to, s.aggro, fmin(s.spread, 3.0), hit, false)
 }
 
-/// `hit` on every orc in front of `me` that is within `reach`, and within `spread` radians of `to`.
-fn Battle.fan(mut b: Battle, me: Spot, to: Spot, reach: f32, spread: f32, hit: Hit) {
+/// `hit` on every orc in front of `me` that is within `reach`, and within `spread` radians of `to`. Rock shields
+/// them, unless it comes from `high` up.
+fn Battle.fan(mut b: Battle, me: Spot, to: Spot, reach: f32, spread: f32, hit: Hit, high: bool) {
     let edge = std.f32.cos(spread)
     let near = Near.touching(true, me, reach)
     while near.next(b.grid) is .Some(t) {
         let dx = b.bodies.x[t] - me.x
         let dy = b.bodies.y[t] - me.y
         let d = std.f32.sqrt(dx * dx + dy * dy)
-        if d > reach + b.bodies.r[t] || dx * to.x + dy * to.y < d * edge { continue }
+        if d > reach + b.bodies.r[t] || dx * to.x + dy * to.y < d * edge || !(high || b.ground.sees(me, b.spot(t))) { continue }
         b.hurt(t, hit)
     }
 }
 
-/// `hit` on up to `most` bodies of a side that touch the circle, apart from body `but`. Returns how many.
+/// Where body `i` is.
+@inline
+fn Battle.spot(b: Battle, i: u64) -> Spot { Spot { x: b.bodies.x[i], y: b.bodies.y[i] } }
+
+/// Whether something that spreads from `at` as far as `radius` gets to body `i`: it touches the circle, and no rock is
+/// between the two middles.
+@inline
+fn Battle.reaches(b: Battle, at: Spot, radius: f32, i: u64) -> bool {
+    let reach = radius + b.bodies.r[i]
+    near2(at, b.spot(i)) <= reach * reach && b.ground.sees(at, b.spot(i))
+}
+
+/// `hit` on up to `most` bodies of a side that the circle reaches, apart from body `but`. Returns how many.
 fn Battle.sweep(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit, most: u32, but: u64) -> u32 {
     let n: u32 = 0
     let near = Near.touching(foes, at, radius)
     while near.next(b.grid) is .Some(t) {
-        if t == but || b.bodies.hp[t] <= 0.0 { continue }
-        let reach = radius + b.bodies.r[t]
-        if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
+        if t == but || b.bodies.hp[t] <= 0.0 || !b.reaches(at, radius, t) { continue }
         if n >= most { return n }
         b.hurt(t, hit)
         n += 1
@@ -255,9 +267,7 @@ priv fn Battle.fling(mut b: Battle, at: Spot, radius: f32, foes: bool, hit: Hit)
     if !(b.outcome is .Fighting) { return }
     let near = Near.touching(foes, at, radius)
     while near.next(b.grid) is .Some(t) {
-        if b.bodies.hp[t] <= 0.0 || b.bodies.ghost[t] > 0.0 || b.hero_of(t) is .Some(_) { continue }
-        let reach = radius + b.bodies.r[t]
-        if near2(at, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) > reach * reach { continue }
+        if b.bodies.hp[t] <= 0.0 || b.bodies.ghost[t] > 0.0 || b.hero_of(t) is .Some(_) || !b.reaches(at, radius, t) { continue }
         let tame = foes && hit.by_harm
         let share = if tame { fmin(hit.damage / b.stats[b.bodies.row[t].to_u64()].hp, 1.0) } else { 1.0 }
         b.shove(t, at, hit.force * share, tame)
@@ -285,7 +295,8 @@ fn Battle.cut(mut b: Battle, t: u64, h: Hit) {
     }
 }
 
-/// The living body of the same side nearest to touching body `t`, within `SPILL` of it; of equals the oldest.
+/// The living body of the same side nearest to touching body `t`, within `SPILL` of it and not behind rock; of equals
+/// the oldest.
 fn Battle.next_to(b: Battle, t: u64) -> Option<u64> {
     let me = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
     let best = SPILL
@@ -294,7 +305,7 @@ fn Battle.next_to(b: Battle, t: u64) -> Option<u64> {
     while near.next(b.grid) is .Some(i) {
         if i == t || b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 { continue }
         let gap = std.f32.sqrt(near2(me, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })) - b.bodies.r[t] - b.bodies.r[i]
-        if gap > best || (gap == best && found != MAX_BODIES && b.bodies.id[i] > b.bodies.id[found]) { continue }
+        if gap > best || (gap == best && found != MAX_BODIES && b.bodies.id[i] > b.bodies.id[found]) || !b.ground.sees(me, b.spot(i)) { continue }
         best = gap
         found = i
     }

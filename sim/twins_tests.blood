@@ -262,16 +262,21 @@ priv fn shot_down(l: Layout) -> Vec<u32> {
     [b.bodies.id[i] for i in 0..b.bodies.n if b.bodies.hp[i] < b.stats[b.bodies.row[i].to_u64()].hp]
 }
 
-/// Lines up everybody whom the shot's path crosses, and takes the first three.
+/// Lines up everybody whom the shot's path crosses before it comes to rock, and takes the first three.
 priv fn shot_down_twin(l: Layout) -> Vec<u32> {
     let s = shot_of(l)
     let line: Vec<(f32, u32)> = []
+    let g = Ground.new(rules.map_rows(l.map))
+    let from = Spot { x: l.x, y: l.y }
     for i in 0..l.pins.len() {
         let p = l.pins[i]
         let along = ((p.x - l.x) * s.vel.x + (p.y - l.y) * s.vel.y) / 11.0
         let off = ((p.x - l.x) * s.vel.y - (p.y - l.y) * s.vel.x) / 11.0
         let r: f32 = if p.kind == 3 { 0.29 } else if p.kind == 2 { 0.19 } else { 0.14 }
-        if p.foe && along >= 0.0 && along < 11.0 * DT && std.f32.abs(off) <= r + 0.04 { line.push((along, i.to_u32() + 1)) }
+        if p.foe && along >= 0.0 && along < 11.0 * DT && std.f32.abs(off) <= r + 0.04 {
+            let past = Spot { x: l.x + s.vel.x / 11.0 * along, y: l.y + s.vel.y / 11.0 * along }
+            if unhidden(g, from, past) { line.push((along, i.to_u32() + 1)) }
+        }
     }
     line.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { .Less } else { .Greater } }
     line.truncate(3)

@@ -86,7 +86,8 @@ fn Battle.biggest(b: Battle, at: Spot, range: f32) -> Option<u64> {
 }
 
 /// The orc nearest to `at` whose middle is within `range` and that doesn't carry `tag`; of equals the oldest.
-fn Battle.closest(b: Battle, at: Spot, range: f32, tag: u32) -> Option<u64> {
+/// With `clear`, only one that can be seen from there.
+fn Battle.closest(b: Battle, at: Spot, range: f32, tag: u32, clear: bool = false) -> Option<u64> {
     let best = range * range
     let found = MAX_BODIES
     let near = Near.middles(true, at, range)
@@ -94,13 +95,15 @@ fn Battle.closest(b: Battle, at: Spot, range: f32, tag: u32) -> Option<u64> {
         let d2 = near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] })
         if d2 > best || b.bodies.hp[i] <= 0.0 || b.bodies.struck[i] & tag != 0 { continue }
         if d2 == best && found != MAX_BODIES && b.bodies.id[i] > b.bodies.id[found] { continue }
+        if clear && !b.ground.sees(at, b.spot(i)) { continue }
         best = d2
         found = i
     }
     if found == MAX_BODIES { .None } else { .Some(found) }
 }
 
-/// The middle of the thickest pack within `range`: that of the orcs in the 3 by 3 cells round its cell.
+/// The middle of the thickest pack within `range`: that of the orcs in the 3 by 3 cells round its cell, or the open
+/// ground beside it if they stand round a rock.
 fn Battle.pack_near(b: Battle, at: Spot, range: f32) -> Option<Spot> {
     let .Some(c) = b.grid.thickest(true, at, range, at, 0.0) else { return .None }
     let x: f32 = 0.0
@@ -115,18 +118,14 @@ fn Battle.pack_near(b: Battle, at: Spot, range: f32) -> Option<Spot> {
             n += 1.0
         }
     }
-    .Some(Spot { x: x / n, y: y / n })
+    .Some(b.ground.open_near(Spot { x: x / n, y: y / n }))
 }
 
 /// Where a hero at `at` sends his ability: the thickest pack in range if he can see it, else the nearest orc
 /// that he can see.
 fn Battle.prey(b: Battle, at: Spot, range: f32) -> Option<Spot> {
-    if b.pack_near(at, range) is .Some(it) { if b.ground.sees(at, it) && !b.ground.shut(cell_at(it.x, it.y)) { return .Some(it) } }
-    if b.closest(at, range, 0) is .Some(i) {
-        let it = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
-        if b.ground.sees(at, it) { return .Some(it) }
-    }
-    .None
+    if b.pack_near(at, range) is .Some(it) { if b.ground.sees(at, it) { return .Some(it) } }
+    if b.closest(at, range, 0, true) is .Some(i) { .Some(b.spot(i)) } else { .None }
 }
 
 /// Where the orcs of the cell under `at` will be after `seconds`, as they walk now.
@@ -150,18 +149,8 @@ fn Battle.ahead(b: Battle, at: Spot, seconds: f32) -> Spot {
     p
 }
 
-/// The furthest open point from `at` towards `way`, at most `metres` off.
-fn Battle.reach_out(b: Battle, at: Spot, way: Spot, metres: f32) -> Spot {
-    let p = at
-    let gone: f32 = 0.0
-    while gone < metres {
-        gone = fmin(gone + 0.2, metres)
-        let q = Spot { x: at.x + way.x * gone, y: at.y + way.y * gone }
-        if q.x <= 0.0 || q.y <= 0.0 || q.x >= WIDE || q.y >= TALL || b.ground.shut(cell_at(q.x, q.y)) { break }
-        p = q
-    }
-    p
-}
+/// The furthest open point from `at` towards `way` that can be seen from there, at most `metres` off.
+fn Battle.reach_out(b: Battle, at: Spot, way: Spot, metres: f32) -> Spot { b.ground.short_of(at, along(at, way, metres)) }
 
 /// The way from one spot to another, up the field if they are the same.
 fn towards(a: Spot, b: Spot) -> Spot {

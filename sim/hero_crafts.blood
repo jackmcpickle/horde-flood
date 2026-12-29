@@ -55,7 +55,7 @@ fn Battle.tend_hero(mut b: Battle, mut c: Craft) -> bool {
             c.part = c.age / c.until
             if c.left > 0 {
                 c.left = 0
-                b.fan(c.at, c.dir, c.reach, 1.1, Hit { from: c.at, ..c.hit })
+                b.fan(c.at, c.dir, c.reach, 1.1, Hit { from: c.at, ..c.hit }, false)
             }
         }
         .Grab => {
@@ -83,7 +83,7 @@ fn Battle.tend_hero(mut b: Battle, mut c: Craft) -> bool {
             let far = c.age * SLITHER
             let bend = std.f32.sin(far * 2.5) * 0.25
             let next = Spot { x: c.from.x + c.to.x * far - c.to.y * bend, y: c.from.y + c.to.y * far + c.to.x * bend }
-            let on = next.x > 0.0 && next.y > 0.0 && next.x < WIDE && next.y < TALL && !b.ground.shut(cell_at(next.x, next.y))
+            let on = next.x > 0.0 && next.y > 0.0 && next.x < WIDE && next.y < TALL && b.ground.sees(c.at, next)
             if on {
                 c.dir = towards(c.at, next)
                 c.at = next
@@ -170,7 +170,10 @@ priv fn Battle.spin_axe(mut b: Battle, mut c: Craft, here: Spot) -> bool {
         _ => {
             if b.leader(c.by) is .None || between(c.at, here) < 0.3 { return false }
             c.dir = towards(c.at, here)
-            c.at = along(c.at, c.dir, AXE_PACE * DT)
+            let next = along(c.at, c.dir, AXE_PACE * DT)
+            // He has gone round a corner since: it sticks in the rock.
+            if !b.ground.sees(c.at, next) { return false }
+            c.at = next
             b.mow(c.at, c.radius, c.tag, Hit { from: along(c.at, c.dir, -1.0), ..c.hit })
         }
     }

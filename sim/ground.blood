@@ -20,6 +20,8 @@ pub struct Ground {
     cells: Vec<u8>
     /// True where all eight neighbours are open too: nobody in such a cell can touch a wall.
     roomy: Vec<bool>
+    /// For each cell the square of a distance that is open all round, from any point in it: what is nearer can be seen.
+    air: Vec<f32>
     /// From the middle of each gate outwards, all gates abreast: the order in which orcs fill them.
     gates: Vec<u32>
     base: Vec<u32>
@@ -29,7 +31,7 @@ pub struct Ground {
 pub struct Spot { x: f32, y: f32 }
 
 pub fn Ground.new(rows: str) -> Ground {
-    let g = Ground { cells: Vec.filled<u8>(CELLS, WALL), roomy: Vec.filled<bool>(CELLS, false), gates: [], base: [] }
+    let g = Ground { cells: Vec.filled<u8>(CELLS, WALL), roomy: Vec.filled<bool>(CELLS, false), air: Vec.filled<f32>(CELLS, 0.0), gates: [], base: [] }
     let text: [u8] = rows
     let at: u64 = 0
     for ch in text {
@@ -53,7 +55,23 @@ pub fn Ground.new(rows: str) -> Ground {
             g.roomy[y * COLS + x] = all
         }
     }
+    for c in 0..CELLS {
+        let far = g.elbow_room(c).to_f32() * 0.5
+        g.air[c] = far * far
+    }
     move g
+}
+
+/// How many cells further than `c` it is open all round. The edge of the field counts as rock.
+priv fn Ground.elbow_room(g: Ground, c: u64) -> u64 {
+    let x = c % COLS
+    let y = c / COLS
+    let far: u64 = 0
+    while far <= x && far <= y && x + far < COLS && y + far < ROWS {
+        for j in y - far..y + far + 1 { for i in x - far..x + far + 1 { if g.shut(j * COLS + i) { return std.num.max(far, 1) - 1 } } }
+        far += 1
+    }
+    far - 1
 }
 
 /// How far a gate cell is from the middle of its own gate, in half cells.
@@ -116,14 +134,91 @@ priv fn Ground.slide(g: Ground, old: Spot, wx: f32, wy: f32, r: f32) -> Spot {
     if fine { Spot { x, y } } else { old }
 }
 
-/// Whether a shot could fly straight from `a` to `b`.
+// Rock stops whatever flies flat, bursts, burns or blows. All that asks about it asks here.
+
+/// Whether nothing but open ground lies on the straight way from `a` to `b`.
+@inline
 pub fn Ground.sees(g: Ground, a: Spot, b: Spot) -> bool {
-    let dx = b.x - a.x
-    let dy = b.y - a.y
-    let n = (std.f32.sqrt(dx * dx + dy * dy) * 5.0).to_u64() + 1
-    for k in 1..n {
-        let t = k.to_f32() / n.to_f32()
-        if g.cells[cell_at(a.x + dx * t, a.y + dy * t)] == WALL { return false }
+    let c = cell_at(a.x, a.y)
+    let e = cell_at(b.x, b.y)
+    // Quick answers for most: both in one cell, or nearer than any rock.
+    if c == e { return !g.shut(c) }
+    let d2 = near2(a, b)
+    d2 < g.air[c] || d2 < g.air[e] || g.rock_on(a, b) > 1.0
+}
+
+/// What `rock_on` says when there is none.
+const NO_ROCK: f32 = 2.0
+
+/// How much of the straight way from `a`, which is on the field, to `b` is open before the first rock or the edge of
+/// the field, from 0 to 1. Goes from cell to cell, so that no corner is missed.
+fn Ground.rock_on(g: Ground, a: Spot, b: Spot) -> f32 {
+    let c = cell_at(a.x, a.y)
+    if g.shut(c) { return 0.0 }
+    if near2(a, b) < g.air[c] { return NO_ROCK }
+    let i = (c % COLS).to_i64()
+    let j = (c / COLS).to_i64()
+    let dx = (b.x - a.x) * 2.0
+    let dy = (b.y - a.y) * 2.0
+    // The share of the way from one column or row to the next, and up to where the next begins.
+    let wide = if dx == 0.0 { FAR } else { 1.0 / std.f32.abs(dx) }
+    let tall = if dy == 0.0 { FAR } else { 1.0 / std.f32.abs(dy) }
+    let x = a.x * 2.0 - i.to_f32()
+    let y = a.y * 2.0 - j.to_f32()
+    let tx = if dx == 0.0 { FAR } else { (if dx > 0.0 { 1.0 - x } else { x }) * wide }
+    let ty = if dy == 0.0 { FAR } else { (if dy > 0.0 { 1.0 - y } else { y }) * tall }
+    while true {
+        let t = fmin(tx, ty)
+        if t >= 1.0 { break }
+        if tx < ty {
+            i += if dx > 0.0 { 1 } else { -1 }
+            tx += wide
+        } else {
+            j += if dy > 0.0 { 1 } else { -1 }
+            ty += tall
+        }
+        if i < 0 || j < 0 || i >= COLS.to_i64() || j >= ROWS.to_i64() { return t }
+        if g.shut(j.to_u64() * COLS + i.to_u64()) { return t }
     }
-    true
+    NO_ROCK
+}
+
+/// Where a straight throw from `a`, on open ground, to `b` comes down: at `b`, or just this side of the first rock.
+fn Ground.short_of(g: Ground, a: Spot, b: Spot) -> Spot {
+    let part = g.rock_on(a, b)
+    if part > 1.0 { return b }
+    let way = towards(a, b)
+    let far = part * between(a, b)
+    while far > MARGIN {
+        far -= MARGIN
+        let p = along(a, way, far)
+        if p.x > 0.0 && p.y > 0.0 && p.x < WIDE && p.y < TALL && !g.shut(cell_at(p.x, p.y)) { return p }
+    }
+    a
+}
+
+/// This far from rock is beside it.
+const MARGIN: f32 = 0.05
+/// What comes down on rock slides off it if open ground is this near.
+const SLIDE: f32 = 1.0
+
+/// Where something from above that is aimed at `p` comes down: there, or on the nearest open ground if that is near.
+/// Otherwise it stays on the rock, from where it reaches nobody.
+fn Ground.open_near(g: Ground, p: Spot) -> Spot {
+    let at = Spot { x: clampf(p.x, MARGIN, WIDE - MARGIN), y: clampf(p.y, MARGIN, TALL - MARGIN) }
+    if !g.shut(cell_at(at.x, at.y)) { return at }
+    let best = SLIDE * SLIDE
+    let found = at
+    for j in axis_y(fmax(at.y - SLIDE, 0.0))..axis_y(at.y + SLIDE) + 1 {
+        for i in axis_x(fmax(at.x - SLIDE, 0.0))..axis_x(at.x + SLIDE) + 1 {
+            if g.shut(j * COLS + i) { continue }
+            let left = i.to_f32() * 0.5
+            let top = j.to_f32() * 0.5
+            let q = Spot { x: clampf(at.x, left + MARGIN, left + 0.5 - MARGIN), y: clampf(at.y, top + MARGIN, top + 0.5 - MARGIN) }
+            if near2(at, q) > best { continue }
+            best = near2(at, q)
+            found = q
+        }
+    }
+    found
 }

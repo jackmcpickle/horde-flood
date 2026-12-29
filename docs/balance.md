@@ -63,6 +63,12 @@ How damage lands, for soldiers and orcs alike unless it says otherwise:
   on those in its way.
 - **Lobs fall behind the front.** Units that lob look for the thickest pack up to a depth behind the nearest foe:
   Wizard 1.2 units, Shocker 1.5, Thrower 1.5, Grenadier 2.0.
+- **Rock stops it** (ours, not the reference's). A flat shot ends at the first rock on its way. A blow, blast, shove,
+  flame, gust, pull or log reaches only bodies with a clear line from its middle, and what a blow has left over goes on
+  only along one. Whoever shoots, throws or burns, orcs too, walks on until he has a clear line to the enemy he goes for,
+  and throws only at packs that he sees; a throw that chance would carry into rock falls just short of it. Skills from
+  the sky come down anywhere, but on open ground: what is aimed at rock slides to the nearest road within 1 unit, or else
+  bursts on the rock and reaches nobody. Freeze, Rage, taps and the soldiers' auras don't ask about rock.
 - **Blasts shove by harm.** A blast's shove reaches 1.6 times its damage radius. The dead fly in full. A living orc
   is shoved by the share of its health that the blast is worth, and never on towards the base. Skills and heroes
   always shove in full.
@@ -220,6 +226,8 @@ gone until the next battle. Kept through a prestige.
 - The ability has three forms: the first at once, the second with star 3, the third with star 5. Star 2: front
   health x1.25, ranged attack speed x1.25, area ability size x1.2. Star 4: front and area cooldown x0.75, ranged
   damage x1.25. Ability power is in multiples of the hero's damage.
+- Abilities start only at orcs that the hero can see, and what he sends stops at rock. Merrin's hawk flies over it, and
+  so do its darts.
 - An aura multiplies the damage and health of soldiers in it by 2.4, 4.2 or 6.3 by form.
 - Summons cost 100 gems, ten for 900, on their own summoner, with the one table of odds.
 
@@ -268,7 +276,9 @@ All have radius 0.26, mass 6.4 and reach 0.1.
 ## Towers
 
 Up to three stand on rock beside the road, at the map's three tower spots, in slots that cost 0, 300 and 900
-gems. They open after level 20 of zone 1. Orcs can't hurt them.
+gems. They open after level 20 of zone 1. Orcs can't hurt them. They stand high: their arrows, bolts, balls, bullets,
+beams and breath, the Swinging Ball, the Storm Orb on its way and the Storm Coil's first bolt cross rock. What bursts
+or opens on the ground comes down on the road, and rock shields those behind it; lightning doesn't jump through rock.
 
 - Damage of a hit = Army Damage * power% * (1 + 0.0542 * stars). Towers have stars, with a hero's copies, but no
   levels.

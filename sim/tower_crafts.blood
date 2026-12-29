@@ -52,10 +52,10 @@ priv fn Battle.within(mut b: Battle, r: f32) -> Spot {
     Spot { x: std.f32.cos(turn) * far, y: std.f32.sin(turn) * far }
 }
 
-/// Something heavy at where the orcs round `goal` will be when it comes down.
+/// Something heavy at where the orcs round `goal` will be when it comes down, on open ground.
 priv fn Battle.hurl(mut b: Battle, look: Look, g: Gun, goal: Spot, base: f32, per_unit: f32, arc: f32, radius: f32, hit: Hit) {
     let time = base + per_unit * between(g.at, goal)
-    b.throw(Drop { look, stage: .Going, from: g.at, to: b.ahead(goal, time), time, arc, radius, hit })
+    b.throw(Drop { look, stage: .Going, from: g.at, to: b.ahead(b.ground.open_near(goal), time), time, arc, radius, hit })
 }
 
 /// Three archers, each at an orc of his own as long as there are enough.
@@ -88,7 +88,7 @@ fn Battle.tend_tower(mut b: Battle, mut c: Craft) -> bool {
                 c.left -= 1
                 let off = b.within(0.95)
                 let to = Spot { x: c.to.x + off.x, y: c.to.y + off.y }
-                b.throw(Drop { look: c.look, stage: .Going, from: c.from, to, time: b.rng.span(0.72, 1.0), arc: b.rng.span(0.5, 0.9), radius: 0.12, hit: c.hit })
+                b.throw(Drop { look: c.look, stage: .Going, from: c.from, to: b.ground.open_near(to), time: b.rng.span(0.72, 1.0), arc: b.rng.span(0.5, 0.9), radius: 0.12, hit: c.hit })
             }
             return c.left > 0
         }
@@ -110,7 +110,7 @@ fn Battle.tend_tower(mut b: Battle, mut c: Craft) -> bool {
             c.at = along(c.from, c.dir, c.reach)
             b.guns[c.by].out = c.reach
             b.guns[c.by].turn = std.f32.atan2(c.dir.y, c.dir.x)
-            b.mow(c.at, c.radius, c.tag, Hit { from: along(old, c.dir, -0.3), ..c.hit })
+            b.batter(c.at, c.radius, c.tag, Hit { from: along(old, c.dir, -0.3), ..c.hit })
         }
         .Chain => return b.jump_on(mut c)
         .Link => c.part = c.age / c.until
@@ -120,7 +120,7 @@ fn Battle.tend_tower(mut b: Battle, mut c: Craft) -> bool {
             c.stage = if c.age < 0.75 { .Going } else if c.age < 2.15 { .Strike } else { .Ending }
             c.part = if c.age < 0.75 { c.age / 0.75 } else if c.age < 2.15 { (c.age - 0.75) / 1.4 } else { (c.age - 2.15) / 0.6 }
             // The tower's power is for the whole breath.
-            if c.stage is .Strike { b.fan(c.at, c.dir, c.reach, 0.17, Hit { damage: c.hit.damage * DT / 1.4, force: 0.3, fire: 1.0, ..c.hit }) }
+            if c.stage is .Strike { b.fan(c.at, c.dir, c.reach, 0.17, Hit { damage: c.hit.damage * DT / 1.4, force: 0.3, fire: 1.0, ..c.hit }, true) }
         }
         .Rift => return b.swallow(mut c)
         .Fist => {
@@ -137,7 +137,19 @@ fn Battle.tend_tower(mut b: Battle, mut c: Craft) -> bool {
     true
 }
 
-/// Lightning: from the tower to the nearest orc, and on from orc to orc.
+/// The iron ball hangs from the tower, so rock doesn't matter to it: `hit` on every orc that it touches and that doesn't
+/// carry `tag` yet.
+priv fn Battle.batter(mut b: Battle, at: Spot, radius: f32, tag: u32, hit: Hit) {
+    let near = Near.touching(true, at, radius)
+    while near.next(b.grid) is .Some(i) {
+        let reach = radius + b.bodies.r[i]
+        if b.bodies.struck[i] & tag != 0 || near2(at, b.spot(i)) > reach * reach { continue }
+        b.bodies.struck[i] = b.bodies.struck[i] | tag
+        b.hurt(i, hit)
+    }
+}
+
+/// Lightning: from the tower over rock to the nearest orc, and on from orc to orc, but not through rock.
 priv fn Battle.jump_on(mut b: Battle, mut c: Craft) -> bool {
     c.part = fmin(c.age / 0.8, 1.0)
     if c.age < 0.8 { return true }
@@ -148,7 +160,7 @@ priv fn Battle.jump_on(mut b: Battle, mut c: Craft) -> bool {
     while c.due(0.03) {
         if c.left == 0 { return false }
         // The first jump goes as far as the tower reaches.
-        let .Some(i) = b.closest(c.at, if c.left == 31 { 5.0 } else { 0.95 }, c.tag) else { return false }
+        let .Some(i) = b.closest(c.at, if c.left == 31 { 5.0 } else { 0.95 }, c.tag, c.left < 31) else { return false }
         let to = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
         b.start(Craft { act: .Link, stage: .Strike, tag: 0, age: 0.0, until: 0.2, dir: towards(c.at, to), reach: between(c.at, to), ..c })
         b.bodies.struck[i] = b.bodies.struck[i] | c.tag
@@ -159,7 +171,8 @@ priv fn Battle.jump_on(mut b: Battle, mut c: Craft) -> bool {
     true
 }
 
-/// A slow ball of lightning that strikes those it passes, one after another, and bursts at the end.
+/// A slow ball of lightning, high enough to cross rock. It strikes those it passes, one after another, and comes down
+/// on open ground at the end and bursts.
 priv fn Battle.float_on(mut b: Battle, mut c: Craft) -> bool {
     c.part = fmin(c.age, 1.0)
     if c.age < 1.0 { return true }
@@ -170,7 +183,7 @@ priv fn Battle.float_on(mut b: Battle, mut c: Craft) -> bool {
     c.part = clampf((c.age - 1.0) / 3.0, 0.0, 1.0)
     c.at = along(c.at, c.dir, 3.0 * DT)
     if c.age >= 4.0 || c.at.x <= 0.0 || c.at.y <= 0.0 || c.at.x >= WIDE || c.at.y >= TALL {
-        b.burst(c.at, 0.9, true, Hit { force: 2.4, stun: 0.5, ..c.hit })
+        b.burst(b.ground.open_near(c.at), 0.9, true, Hit { force: 2.4, stun: 0.5, ..c.hit })
         return false
     }
     // With nobody near it waits, and doesn't save up blows.
@@ -210,7 +223,7 @@ priv fn Battle.swallow(mut b: Battle, mut c: Craft) -> bool {
         c.stage = .Set
         c.part = (c.age - 0.8) / 2.4
         b.drag(c.at, c.radius, 3.0, FASTEST, 0.35)
-        while b.closest(c.at, BRINK, c.tag) is .Some(i) {
+        while b.closest(c.at, BRINK, c.tag, true) is .Some(i) {
             b.bodies.struck[i] = b.bodies.struck[i] | c.tag
             b.hurt(i, c.hit)
         }

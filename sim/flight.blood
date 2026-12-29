@@ -19,7 +19,7 @@ pub struct Shot {
     hit: Hit
     /// Half its width.
     wide: f32 = THIN
-    /// From a tower: it flies over rock.
+    /// From a tower: it flies over rock, which stops any other.
     high: bool = false
     /// Bursts this wide on the orcs it meets, the bursts at least `gap` apart; 0 strikes only the orc itself.
     blast: f32 = 0.0
@@ -79,7 +79,8 @@ priv fn Battle.expect(mut b: Battle, at: Spot, coming: bool) {
     }
 }
 
-/// Where a lob from `me` should fall: the thickest pack within `range`, of equals the furthest, then the first.
+/// Where a lob from `me` should fall: the thickest pack within `range`, of equals the furthest, then the first. Only
+/// cells whose first body can be seen from there count: nobody throws over rock.
 /// A pack of orcs is shared out among the blasts already on their way to it. That is ours, not the reference's:
 /// without it everybody throws at one pack, the first blast scatters it, and the rest hit bare ground.
 fn Battle.lob_cell(b: Battle, foes: bool, me: Spot, range: f32) -> Option<u64> {
@@ -96,7 +97,7 @@ fn Battle.lob_cell(b: Battle, foes: bool, me: Spot, range: f32) -> Option<u64> {
             let by: u32 = if foes { 1 + b.falling[c].to_u32() } else { 1 }
             if n * shared < best * by { continue }
             let d2 = near2(centre(c), me)
-            if d2 > range * range || (n * shared == best * by && d2 <= away) { continue }
+            if d2 > range * range || (n * shared == best * by && d2 <= away) || !b.ground.sees(me, b.spot(b.first_in(foes, c))) { continue }
             best = n
             shared = by
             away = d2
@@ -105,6 +106,9 @@ fn Battle.lob_cell(b: Battle, foes: bool, me: Spot, range: f32) -> Option<u64> {
     }
     if best > 0 { .Some(found) } else { .None }
 }
+
+/// The first body of a side in cell `c`, which must hold one.
+fn Battle.first_in(b: Battle, foes: bool, c: u64) -> u64 { b.grid.order[b.grid.run(foes, c, c + 1).0].to_u64() }
 
 fn Battle.shoot(mut b: Battle, look: Look, me: Spot, to: Spot, s: rules.Stats, hit: Hit) {
     let n = std.num.max(s.shots, 1)
@@ -119,13 +123,14 @@ fn Battle.shoot(mut b: Battle, look: Look, me: Spot, to: Spot, s: rules.Stats, h
     }
 }
 
-/// A lob falls on the thickest pack up to a depth behind the nearest enemy, even a little out of aggro range.
+/// A lob falls on the thickest pack up to a depth behind the nearest enemy, even a little out of aggro range. If
+/// chance or the lead would carry it into rock or beyond, it falls just short of that.
 fn Battle.lob(mut b: Battle, i: u64, t: u64, s: rules.Stats, hit: Hit) {
     let foe = b.bodies.foe[i]
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     let it = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
     let cell = b.lob_cell(!foe, me, between(me, it) + s.depth)
-    let mark = if cell is .Some(c) { b.grid.order[b.grid.run(!foe, c, c + 1).0].to_u64() } else { t }
+    let mark = if cell is .Some(c) { b.first_in(!foe, c) } else { t }
     let speed = fmax(s.shot_speed, 0.5)
     for k in 0..std.num.max(s.shots, 1) {
         let to = Spot { x: b.bodies.x[mark], y: b.bodies.y[mark] }
@@ -137,7 +142,7 @@ fn Battle.lob(mut b: Battle, i: u64, t: u64, s: rules.Stats, hit: Hit) {
             y: clampf(to.y + b.bodies.vy[mark] * time + b.rng.span(-off, off), 0.0, TALL),
         }
         let look: Look = if foe { .Javelin } else { b.missile_of(i) }
-        b.throw(Drop { look, from: me, to, time, arc: 0.8, radius: s.splash, foes: !foe, hit })
+        b.throw(Drop { look, from: me, to: b.ground.short_of(me, to), time, arc: 0.8, radius: s.splash, foes: !foe, hit })
     }
 }
 
@@ -167,11 +172,13 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
     let ux = s.vel.x / speed
     let uy = s.vel.y / speed
     let path = Near.path(true, s.at, to, s.wide)
+    // The first rock on the way ends it, and saves whoever is beyond.
+    let open: f32 = if s.high { 1.0 } else { fmin(b.ground.rock_on(s.at, to), 1.0) }
     let from: f32 = 0.0
     let from_id: u32 = 0
     // One orc after another along the way, so that the first in line stops the shot. Of two just as far, the older.
     while true {
-        let best = speed * DT
+        let best = speed * DT * open
         let found = MAX_BODIES
         let near = path
         while near.next(b.grid) is .Some(i) {
@@ -207,7 +214,7 @@ priv fn Battle.fly_one(mut b: Battle, k: u64) -> bool {
     s.at = to
     s.life -= DT
     b.shots[k] = s
-    s.life > 0.0 && to.x > 0.0 && to.y > 0.0 && to.x < WIDE && to.y < TALL && (s.high || b.ground.cells[cell_at(to.x, to.y)] != WALL)
+    s.life > 0.0 && to.x > 0.0 && to.y > 0.0 && to.x < WIDE && to.y < TALL && open >= 1.0
 }
 
 /// Brings the drops down.

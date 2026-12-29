@@ -104,18 +104,17 @@ fn Battle.fresh_tag(mut b: Battle) -> u32 {
     tag
 }
 
-/// `hit` on every orc that touches the circle and doesn't carry `tag` yet.
+/// `hit` on every orc that the circle reaches and that doesn't carry `tag` yet.
 fn Battle.mow(mut b: Battle, at: Spot, radius: f32, tag: u32, hit: Hit) {
     let near = Near.touching(true, at, radius)
     while near.next(b.grid) is .Some(i) {
-        let reach = radius + b.bodies.r[i]
-        if b.bodies.struck[i] & tag != 0 || near2(at, Spot { x: b.bodies.x[i], y: b.bodies.y[i] }) > reach * reach { continue }
+        if b.bodies.struck[i] & tag != 0 || !b.reaches(at, radius, i) { continue }
         b.bodies.struck[i] = b.bodies.struck[i] | tag
         b.hurt(i, hit)
     }
 }
 
-/// Pulls every orc within `radius` towards the middle, at `slow` on the rim and `fast` inside, the heavy ones
+/// Pulls every orc within `radius`, but none from behind rock, towards the middle, at `slow` on the rim and `fast` inside, the heavy ones
 /// slower. `swirl` is how much of that speed goes round instead.
 fn Battle.drag(mut b: Battle, at: Spot, radius: f32, slow: f32, fast: f32, swirl: f32) {
     if !(b.outcome is .Fighting) { return }
@@ -123,7 +122,7 @@ fn Battle.drag(mut b: Battle, at: Spot, radius: f32, slow: f32, fast: f32, swirl
     while near.next(b.grid) is .Some(i) {
         let it = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
         let d = between(it, at)
-        if d > radius { continue }
+        if d > radius || !b.ground.sees(at, it) { continue }
         let pull = (fast + (slow - fast) * d / radius) / std.f32.sqrt(b.bodies.m[i])
         // Never past the middle.
         let v = fmin(fmin(pull, FASTEST * 0.8), d / DT)
