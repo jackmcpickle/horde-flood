@@ -279,3 +279,40 @@ test "a soldier doesn't go for an orc behind a long wall, however near it is" {
         assert b.grid.target(b.bodies, false, x, 6.25, 3.0) is .Some(_) == sees
     }
 }
+
+/// Steps of ten seconds in which an orc is held, when a Shocker's spark strikes it at every step.
+priv fn held_steps(mut b: Battle, i: u64) -> u64 {
+    let held: u64 = 0
+    for _ in 0..300u64 {
+        b.hurt(i, Hit { from: MIDDLE, stun: 0.9 })
+        b.recover()
+        if b.bodies.stun[i] > 0.0 { held += 1 }
+    }
+    held
+}
+
+test "however many Shockers strike it, an orc is free about half of the time" {
+    let b = dummies(1000.0)
+    let _ = put_foe(mut b, 0, 7.0, 8.0)
+    let held = held_steps(mut b, 0)
+    assert held > 120 && held < 165
+}
+
+test "a stun under way gives way only to a longer one, and soon after it no other takes hold" {
+    let b = dummies(1000.0)
+    let _ = put_foe(mut b, 0, 7.0, 8.0)
+    b.daze(0, 0.9)
+    for _ in 0..15u64 { b.recover() }
+    let left = b.bodies.stun[0]
+    b.daze(0, 0.9)
+    assert b.bodies.stun[0] == left
+    b.daze(0, 3.0)
+    assert b.bodies.stun[0] == 3.0
+    for _ in 0..92u64 { b.recover() }
+    assert b.bodies.stun[0] == 0.0 && b.bodies.wary[0] > 0.8
+    b.daze(0, 3.0)
+    assert b.bodies.stun[0] == 0.0
+    for _ in 0..31u64 { b.recover() }
+    b.daze(0, 0.9)
+    assert b.bodies.stun[0] == 0.9
+}

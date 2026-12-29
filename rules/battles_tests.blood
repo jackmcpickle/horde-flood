@@ -143,3 +143,11 @@ test "a soldier who is looked up has the numbers that he marches with" {
     verify.property(seed: 31, trials: 200) { mut t => scouts_well(mut t, false) }
     verify.breaks("numbers from the table", verify.check(.{ seed: 31, trials: 200 }) { mut t => scouts_well(mut t, true) }, .{}).assert_caught()
 }
+
+test "the higher the level, the more soldiers must get out to win it" {
+    let p = player()
+    for want in [(1u32, 25u32), (10, 25), (11, 35), (20, 125), (33, 255)] {
+        p.level = want.0
+        std.test.assert_eq("level ${want.0}", p.plan(1).breakthrough, want.1)
+    }
+}

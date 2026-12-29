@@ -27,6 +27,9 @@ pub struct Bodies {
     /// Seconds until the next blow, and left of being down, frozen, on fire and a ghost.
     cool: Vec<f32>
     stun: Vec<f32>
+    /// How long the stun under way was at first, and how long after it no other takes hold. Only orcs have these.
+    dazed: Vec<f32>
+    wary: Vec<f32>
     cold: Vec<f32>
     /// Left of lying where the gale blew it over. It is stunned for as long.
     down: Vec<f32>
@@ -58,7 +61,7 @@ pub fn Bodies.new() -> Bodies {
     Bodies {
         id: words(), foe: Vec.with_capacity<bool>(MAX_BODIES), row: Vec.with_capacity<u8>(MAX_BODIES),
         x: floats(), y: floats(), vx: floats(), vy: floats(), kx: floats(), ky: floats(), r: floats(), m: floats(),
-        hp: floats(), cool: floats(), stun: floats(), cold: floats(), down: floats(), fire: floats(), heat: floats(), ghost: floats(),
+        hp: floats(), cool: floats(), stun: floats(), dazed: floats(), wary: floats(), cold: floats(), down: floats(), fire: floats(), heat: floats(), ghost: floats(),
         ignited_by: Vec.with_capacity<Option<rules.Source>>(MAX_BODIES),
         swing: floats(), stride: floats(), fx: floats(), fy: floats(), aim: words(), aim_id: words(), swept: words(), struck: words(),
     }
@@ -81,6 +84,8 @@ pub fn Bodies.add(mut b: Bodies, foe: bool, row: u64, s: rules.Stats, at: Spot, 
     b.hp.push(s.hp)
     b.cool.push(s.interval * stride)
     b.stun.push(0.0)
+    b.dazed.push(0.0)
+    b.wary.push(0.0)
     b.cold.push(0.0)
     b.down.push(0.0)
     b.fire.push(0.0)
@@ -128,6 +133,8 @@ pub fn Bodies.remove(mut b: Bodies, i: u64) {
     drop_at(mut b.hp, i)
     drop_at(mut b.cool, i)
     drop_at(mut b.stun, i)
+    drop_at(mut b.dazed, i)
+    drop_at(mut b.wary, i)
     drop_at(mut b.cold, i)
     drop_at(mut b.down, i)
     drop_at(mut b.fire, i)

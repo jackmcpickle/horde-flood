@@ -86,7 +86,7 @@ pub fn Profile.plan_on(p: Profile, map: u32, seed: u64) -> Plan {
     Plan {
         seed, level: p.level, zone: p.zone, map, base_hp: p.base_hp().to_f32()
         budget: horde(p.level, flow), pour: (pour(p.level) * flow).to_f32(), troops: p.troops(), bands: bands(p, map), tap: p.tap()
-        heroes: champions(p), towers: turrets(p)
+        heroes: champions(p), towers: turrets(p), breakthrough: soldiers_out(p.level)
     }
 }
 

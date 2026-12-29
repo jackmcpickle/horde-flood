@@ -1,4 +1,4 @@
-/// The map: the zones and what they are like, and the Blessings they give.
+/// The map: the zones and what they are like, and the Blessing that one gives.
 namespace game
 
 /// Zones on the whole list, though there are more once these are open.
@@ -15,8 +15,8 @@ pub fn map_rows(a: App, mut v: ui.View<Msg>) {
         fold(mut v, "later", "Later zones", "${near + 1} to $LISTED", [], open, .Opened(.Zones))
         if open { for z in near + 1..=LISTED { zone(a, mut v, z) } }
     }
-    subheading(mut v, "blessings", "Blessings, yours for good")
-    let all = [rules.Blessing.DoubleCrowns, .TripleCrowns, .DoubleCash]
+    subheading(mut v, "blessings", "Blessing, yours for good")
+    let all = [rules.Blessing.DoubleCash]
     for i in 0..all.len {
         v.row_at("blessing", i, line_box(mut v)) { mut v =>
             let has = p.has(all[i])
@@ -26,13 +26,13 @@ pub fn map_rows(a: App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn zone(a: App, mut v: ui.View<Msg>, z: u32) { v.row_ix(z.to_u64(), line_box(mut v)) { mut v => zone_line(a, mut v, z) } }
+priv fn zone(a: App, mut v: ui.View<Msg>, z: u32) { v.row_ix(z.to_u64(), loose_box(mut v)) { mut v => zone_line(a, mut v, z) } }
 
 priv fn zone_line(a: App, mut v: ui.View<Msg>, z: u32) {
     let p = a.player.profile
     let open = z <= p.zones_open()
     let best = p.cleared_in(z)
-    let odds = "Horde x${rules.fmt_number(rules.orc_health(1, z))}, gold x${rules.fmt_number(rules.zone_gold(z))}"
+    let odds = "Horde x${rules.fmt_number(rules.orc_health(1, z))}, gold x${rules.fmt_number(rules.zone_gold(z))}, crowns x${rules.fmt_number(rules.crown_bonus(z, rules.ZONE_LEVELS))}"
     lines(mut v, "text", if best > 0 { "Zone $z, best level $best" } else { "Zone $z" }, [if open { odds.clone() } else { "Clear level ${rules.ZONE_LEVELS} of zone ${z - 1}" }])
     let deed = Deed.Travel(z)
     let refused = deed.refusal(p)

@@ -124,7 +124,23 @@ pub fn spawn_rate(kind: Soldier, slot: u64, level: u32) -> f64 {
     kind.base_rate() * (1.0 + 0.05 * (level - 1).to_f64()) * ramp
 }
 
-/// What a run's gold is worth in crowns, before Blessings.
+/// What everyone's crowns are multiplied by before the first level.
+priv const CROWN_BASE: f64 = 2.0
+/// What a whole zone of `ZONE_LEVELS` adds to that. Each level adds its share.
+priv const CROWN_STEP: f64 = 1.5
+
+/// Multiplies the crowns of a run that reached `peak` in `zone`. It grows in a straight line, by zones and by levels.
+pub fn crown_bonus(zone: u32, peak: u32) -> f64 {
+    CROWN_BASE + CROWN_STEP * ((zone - 1).to_f64() + peak.to_f64() / ZONE_LEVELS.to_f64())
+}
+
+/// A level is won once so many soldiers have walked out through the gates: more of them the higher it is.
+priv const OUT_FIRST: u32 = 25
+priv const OUT_LEVEL: u32 = 10
+priv const OUT_STEP: u32 = 10
+pub fn soldiers_out(level: u32) -> u32 { OUT_FIRST + OUT_STEP * level.saturating_sub(OUT_LEVEL) }
+
+/// What a run's gold is worth in crowns, before `crown_bonus`.
 pub fn crowns_for(run_gold: f64) -> u64 {
     std.f64.clamp(std.f64.floor(10.0 * std.f64.pow(run_gold / 69.034, 0.15)), 30.0, MAX_CROWNS).to_u64()
 }

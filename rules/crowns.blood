@@ -64,12 +64,14 @@ pub fn Profile.buy_step(mut p: Profile, s: Soldier) -> Step fails { Refusal } {
     step
 }
 
+/// What the crowns of this run are multiplied by so far.
+pub fn Profile.crown_bonus(p: Profile) -> f64 { crown_bonus(p.zone, p.peak) }
+
 /// The crowns a prestige would pay now; 0 before level 10. Unclaimed offline cash counts too.
 pub fn Profile.crowns_due(p: Profile) -> u64 {
     if p.peak < PRESTIGE_LEVEL { return 0 }
-    // Doubled for everyone, as the reference does for watching an ad.
-    let blessed: u64 = (if p.has(.DoubleCrowns) { 2 } else { 1 }) * (if p.has(.TripleCrowns) { 3 } else { 1 })
-    crowns_for(p.run_gold + p.away) * 2 * blessed
+    // A hair more, or a sum a hair short of a whole crown would lose it.
+    std.f64.min(crowns_for(p.run_gold + p.away).to_f64() * p.crown_bonus() + 1e-6, MAX_CROWNS).to_u64()
 }
 
 pub fn Profile.may_prestige(p: Profile) fails { Refusal } { need(p.peak >= PRESTIGE_LEVEL, .LevelTooLow)? }

@@ -204,10 +204,10 @@ pub fn Bot.walled(me: Bot) -> bool { me.p.crowns_due() > 0 && me.losses >= me.ha
 /// Starts the next run, in the newest open zone, and spends the crowns. Returns those earned.
 pub fn Bot.again(mut me: Bot) -> u64 {
     let zone = me.p.zones_open()
+    let bonus = me.p.crown_bonus()
     let got = if zone == me.p.zone() { me.p.prestige() ?? 0 } else { me.p.travel(zone) ?? 0 }
     if me.habits.unpaid {
-        let free = 2 * (if me.p.has(.DoubleCrowns) { 2 } else { 1 }) * (if me.p.has(.TripleCrowns) { 3 } else { 1 })
-        me.gifts += got - got / free
+        me.gifts += got - (got.to_f64() / bonus).to_u64()
     }
     spend_crowns(mut me.p, me.habits.taps > 0, me.gifts)
     me.losses = 0

@@ -82,11 +82,11 @@ pub fn rarity(r: rules.Rarity) -> str {
 }
 
 pub fn blessing(b: rules.Blessing) -> str {
-    match b { .DoubleCrowns => "Crowns x2", .TripleCrowns => "Crowns x3", .DoubleCash => "Cash x2" }
+    match b { .DoubleCash => "Cash x2" }
 }
 
 /// The zone whose level 20 earns it.
-pub fn blessing_zone(b: rules.Blessing) -> u32 { match b { .DoubleCrowns => 1, .TripleCrowns => 2, .DoubleCash => 3 } }
+pub fn blessing_zone(b: rules.Blessing) -> u32 { match b { .DoubleCash => 3 } }
 
 /// What a step of a unit's path does.
 pub fn step(s: rules.Step) -> str {
