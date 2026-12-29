@@ -137,6 +137,8 @@ pub struct App {
     pacer: Pacer = Pacer {}
     /// It is played with fingers on glass: no wheel, no keys.
     fingers: bool = false
+    /// Nothing can play here, so there is no volume to set.
+    soundless: bool = false
     /// Something worth keeping happened, so the loop shouldn't wait for the next save.
     save_now: bool = false
     /// Why progress isn't being kept, or empty.

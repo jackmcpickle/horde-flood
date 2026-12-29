@@ -6,7 +6,6 @@ pub shareable extern service Speaker {
     fn wait() -> i32 = "horde_audio_wait"
     fn push(lr: [f32]) = "horde_audio_push"
     fn rest() = "horde_audio_rest"
-    /// Whoever calls this does long work that nobody waits for.
     fn yield_to_others() = "horde_audio_yield"
 }
 
@@ -18,11 +17,21 @@ pub shareable service Output {
     fn rest()
 }
 
-pub layer Device: Output needs { Speaker } {
+/// How a thread behaves towards the others.
+pub shareable service Manners {
+    /// Whoever calls this does long work that nobody waits for.
+    fn yield_to_others()
+}
+
+pub layer Device: Output, Manners needs { Speaker } {
     fn wait() -> i32 { Speaker.wait() }
     fn push(lr: [f32]) { Speaker.push(lr) }
     fn rest() { Speaker.rest() }
+    fn yield_to_others() { Speaker.yield_to_others() }
 }
+
+/// For hosts whose threads need no manners, or that have none.
+pub layer Unmannered: Manners { fn yield_to_others() { () } }
 
 /// The loop's end of the wire to the mixing thread.
 pub linear struct Wire {
@@ -50,7 +59,7 @@ priv struct Made { slot: u64, clip: sound.Clip }
 const LONGEST_NAP: u64 = 200_000_000
 
 /// Starts the sound. If no thread can be had, everything sent is dropped and the game goes on in silence.
-pub fn Wire.open() -> Wire needs { std.sys.Threads, Output, Speaker } {
+pub fn Wire.open() -> Wire needs { std.sys.Threads, Output, Manners } {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
     let sink = ch.sink()
     let hidden = Hidden.fresh()
@@ -87,14 +96,14 @@ pub fn Wire.close(move w: Wire) {
 }
 
 /// Makes every recording in turn, until nobody wants them any more.
-priv fn record(move work: (std.sync.Sink<Made>, Vec<sound.Job>)) needs { Speaker } {
-    Speaker.yield_to_others()
+priv fn record(move work: (std.sync.Sink<Made>, Vec<sound.Job>)) needs { Manners } {
+    Manners.yield_to_others()
     let (to, jobs) = move work
     for j in jobs { if std.sync.Sink.send(to, Made { slot: j.slot, clip: j.make() }) is .Err(_) { break } }
     std.sync.Sink.release(move to)
 }
 
-priv fn mix(move ch: std.sync.Channel<sound.Say>, move hidden: std.sync.Shared<Hidden>) needs { std.sys.Threads, Output, Speaker } {
+priv fn mix(move ch: std.sync.Channel<sound.Say>, move hidden: std.sync.Shared<Hidden>) needs { std.sys.Threads, Output, Manners } {
     let (bank, jobs) = sound.Bank.plan()
     let desk = sound.Desk.new(move bank, 11)
     // A game that starts silent makes no recordings and opens no device until it is told to be heard.

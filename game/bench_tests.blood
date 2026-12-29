@@ -117,9 +117,6 @@ fn Bench.taps(b: Bench) -> Vec<(f32, f32)> {
     out
 }
 
-/// How many pictures the window is given: soldiers and orcs in two sizes, and one shape for all orcs not met.
-fn icon_count() -> u64 { rules.SOLDIERS.len * 2 + rules.SKILLS.len + rules.HEROES.len + rules.TOWERS.len + art.BADGES.len + rules.FOES.len * 2 + 1 }
-
 fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.01 }
 
 /// The sample player with heroes and towers.

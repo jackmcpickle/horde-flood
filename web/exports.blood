@@ -1,0 +1,174 @@
+/// What the JavaScript in `native` may call. A page is a number to it: 0 is none. The names that begin with
+/// `read_surface` and their neighbours are those that the browser side of Blood's `ui.web` expects.
+namespace web
+
+/// `save` is what the page kept last time. `steady` is a clock that only goes forward and `wall` the time since 1970,
+/// both in nanoseconds, and `zone` how many seconds the player's clock is ahead of UTC.
+@export("open_surface")
+pub fn open_surface(w: f32, h: f32, reduced: bool, save: [u8], steady: u64, wall: i64, zone: i64) -> u64 {
+    provide { std.sys.MemFs, Told(game.Instant { steady, wall }, zone), std.sys.Threads.Denied, Silence, game.Unmannered } {
+        try {
+            match std.hot.try_box_new<Page>(Page.open(save, w, h, reduced)?) {
+                .Ok(page) => page
+                .Err(p) => { Page.close(move p); 0 }
+            }
+        } catch { std.sys.IoError { .. } => 0 }
+    }
+}
+
+@export("close_surface")
+pub fn close_surface(page: u64) { Page.close(std.hot.box_into_inner<Page>(page)) }
+
+@export("step_surface")
+pub fn step_surface(page: u64, steady: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32], wall: i64, zone: i64) -> u32 {
+    let h = provide { std.sys.MemFs, Told(game.Instant { steady, wall }, zone) } {
+        std.hot.with_box_mut<Page, ui.web.FrameHeader>(page, { mut p => p.step(steady, kind, mods, a, b) })
+    }
+    ui.web.write_header(h, mut header)
+}
+
+@export("hw_leave")
+pub fn hw_leave(page: u64, steady: u64, wall: i64, zone: i64) {
+    provide { std.sys.MemFs, Told(game.Instant { steady, wall }, zone) } {
+        std.hot.with_box_mut<Page, ()>(page, { mut p => p.leave() })
+    }
+}
+
+@export("hw_fingers")
+pub fn hw_fingers(page: u64, on: bool) { std.hot.with_box_mut<Page, ()>(page, { mut p => p.fingers(on) }) }
+
+@export("hw_pinch")
+pub fn hw_pinch(page: u64, x: f32, y: f32, factor: f32) { std.hot.with_box_mut<Page, ()>(page, { mut p => p.pinch(x, y, factor) }) }
+
+/// Whether the save that the page brought was no good.
+@export("hw_refused")
+pub fn hw_refused(page: u64) -> bool { std.hot.with_box_mut<Page, bool>(page, { mut p => p.refused }) }
+
+/// Writes a save that the page hasn't had into `out` and says how long it is, or 0. It must have room for any.
+@export("hw_save")
+pub fn hw_save(page: u64, mut out: [u8]) -> u32 {
+    let save = std.hot.with_box_mut<Page, Vec<u8>>(page, { mut p => p.take_save() })
+    if save.len() > out.len { return 0 }
+    for i in 0..save.len() { out[i] = save[i] }
+    save.len().to_u32()
+}
+
+@export("hw_picture_id")
+pub fn hw_picture_id() -> u32 { picture_id() }
+
+/// Writes the battle into `out` if it changed, and says whether it did.
+@export("hw_picture")
+pub fn hw_picture(page: u64, mut out: [u8]) -> bool {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return false }
+    defer { std.hot.box_put<Page>(page, move p) }
+    if out.len < art.WIDTH * art.HEIGHT * 4 || !p.take_repainted() { return false }
+    let _ = std.slice.copy_from<u8>(mut out, p.pixels())
+    true
+}
+
+/// Draws the icon called `id` into `out`, and says how many pixels wide and high it is.
+@export("hw_icon")
+pub fn hw_icon(id: u32, mut out: [u8]) -> u32 {
+    if id == 0 || id >= picture_id() { return 0 }
+    let (px, side) = game.icon_pixels(id.to_u64() - 1)
+    if px.len() > out.len { return 0 }
+    let n = px.len()
+    let _ = std.slice.copy_from<u8>(mut out[0..n], px)
+    side.to_u32()
+}
+
+@export("read_surface_quads")
+pub fn read_surface_quads(page: u64, mut out: [ui.engine.QuadInst]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_quads(mut out[0u64..len])
+}
+
+@export("read_surface_tris")
+pub fn read_surface_tris(page: u64, mut out: [ui.engine.TriInst]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_tris(mut out[0u64..len])
+}
+
+@export("read_surface_icons")
+pub fn read_surface_icons(page: u64, mut out: [ui.engine.IconRun]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_icons(mut out[0u64..len])
+}
+
+@export("read_surface_runs")
+pub fn read_surface_runs(page: u64, mut out: [ui.engine.TextRun]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_runs(mut out[0u64..len])
+}
+
+@export("read_surface_glyphs")
+pub fn read_surface_glyphs(page: u64, mut out: [ui.engine.GlyphInst]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_glyphs(mut out[0u64..len])
+}
+
+@export("read_surface_strokes")
+pub fn read_surface_strokes(page: u64, mut out: [ui.engine.StrokeInst]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_strokes(mut out[0u64..len])
+}
+
+@export("read_surface_images")
+pub fn read_surface_images(page: u64, mut out: [ui.engine.ImageInst]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_images(mut out[0u64..len])
+}
+
+@export("read_surface_clips")
+pub fn read_surface_clips(page: u64, mut out: [ui.engine.ClipRect]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_clips(mut out[0u64..len])
+}
+
+@export("read_surface_text")
+pub fn read_surface_text(page: u64, mut out: [u8]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_text(mut out[0u64..len])
+}
+
+@export("read_surface_controls")
+pub fn read_surface_controls(page: u64, mut out: [ui.engine.A11yNode]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_controls(mut out[0u64..len])
+}
+
+@export("read_surface_names")
+pub fn read_surface_names(page: u64, mut out: [u8]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_names(mut out[0u64..len])
+}
+
+@export("read_surface_surfaces")
+pub fn read_surface_surfaces(page: u64, mut out: [ui.web.SurfaceWire]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(page) else { return 0 }
+    defer { std.hot.box_put<Page>(page, move p) }
+    let len = out.len()
+    p.surface.copy_surfaces(mut out[0u64..len])
+}

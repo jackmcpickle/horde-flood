@@ -1,0 +1,14 @@
+/// `web`: the game as WebAssembly for a page. It says what a browser adds to `game`: a save that the page keeps, and
+/// pictures that the page draws. The JavaScript beside it in `native` only passes things on.
+Package {
+    name: "web"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "game", caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler], allow_ffi: true }
+        Dep { name: "rules" }
+        Dep { name: "art" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.web", source: .Blood }
+    ]
+    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "read_surface_*", "hw_*"] }
+}

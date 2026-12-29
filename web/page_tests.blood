@@ -1,0 +1,58 @@
+/// The life of a page, without a browser: a clock that the test drives, and saves passed by hand as the page would.
+namespace web
+
+/// A page of a phone's size, `later` milliseconds after the first one opened.
+priv fn begin(save: [u8], later: u64) -> Page fails { std.sys.IoError } {
+    provide { std.sys.MemFs, Told(game.Instant { steady: (1000 + later) * 1_000_000, wall: (1_800_000_000_000 + later.to_i64()) * 1_000_000 }, 0), std.sys.Threads.Denied, Silence, game.Unmannered } {
+        let p = Page.open(save, 375.0, 667.0, false)?
+        let _ = p.step(1, ui.engine.EV_RESIZE, 0, 375 * 16, 667 * 16)
+        p
+    }
+}
+
+priv fn leave(mut p: Page, later: u64) -> Vec<u8> {
+    provide { std.sys.MemFs, Told(game.Instant { steady: (1000 + later) * 1_000_000, wall: (1_800_000_000_000 + later.to_i64()) * 1_000_000 }, 0) } { p.leave() }
+    p.take_save()
+}
+
+test "a page that comes back goes on from its save, and is paid for the time away" {
+    let p = begin([], 0)?
+    assert !p.refused
+    p.play.app.player.profile.killed(.Orc, 5000.0)
+    let _ = game.on(mut p.play.app, .Did(.BuyLevels { slot: 0, lot: .Max }), ui.Cmds.new<game.Msg>())
+    let save = leave(mut p, 500)
+    let level: u32 = p.play.app.player.profile.army()[0].level
+    assert level > 5 && save.len() > 0
+    // Each save is handed over once.
+    assert p.take_save().is_empty()
+    p.close()
+    let q = begin(save, 7_200_000)?
+    assert !q.refused && q.play.app.player.profile.army()[0].level == level && q.play.app.player.profile.offline_cash() > 0.0
+    q.close()
+}
+
+test "a save that can't be read is reported, and a new game begins that saves again" {
+    let p = begin([1, 2, 3], 0)?
+    assert p.refused && p.play.app.player.profile.army()[0].level == 1
+    assert leave(mut p, 500).len() > 3
+    p.close()
+}
+
+test "a page has no volume to set, and a name for every icon and the battle" {
+    let p = begin([], 0)?
+    assert p.play.app.soundless
+    assert p.play.app.icons.len() == game.icon_count() && p.play.app.icons[0].raw == 1
+    assert p.play.app.picture.raw == picture_id() && picture_id().to_u64() == game.icon_count() + 1
+    p.close()
+}
+
+test "two fingers zoom on the field, and nowhere else" {
+    let p = begin([], 0)?
+    p.pinch(187.5, 5.0, 2.0)
+    p.pinch(187.5, 660.0, 2.0)
+    for wild in [0.0f32, -1.0, std.f32.NAN] { p.pinch(187.5, 100.0, wild) }
+    assert p.play.app.field.camera.zoom == 1.0
+    p.pinch(187.5, 100.0, 1.6)
+    assert p.play.app.field.camera.zoom > 1.5
+    p.close()
+}

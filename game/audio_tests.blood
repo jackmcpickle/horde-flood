@@ -26,12 +26,12 @@ fn loud(c: std.sync.Shared<Counter>) -> u64 { c.with { k => k.loud.load(.Relaxed
 fn rests(c: std.sync.Shared<Counter>) -> u64 { c.with { k => k.rests.load(.Relaxed) } }
 
 /// What the mixing thread does, with that device.
-fn mix_to(move ch: std.sync.Channel<sound.Say>, move c: std.sync.Shared<Counter>, move hidden: std.sync.Shared<Hidden>, dead: bool) needs { std.sys.Threads, Speaker } {
+fn mix_to(move ch: std.sync.Channel<sound.Say>, move c: std.sync.Shared<Counter>, move hidden: std.sync.Shared<Hidden>, dead: bool) needs { std.sys.Threads, Manners } {
     provide { Pretend(move c, dead) } { mix(move ch, move hidden) }
 }
 
 /// The game's end of a wire to it.
-fn wire_to(c: std.sync.Shared<Counter>, dead: bool) -> Wire needs { std.sys.Threads, Speaker } {
+fn wire_to(c: std.sync.Shared<Counter>, dead: bool) -> Wire needs { std.sys.Threads, Manners } {
     let ch: std.sync.Channel<sound.Say> = std.sync.Channel.new(512)
     let sink = ch.sink()
     let hidden = Hidden.fresh()
@@ -66,7 +66,7 @@ priv fn comes(true_now: || -> bool) -> bool {
 
 test "sound reaches the device, stops when nobody is there, and comes back" {
     let c = Counter.fresh()
-    provide { std.sys.Threads.Live, Speaker } {
+    provide { std.sys.Threads.Live, Unmannered } {
         let wire = wire_to(c, false)
         let d = sound.Director.new(1)
         d.volumes(0.0, 1.0)
@@ -109,7 +109,7 @@ test "sound reaches the device, stops when nobody is there, and comes back" {
 
 test "a game started silent never asks for the device, and still closes" {
     let c = Counter.fresh()
-    provide { std.sys.Threads.Live, Speaker } {
+    provide { std.sys.Threads.Live, Unmannered } {
         let wire = wire_to(c, false)
         let d = sound.Director.new(1)
         d.volumes(0.0, 0.0)
@@ -126,7 +126,7 @@ test "a game started silent never asks for the device, and still closes" {
 
 test "with no device to play on, or no thread to play from, the game goes on in silence" {
     let c = Counter.fresh()
-    provide { std.sys.Threads.Live, Speaker } {
+    provide { std.sys.Threads.Live, Unmannered } {
         let wire = wire_to(c, true)
         let d = sound.Director.new(1)
         wire.send(mut d)

@@ -11,7 +11,7 @@ layer Nowhere: game.Output {
 }
 
 /// Opens the game on an iPhone SE, with nothing drawn: the first picture takes seconds in a test build.
-priv fn begin() -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Speaker } {
+priv fn begin() -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Manners } {
     let p = Phone.open(FOLDER)
     p.w = 375.0
     p.h = 667.0
@@ -22,7 +22,7 @@ priv fn begin() -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, gam
 }
 
 test "leaving saves at once, and coming back is paid for the time away" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Unmannered } {
         let p = begin()
         assert p.play.app.champions() && p.play.app.fingers
         p.play.app.player.profile.killed(.Orc, 5000.0)
@@ -43,7 +43,7 @@ test "leaving saves at once, and coming back is paid for the time away" {
 }
 
 test "a save that can't be read is never written over" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Unmannered } {
         std.sys.Fs.make_dir_all("/var/mobile")?
         std.sys.Fs.write(FOLDER, [1])?
         let p = Phone.open(FOLDER)
@@ -55,7 +55,7 @@ test "a save that can't be read is never written over" {
 }
 
 test "two fingers zoom where they are, and only on the field" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Unmannered } {
         let p = begin()
         p.pinch(187.5, 600.0, 2.0)
         // The line above the field isn't the field.
@@ -75,7 +75,7 @@ test "two fingers zoom where they are, and only on the field" {
 }
 
 test "a pinch does nothing under a card" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Unmannered } {
         let p = begin()
         p.play.app.asked = .Some(.Prestige)
         p.surface.window.invalidate()
@@ -91,7 +91,7 @@ test "a pinch does nothing under a card" {
 priv fn heard(p: Phone) -> (bool, bool, bool) { (p.play.app.director.air.music > 0.0, p.play.app.director.air.effects > 0.0, !p.play.app.director.air.hush) }
 
 test "the game's music gives way to the player's own, and all of it to pulled headphones and to leaving" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Unmannered } {
         let p = begin()
         p.sound(Hearing { on: true, guest: false, unplugged: false })
         assert heard(p) == (true, true, true)
@@ -113,7 +113,7 @@ test "the game's music gives way to the player's own, and all of it to pulled he
 }
 
 test "a player who muted the game hears nothing, whatever the phone does" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Unmannered } {
         let p = begin()
         p.play.app.player.volumes = game.Volumes { muted: true }
         for unplugged in [false, true, false] {
@@ -125,7 +125,7 @@ test "a player who muted the game hears nothing, whatever the phone does" {
 }
 
 test "two fingers on a page don't move the battle under it" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Nowhere, game.Unmannered } {
         let p = begin()
         p.play.app.go(.Map)
         p.pinch(150.0, 100.0, 1.6)

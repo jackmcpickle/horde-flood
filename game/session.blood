@@ -16,7 +16,7 @@ pub linear struct Session {
 
 /// Reads the save in `dir`, pays the player for the time since, and starts the sound. Without `dir`, or if the save
 /// can't be read, the game plays and says why it saves nothing.
-pub fn Session.open(dir: Option<str>, flags: rules.Flags) -> Session needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, Output, Speaker } {
+pub fn Session.open(dir: Option<str>, flags: rules.Flags) -> Session needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, Output, Manners } {
     let app = wake(dir, flags)
     let home: Option<str> = if app.save_trouble.is_empty() { dir.clone() } else { .None }
     Session { app: move app, watch: Watch.start(now()), wire: Wire.open(), home: move home }

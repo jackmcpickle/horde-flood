@@ -1,0 +1,102 @@
+/// The game in a page of a browser. The page has no files, so every call that may save gets an empty folder in memory,
+/// and what the game leaves there waits for the page to fetch it. There are no threads either, and so no sound.
+namespace web
+
+priv const FOLDER: str = "/save"
+priv const FILE: str = "/save/save.dat"
+
+/// The moment of a call, as the page read it.
+pub layer Told(at: game.Instant, zone: i64): std.sys.Clock {
+    fn now() -> u64 { at.steady }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: at.wall } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { zone }
+    fn sleep(_d: std.time.Duration) { () }
+}
+
+/// Nothing can ever play.
+pub layer Silence: game.Output {
+    fn wait() -> i32 { -1 }
+    fn push(_lr: [f32]) { () }
+    fn rest() { () }
+}
+
+pub linear struct Page {
+    priv play: game.Session
+    pub surface: ui.web.Surface<game.Msg>
+    /// The newest save that the page hasn't fetched, or nothing.
+    priv unsaved: Vec<u8> = []
+    /// The page's save was no good, so the game began anew.
+    pub refused: bool = false
+    /// The battle was painted since the page last fetched it.
+    priv repainted: bool = false
+    priv w: f32
+    priv h: f32
+}
+
+/// Goes on from `save`, the bytes that the page kept, and pays for the time since. Empty bytes begin a new game.
+pub fn Page.open(save: [u8], w: f32, h: f32, reduced: bool) -> Page needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Manners } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(FOLDER)?
+    if save.len > 0 { std.sys.Fs.write(FILE, save.to_vec())? }
+    let play = game.Session.open(.Some(FOLDER), rules.SHIPPED)
+    // A save that the game can't read is moved aside.
+    let refused = save.len > 0 && !(std.sys.Fs.exists(FILE) ?? false)
+    play.app.soundless = true
+    play.app.icons = [ui.ImageId { raw: (i + 1).to_u32() } for i in 0..game.icon_count()]
+    play.app.picture = ui.ImageId { raw: picture_id() }
+    Page { play: move play, surface: ui.web.Surface.open<game.Msg>(w, h, reduced), refused, w, h }
+}
+
+/// The name of the battle's picture; those before it are the icons in their order.
+pub fn picture_id() -> u32 { (game.icon_count() + 1).to_u32() }
+
+pub fn Page.close(move p: Page) {
+    let Page { play, .. } = move p
+    play.close()
+}
+
+/// Whether the player has a finger rather than a mouse.
+pub fn Page.fingers(mut p: Page, on: bool) { p.play.app.fingers = on }
+
+/// An event of `ui.engine`, or a tick of the display. Only ticks let time pass.
+pub fn Page.step(mut p: Page, steady: u64, kind: u32, mods: u32, a: i32, b: i32) -> ui.web.FrameHeader needs { std.sys.Fs, std.sys.Clock } {
+    if kind == ui.engine.EV_RESIZE {
+        p.w = a.to_f32() / 16.0
+        p.h = b.to_f32() / 16.0
+    }
+    if kind == ui.engine.EV_TICK {
+        if p.play.turn(true) is .Some(seconds) {
+            if p.play.app.field.paint(seconds) { p.repainted = true }
+            p.surface.win.invalidate()
+        }
+        p.collect()
+    }
+    p.surface.step_with(mut p.play.app, steady, kind, mods, a, b, game.draw, game.on)
+}
+
+/// The player looks elsewhere, maybe for good, so everything is kept now.
+pub fn Page.leave(mut p: Page) needs { std.sys.Fs, std.sys.Clock } {
+    p.play.leave()
+    p.collect()
+}
+
+/// Takes what the game saved during this call.
+priv fn Page.collect(mut p: Page) needs { std.sys.Fs } {
+    let saved = try { std.sys.Fs.read(FILE)? } catch { std.sys.IoError { .. } => [] }
+    if saved.len() > 0 { p.unsaved = move saved }
+}
+
+/// The newest save, once.
+pub fn Page.take_save(mut p: Page) -> Vec<u8> { std.mem.take(mut p.unsaved) }
+
+/// Whether the battle looks different since the last time this was asked.
+pub fn Page.take_repainted(mut p: Page) -> bool { std.mem.replace(mut p.repainted, false) }
+
+pub fn Page.pixels(p: Page) -> [u8] { p.play.app.field.pixels() }
+
+/// Two fingers around a point moved apart by `factor` since the last call. The finger that came first must have been
+/// taken away.
+pub fn Page.pinch(mut p: Page, x: f32, y: f32, factor: f32) {
+    if p.play.app.paged() || !(factor > 0.0) { return }
+    if !(y >= game.TITLE_H && y < game.TITLE_H + p.play.app.glass_in(p.w, p.h).h) { return }
+    p.surface.win.input_with(mut p.play.app, .Wheel { x, y, dy: game.wheel_for(factor) }, game.draw, game.on)
+}

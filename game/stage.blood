@@ -109,7 +109,7 @@ priv fn hud(a: App, mut v: ui.View<Msg>, full: bool) {
         v.col("right", ui.Box { w: .Hug, align: .End }) { mut v =>
             v.row("top", ui.Box { w: .Hug, align: .Center }) { mut v =>
                 v.col("level", ui.Box { w: .Hug, style: glass }) { mut v => v.text("number", level(a.field.level()), v.style(name_style())) }
-                gear(mut v)
+                if !a.soundless { gear(mut v) }
             }
             boost(a, mut v)
             if full { quick_buttons(a, mut v) }

@@ -93,19 +93,38 @@ priv const ICON_PIXELS: u64 = 96
 /// The same for a picture that fills a third of the page.
 priv const FIGURE_PIXELS: u64 = 256
 
-/// Draws and uploads every icon to the window `host`: the soldiers, the skills, the heroes, the towers, the badges, the soldiers once more, large, the orcs in both
-/// sizes, and the one shape of those not met yet.
+/// How many icons there are: the soldiers, the skills, the heroes, the towers, the badges, the soldiers once more, large,
+/// the orcs in both sizes, and the one shape of those not met yet.
+pub fn icon_count() -> u64 { 2 * rules.SOLDIERS.len + rules.SKILLS.len + rules.HEROES.len + rules.TOWERS.len + art.BADGES.len + 2 * rules.FOES.len + 1 }
+
+/// Draws one of them, and says how many pixels wide and high it is.
+pub fn icon_pixels(ix: u64) -> (Vec<u8>, u64) requires ix < icon_count() {
+    let i = ix
+    if i < rules.SOLDIERS.len { return (art.icon(rules.SOLDIERS[i], ICON_PIXELS), ICON_PIXELS) }
+    i -= rules.SOLDIERS.len
+    if i < rules.SKILLS.len { return (art.skill_icon(rules.SKILLS[i], ICON_PIXELS), ICON_PIXELS) }
+    i -= rules.SKILLS.len
+    if i < rules.HEROES.len { return (art.hero_icon(rules.HEROES[i], ICON_PIXELS), ICON_PIXELS) }
+    i -= rules.HEROES.len
+    if i < rules.TOWERS.len { return (art.tower_icon(rules.TOWERS[i], ICON_PIXELS), ICON_PIXELS) }
+    i -= rules.TOWERS.len
+    if i < art.BADGES.len { return (art.badge_icon(art.BADGES[i], ICON_PIXELS), ICON_PIXELS) }
+    i -= art.BADGES.len
+    if i < rules.SOLDIERS.len { return (art.icon(rules.SOLDIERS[i], FIGURE_PIXELS), FIGURE_PIXELS) }
+    i -= rules.SOLDIERS.len
+    if i < rules.FOES.len { return (art.foe_icon(rules.FOES[i], ICON_PIXELS), ICON_PIXELS) }
+    i -= rules.FOES.len
+    if i < rules.FOES.len { return (art.foe_icon(rules.FOES[i], FIGURE_PIXELS), FIGURE_PIXELS) }
+    (art.unknown_foe_icon(ICON_PIXELS), ICON_PIXELS)
+}
+
+/// Draws and uploads every icon to the window `host`.
 pub fn icons(host: u64) -> Vec<ui.ImageId> needs { ui.WindowHost } {
     let out: Vec<ui.ImageId> = []
-    for s in rules.SOLDIERS { out.push(hang(host, ui.ImageId.none(), art.icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
-    for s in rules.SKILLS { out.push(hang(host, ui.ImageId.none(), art.skill_icon(s, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
-    for h in rules.HEROES { out.push(hang(host, ui.ImageId.none(), art.hero_icon(h, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
-    for t in rules.TOWERS { out.push(hang(host, ui.ImageId.none(), art.tower_icon(t, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
-    for b in art.BADGES { out.push(hang(host, ui.ImageId.none(), art.badge_icon(b, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
-    for s in rules.SOLDIERS { out.push(hang(host, ui.ImageId.none(), art.icon(s, FIGURE_PIXELS), FIGURE_PIXELS, FIGURE_PIXELS)) }
-    for f in rules.FOES { out.push(hang(host, ui.ImageId.none(), art.foe_icon(f, ICON_PIXELS), ICON_PIXELS, ICON_PIXELS)) }
-    for f in rules.FOES { out.push(hang(host, ui.ImageId.none(), art.foe_icon(f, FIGURE_PIXELS), FIGURE_PIXELS, FIGURE_PIXELS)) }
-    out.push(hang(host, ui.ImageId.none(), art.unknown_foe_icon(ICON_PIXELS), ICON_PIXELS, ICON_PIXELS))
+    for ix in 0..icon_count() {
+        let (px, side) = icon_pixels(ix)
+        out.push(hang(host, ui.ImageId.none(), px, side, side))
+    }
     out
 }
 

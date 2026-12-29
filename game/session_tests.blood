@@ -25,7 +25,7 @@ priv fn banked() -> Option<f64> needs { std.sys.Fs, std.sys.Clock } {
 }
 
 test "a game that dies without a word has lost no more than twenty seconds" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Unmannered } {
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
         s.app.player.profile.killed(.Orc, 42.0)
         watch_on(mut s, 19_000)
@@ -43,7 +43,7 @@ test "a game that dies without a word has lost no more than twenty seconds" {
 }
 
 test "what is worth keeping is kept at the next tick" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Unmannered } {
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
         s.app.player.profile.killed(.Orc, 42.0)
         s.app.save_now = true
@@ -54,7 +54,7 @@ test "what is worth keeping is kept at the next tick" {
 }
 
 test "leaving keeps everything, and the time until coming back is paid once" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Unmannered } {
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
         s.app.player.profile.killed(.Elite, 1.0e6)
         watch_on(mut s, 1000)
@@ -71,7 +71,7 @@ test "leaving keeps everything, and the time until coming back is paid once" {
 }
 
 test "a save that can't be read is never written over, however long the game goes on" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Unmannered } {
         std.sys.Fs.make_dir_all("/home")?
         std.sys.Fs.write(HOUSE, [1])?
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
@@ -90,7 +90,7 @@ test "a save that can't be read is never written over, however long the game goe
 }
 
 test "a game opens with the flags it is given" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Unmannered } {
         for flags in [rules.SHIPPED, rules.Flags { taps: true }] {
             // A new game, and one from a save.
             for _ in 0..2u64 {
@@ -106,7 +106,7 @@ test "a game opens with the flags it is given" {
 }
 
 test "nobody hears a game that is out of sight or that they can't listen to" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Unmannered } {
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
         watch_on(mut s, 100)
         assert s.seen() && !s.app.director.air.hush
@@ -128,7 +128,7 @@ test "nobody hears a game that is out of sight or that they can't listen to" {
 }
 
 test "nothing is asked of the sound before the first picture, and nothing is lost by waiting" {
-    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Speaker } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Threads.Denied, Unplugged, Unmannered } {
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
         s.app.director.news(.Tab)
         s.listen(true)
@@ -154,7 +154,7 @@ test "an open game goes by real time for pay and by the player's midnight for th
     let noon: i64 = 1_750_000_000 / 86400 * 86400
     let start = noon + 22 * 3600
     let home: i64 = 37800
-    provide { std.sys.MemFs, std.sys.Threads.Denied, Unplugged, Speaker, There(Instant { steady: 1_000_000_000, wall: start * 1_000_000_000 }, home) } {
+    provide { std.sys.MemFs, std.sys.Threads.Denied, Unplugged, Unmannered, There(Instant { steady: 1_000_000_000, wall: start * 1_000_000_000 }, home) } {
         let s = Session.open(.Some(HOUSE), rules.SHIPPED)
         s.app.player.profile.killed(.Elite, 1.0e6)
         let fresh = Deed.OpenChest.attempt(mut s.app.player.profile) is .None

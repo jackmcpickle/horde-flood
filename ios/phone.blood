@@ -12,7 +12,7 @@ pub linear struct Phone {
 
 /// Reads the save in `dir` and pays for the time since. No sound is made before the first tick, and so not before
 /// the first picture.
-pub fn Phone.open(dir: str) -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Speaker } {
+pub fn Phone.open(dir: str) -> Phone needs { std.sys.Fs, std.sys.Clock, std.sys.Threads, game.Output, game.Manners } {
     let play = game.Session.open(.Some(dir.clone()), rules.SHIPPED)
     play.app.fingers = true
     Phone { play: move play, surface: ui.ios.Surface.new<game.Msg>(1024, .Dark) }
