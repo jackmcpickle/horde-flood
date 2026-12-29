@@ -77,6 +77,8 @@ How damage lands, for soldiers and orcs alike unless it says otherwise:
   (Freeze, Snowball) or that the Gale blew over, which lasts 1 second after the wind. Skills, towers, heroes'
   abilities and burning don't. An orc that is only stunned, as by a Shocker, takes no more than usual.
 - A shooter turns to within 14 degrees of its target before it shoots; a striker to within 65.
+- An orc that throws drifts on at 0.4 of its speed and looks at its target meanwhile, so it also throws to the side.
+- A Flamer's range counts from his own middle to the edge of the orc. He walks up until that is reached.
 
 ## Prestige
 

@@ -110,7 +110,6 @@ priv fn Battle.act(mut b: Battle, i: u64) {
     let might = if foe { 1.0 } else { b.might(i) }
     let speed = if mad { s.speed * 1.3 } else { s.speed }
     b.bodies.cool[i] = fmax(b.bodies.cool[i] - (if mad { DT * RAGE_RATE } else { DT }), -DT)
-    let walk = speed
     if b.eye(i, s) is .Some(t) {
         let dx = b.bodies.x[t] - me.x
         let dy = b.bodies.y[t] - me.y
@@ -120,7 +119,9 @@ priv fn Battle.act(mut b: Battle, i: u64) {
             .Melee => s.reach + 0.02
             .Spin => s.reach + s.splash * 0.6
             .Suicide => s.reach + 0.05
-            .Shot | .Lob | .Cone => s.aggro
+            .Shot | .Lob => s.aggro
+            // His flames begin at his middle, and a gap at his edge.
+            .Cone => s.aggro - b.bodies.r[i] - 0.02
         }
         b.face(i, dx / d, dy / d)
         // `eye` has looked for those who fight from afar; a blade doesn't reach through a corner either.
@@ -138,18 +139,21 @@ priv fn Battle.act(mut b: Battle, i: u64) {
                 b.crowd.firm[i] = !foe
                 return
             }
-            walk = speed * 0.4
+            // They look where they throw and not where they go, or they would never throw to the side.
+            b.stroll(i, me, foe, speed * 0.4, false)
+            return
         } else if d < (if foe { s.aggro } else { CHASE }) && b.ground.sees(me, Spot { x: b.bodies.x[t], y: b.bodies.y[t] }) {
             b.crowd.wx[i] = dx / d * speed
             b.crowd.wy[i] = dy / d * speed
             return
         }
     }
-    b.stroll(i, me, foe, walk)
+    b.stroll(i, me, foe, speed, true)
 }
 
 /// Follows the flow: orcs to the base, soldiers to the orcs, or out through the gates when there are none to reach.
-priv fn Battle.stroll(mut b: Battle, i: u64, me: Spot, foe: bool, speed: f32) {
+/// With `ahead` it looks where it goes.
+priv fn Battle.stroll(mut b: Battle, i: u64, me: Spot, foe: bool, speed: f32, ahead: bool) {
     // A hero holds the gate rather than leave by it.
     if b.up.cost[cell_at(me.x, me.y)] < DOORSTEP && b.hero_of(i) is .Some(_) { return }
     let d = if foe { b.down.dir(b.ground, me.x, me.y) }
@@ -162,7 +166,7 @@ priv fn Battle.stroll(mut b: Battle, i: u64, me: Spot, foe: bool, speed: f32) {
     }
     b.crowd.wx[i] = d.x * speed
     b.crowd.wy[i] = d.y * speed
-    b.face(i, d.x, d.y)
+    if ahead { b.face(i, d.x, d.y) }
 }
 
 @inline

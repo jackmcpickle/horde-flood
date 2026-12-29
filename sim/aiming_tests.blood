@@ -1,0 +1,51 @@
+/// Whoever is near enough to strike does strike: he stops where his weapon reaches, and looks where he aims. All
+/// of it on parts of the range without rock.
+namespace sim
+
+/// What an orc that stands still, `far` in front of a Flamer who walks up to it by himself, has lost after 5 seconds.
+priv fn scorched(kind: u64, far: f32, x: f32) -> f32 {
+    let b = dummies(1.0e6)
+    let id = put_foe(mut b, kind, x, 7.0)
+    let _ = put_man(mut b, 4, x, 7.0 + far)
+    run(mut b, 150)
+    lost(b, id, 1.0e6)
+}
+
+test "a flamer walks up until his flames reach an orc that stands still, thin or fat" {
+    verify.property(seed: 71, trials: 24) { mut t =>
+        scorched(t.pick(all_bands().len()), 0.6 + t.pick(20).to_f32() * 0.1, 6.0 + t.pick(20).to_f32() * 0.1) > 0.0
+    }
+}
+
+test "a flamer keeps his distance: he stops as soon as his flames reach" {
+    let b = dummies(1.0e6)
+    let _ = put_foe(mut b, 0, 7.0, 7.0)
+    let _ = put_man(mut b, 4, 7.0, 9.5)
+    run(mut b, 150)
+    let gap = b.bodies.y[1] - b.bodies.y[0]
+    let reach = b.stats[b.troop_row(4)].aggro + b.bodies.r[0]
+    assert gap <= reach && gap > reach - 0.15
+}
+
+/// Whether an orc thrower on its way down the road throws at a soldier `aside` from it, and how far it got meanwhile.
+priv fn thrown_at(aside: f32, ahead: f32) -> (bool, f32) {
+    let b = still(RANGE)
+    let row = b.troop_row(0)
+    b.stats[row].speed = 0.0
+    let _ = put_foe(mut b, 1, 7.5, 3.0)
+    let _ = put_man(mut b, 0, 7.5 + aside, 3.0 + ahead)
+    let threw = false
+    for _ in 0..60u64 {
+        b.step()
+        if !b.drops.is_empty() { threw = true }
+    }
+    (threw, b.bodies.y[0] - 3.0)
+}
+
+test "an orc thrower throws at a soldier beside its road, and drifts on meanwhile" {
+    verify.property(seed: 72, trials: 24) { mut t =>
+        let side: f32 = if t.bool() { 1.0 } else { -1.0 }
+        let (threw, gone) = thrown_at(side * (1.6 + t.pick(8).to_f32() * 0.1), t.pick(12).to_f32() * 0.1)
+        threw && gone > 0.3
+    }
+}
