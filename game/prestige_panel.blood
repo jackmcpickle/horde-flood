@@ -18,7 +18,7 @@ pub fn prestige_rows(a: App, mut v: ui.View<Msg>) {
     subheading(mut v, "upgrades", "Upgrades")
     for i in 0..rules.UPGRADES.len {
         let u = rules.UPGRADES[i]
-        if p.is_revealed(u) { v.row_ix(i, line_box(mut v)) { mut v => upgrade(a, mut v, u) } }
+        if p.is_revealed(u) { v.row_ix(i, ui.Box { h: .Hug, pad: ui.Insets.all(GAP), ..line_box(mut v) }) { mut v => upgrade(a, mut v, u) } }
     }
     if p.next_reveal() is .Some(u) {
         let cost = crowns(u.reveal_price())
@@ -38,15 +38,16 @@ pub fn prestige_rows(a: App, mut v: ui.View<Msg>) {
 priv fn upgrade(a: App, mut v: ui.View<Msg>, u: rules.Upgrade) {
     let rank = a.player.profile.rank(u)
     let now = u.effect(rank)
+    let base = "Base: ${u.effect(0)}${match u { .OfflineIncome => " of kill income", .SkillCooldown => " of normal time", _ => "" }}"
     let name_line = "${u.name()} $rank/${u.max()}"
     match u.price(rank) {
         .None => {
-            lines(mut v, "text", name_line, [now])
+            lines(mut v, "text", name_line, [base, "Now: $now"])
             deed_button(a, mut v, "buy", .Fixed { pt: COST_W }, Press { name: "${u.name()} is at the top", main: "Top" }, .BuyUpgrade(u))
         }
         .Some(cost) => {
             let next = u.effect(rank + 1)
-            lines(mut v, "text", name_line, ["$now to $next"])
+            lines(mut v, "text", name_line, [base, "Now $now → Next $next"])
             let name = "Raise ${u.name()} from $now to $next for ${crowns(cost)}"
             deed_button(a, mut v, "buy", .Fixed { pt: COST_W }, Press { name, main: "Raise", sub: crowns(cost) }, .BuyUpgrade(u))
         }

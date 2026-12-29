@@ -3,8 +3,8 @@ namespace rules
 
 /// Away for at least this many seconds earns offline cash.
 pub const AWAY_SECONDS: f64 = 180.0
-priv const AWAY_HOURS: f64 = 4.0
-priv const AWAY_SHARE: f64 = 0.1
+const AWAY_HOURS: f64 = 4.0
+const AWAY_SHARE: f64 = 0.2
 /// The gold rate follows the kills of about this many seconds.
 priv const RATE_SECONDS: f64 = 60.0
 
@@ -61,9 +61,9 @@ priv fn start_day(mut p: Profile, day: u64) {
 /// The most hours away that pay.
 pub fn Profile.away_hours(p: Profile) -> f64 { AWAY_HOURS + p.value(.OfflineDuration) }
 
-/// What so many seconds away earn. Doubled for everyone, as the reference does for watching an ad.
+/// What so many seconds away earn, including the automatic double payout in AWAY_SHARE.
 priv fn away_cash(p: Profile, seconds: f64) -> f64 {
-    std.f64.min(seconds, p.away_hours() * 3600.0) * p.rate * AWAY_SHARE * p.value(.OfflineIncome) * 2.0
+    std.f64.min(seconds, p.away_hours() * 3600.0) * p.rate * AWAY_SHARE * p.value(.OfflineIncome)
 }
 
 /// Cash earned while away and waiting to be claimed.

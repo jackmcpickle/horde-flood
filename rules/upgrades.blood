@@ -76,9 +76,11 @@ pub fn Upgrade.value(u: Upgrade, rank: u32) -> f64 {
 pub fn Upgrade.effect(u: Upgrade, rank: u32) -> str {
     let v = u.value(rank)
     match u {
-        .UnitSlots => "+${v.to_u64()}"
-        .FortifiedBase => "+${v.to_u64()} health"
-        .OfflineDuration => "+${fmt_time(v * 3600.0)}"
+        .UnitSlots => "${FIRST_SLOTS + v.to_u64()} slots"
+        .FortifiedBase => "${(BASE_HP + v).to_u64()} HP"
+        .OfflineDuration => fmt_time((AWAY_HOURS + v) * 3600.0)
+        .OfflineIncome => "${fmt_number(AWAY_SHARE * v * 100.0)}%"
+        .SkillCooldown => "${fmt_number(v * 100.0)}%"
         _ => "x${fmt_number(v)}"
     }
 }
