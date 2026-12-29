@@ -9,19 +9,12 @@ env:
   MISE_AUTO_INSTALL: "false"
 jobs:
   checks:
-    name: ${{ matrix.run }}
+    name: checks
+    # One job, not one for each part: GitHub is often short of Macs, and a job that gets none fails the release.
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - mise run verify
-          - blood test --timeout 120 game
-          - blood test --timeout 120 art sound
-          - blood test --timeout 120 rules sim headless ios web tools
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +28,9 @@ jobs:
           install_args: --locked
           cache: false
       - run: blood pkg fetch
-      - run: ${{ matrix.run }}
+      - run: mise run verify
+      # A runner is slower than the Macs that the usual limit of 30 seconds is for.
+      - run: blood test --timeout 120
 
   build:
     name: build
