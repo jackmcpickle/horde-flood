@@ -55,10 +55,18 @@ pub fn Profile.scouted(p: Profile, kind: Soldier) -> Troop {
     Troop { kind, rate: p.bodies_as(row, slot).to_f32(), stats: p.stats_as(row, slot) }
 }
 
-/// The damage of one soldier of each unit in the army, together. Skills and taps are shares of it.
+/// The damage of one soldier of each unit in the army, together. Taps are a share of it.
 pub fn Profile.army_damage(p: Profile) -> f64 {
     let sum: f64 = 0.0
     for slot in 0..p.army.len() { sum += p.soldier_stats(slot).damage.to_f64() }
+    sum
+}
+
+/// Army Damage with each unit's part grown by the bodies that its levels send. What heroes, towers and skills deal are
+/// shares of it. Each unit counts for itself, so that no purchase ever makes it less.
+pub fn Profile.support_damage(p: Profile) -> f64 {
+    let sum: f64 = 0.0
+    for slot in 0..p.army.len() { sum += p.soldier_stats(slot).damage.to_f64() * support_growth(p.army[slot].level) }
     sum
 }
 
@@ -110,7 +118,7 @@ pub fn Profile.band(p: Profile, kind: Foe, level: u32, map: u32) -> Band {
 /// One cast of a known skill, for `Battle.cast`. The caller waits `cooldown` before the next.
 pub fn Profile.spell(p: Profile, s: Skill) -> Spell fails { Refusal } {
     let .Known { level, .. } = p.mastery(s) else { fail .SkillUnknown }
-    s.spell(level, p.army_damage())
+    s.spell(level, p.support_damage())
 }
 
 /// Seconds between casts of a skill.

@@ -86,9 +86,9 @@ test "a third slot costs 900 gems" {
     assert p.gems() == 899
 }
 
-test "a spell deals its share of Army Damage and grows 5% a level" {
+test "a spell deals its share of Support Damage and grows 5% a level" {
     let p = player()
-    assert (try p.spell(.Log)).is_err() && p.army_damage() == 5.0
+    assert (try p.spell(.Log)).is_err() && p.support_damage() == 5.0
     p.skills[Skill.Log.ix()] = .Known { level: 3, copies: 0 }
     p.skills[Skill.Freeze.ix()] = .Known { level: 3, copies: 0 }
     let log = p.spell(.Log)?

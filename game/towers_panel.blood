@@ -48,12 +48,12 @@ priv fn tower_card(a: App, mut v: ui.View<Msg>, t: rules.Tower, card: rules.Towe
         equip_button(a, mut v, .Towers, row.name, at, .EquipTower { slot: a.tower_slot, tower: t })
     }
     if a.more != .Some(.Tower(t)) { return }
-    let army = p.army_damage()
-    let story: Vec<str> = ["${rarity(t.rarity())}. ${tower_effect(t)}", "${rules.fmt_number(army * t.damage_share(card))} damage for ${row.per}, reach ${rules.fmt_number(row.reach.to_f64())}"]
+    let support = p.support_damage()
+    let story: Vec<str> = ["${rarity(t.rarity())}. ${tower_effect(t)}", "${rules.fmt_number(support * t.damage_share(card))} damage for ${row.per}, reach ${rules.fmt_number(row.reach.to_f64())}"]
     if count < rules.MAX_STARS {
         // A star more, whatever copies that takes.
         let more = rules.TowerCard { copies: card.copies + rules.star_copies(count) - rules.stars_from(card.copies).spare }
-        story.push("At ${stars(count + 1)}: ${rules.fmt_number(army * t.damage_share(more))} damage, ${bonus(t.owned_power(more))}")
+        story.push("At ${stars(count + 1)}: ${rules.fmt_number(support * t.damage_share(more))} damage, ${bonus(t.owned_power(more))}")
     }
     story.push(star_line(card.copies))
     story.push("Owned: ${bonus(t.owned_power(card))}, in a slot or not")

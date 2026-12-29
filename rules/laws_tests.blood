@@ -101,7 +101,7 @@ priv fn strength(p: Profile) -> Vec<f64> {
         let cast = (try p.spell(s)).ok()
         out.push(if cast is .Some(c) { c.damage.to_f64() + c.seconds.to_f64() } else { 0.0 })
     }
-    let (damage, health) = (p.army_damage(), p.army_health())
+    let (damage, health) = (p.support_damage(), p.army_health())
     for h in HEROES {
         let c = h.champion(p.hero(h) ?? HeroCard {}, damage, health)
         let n = if p.hero(h) is .Some(_) { 1.0f32 } else { 0.0 }

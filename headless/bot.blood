@@ -174,7 +174,7 @@ priv fn strike(mut b: sim.Battle) {
 /// Casts every skill that is ready.
 priv fn Bot.cast(mut me: Bot) {
     if me.habits.skill is .Some(s) {
-        if me.run.wait(s) <= 0.0 { me.run.throw(me.p, s.spell(1, me.p.army_damage())) }
+        if me.run.wait(s) <= 0.0 { me.run.throw(me.p, s.spell(1, me.p.support_damage())) }
         return
     }
     for i in 0..me.p.skill_slots().len() {

@@ -86,6 +86,33 @@ test "Army Damage is one soldier of each unit" {
     assert near(p.tap().damage.to_f64(), p.army_damage() * TAP_SHARE, 1.0e-6)
 }
 
+test "heroes, towers and skills deal four times as much beside units that send sixteen times the bodies" {
+    let p = player()
+    assert p.support_damage() == p.army_damage()
+    p.army[0].level = 301
+    assert near(p.support_damage(), p.army_damage() * 4.0, 1.0e-3)
+    p.set_flags(Flags { champions: true, taps: true })
+    p.heroes[0] = .Some(HeroCard {})
+    p.hero_slots[0] = .Some(.Tamsin)
+    p.towers[0] = .Some(TowerCard {})
+    p.tower_slots[0] = .Some(.Archers)
+    p.skills[Skill.Log.ix()] = .Known { level: 1, copies: 0 }
+    let (support, plan) = (p.support_damage(), p.plan(1))
+    assert near(plan.towers[0].power.to_f64(), support * 0.96, support * 1.0e-6)
+    assert near(plan.heroes[0].stats.damage.to_f64(), support * Hero.Tamsin.damage_share(HeroCard {}), support * 1.0e-5)
+    assert near(p.spell(.Log)?.damage.to_f64(), support * 6.0, support * 1.0e-5)
+    // Taps stay a share of Army Damage alone.
+    assert near(p.tap().damage.to_f64(), p.army_damage() * TAP_SHARE, support * 1.0e-6)
+}
+
+test "a new unit never makes heroes, towers and skills weaker" {
+    let p = player()
+    p.army[0].level = 2000
+    let before = p.support_damage()
+    p.army.push(Row { kind: .Archer })
+    assert p.support_damage() > before
+}
+
 test "a breakthrough pays its gold, and no quest counts its orcs as killed" {
     let p = player()
     quest_of(mut p, .OrcsKilled)

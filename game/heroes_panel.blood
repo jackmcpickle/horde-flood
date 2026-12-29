@@ -45,7 +45,7 @@ priv fn hero_card(a: App, mut v: ui.View<Msg>, h: rules.Hero, card: rules.HeroCa
         equip_button(a, mut v, .Heroes, name, at, .EquipHero { slot: a.hero_slot, hero: h })
     }
     if a.more != .Some(.Hero(h)) { return }
-    let now = h.champion(card, p.army_damage(), p.army_health())
+    let now = h.champion(card, p.support_damage(), p.army_health())
     let (hits, health) = (rules.fmt_number(now.stats.damage.to_f64()), rules.fmt_number(now.stats.hp.to_f64()))
     card_back(mut v, [
         "${rarity(h.rarity())} ${h.row().title}, ${role(h.row().role)}", "$hits damage, $health health", ability(h, now.form), next_form(h, now.form)

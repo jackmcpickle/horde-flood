@@ -121,8 +121,15 @@ pub fn star_power(level: u32) -> f64 { std.f64.min(power(1.3, stars(level)), MAX
 /// Bodies a second, before Spawn Rate and the Boost. A new unit in a later slot starts slow.
 pub fn spawn_rate(kind: Soldier, slot: u64, level: u32) -> f64 {
     let ramp = if slot == 0 || level >= 6 { 1.0 } else { 0.3 + 0.7 * (level - 1).to_f64() / 5.0 }
-    kind.base_rate() * (1.0 + 0.05 * (level - 1).to_f64()) * ramp
+    kind.base_rate() * crowding(level) * ramp
 }
+
+/// How many times more bodies a unit sends at `level` than at its first.
+priv fn crowding(level: u32) -> f64 { 1.0 + 0.05 * (level - 1).to_f64() }
+
+/// What heroes, towers and skills gain as a unit sends more bodies: the square root, so that they keep in sight of the
+/// army without leading it.
+pub fn support_growth(level: u32) -> f64 { std.f64.sqrt(crowding(level)) }
 
 /// What everyone's crowns are multiplied by before the first level.
 priv const CROWN_BASE: f64 = 2.0

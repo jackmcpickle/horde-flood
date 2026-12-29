@@ -217,7 +217,10 @@ Steps are bought in order. A step replaces an earlier one of the same kind. `are
 | freeze | Mythic | 55 | 0 | 0 | 5 | 2 | 0.05 |
 | reinforcements | Mythic | 63 | 25 | 2 | 1 | 0.7 | 0.05 |
 
-Power is a percentage of Army Damage: the summed damage of one soldier of each unlocked unit.
+Power is a percentage of Support Damage, as it is for heroes and towers. Army Damage is the summed damage of one soldier
+of each unlocked unit. Support Damage (ours) is the same sum with each unit's part times `sqrt(1 + 0.05(N-1))` at unit
+level N: the square root of what its levels do to the bodies it sends. Without it all three fall behind, as an army
+grows in numbers as well as in strength. Taps go by Army Damage.
 
 ## Heroes
 
@@ -226,7 +229,7 @@ first summon is free. They come out of the base before the first soldiers of eac
 gone until the next battle. Kept through a prestige.
 
 - Let `x = 3 * rarity + stars / 5 + 3 * (level - 1) / 49`, with rarity 0 to 4.
-- Damage = Army Damage * 7.2 * role damage * 1.271^x. Health = Army Health (summed the same way) * 7.2 * role
+- Damage = Support Damage * 7.2 * role damage * 1.271^x. Health = Army Health (summed the same way) * 7.2 * role
   health * 1.271^x. Checks: front, common, 1 star: 529% damage at level 1, 537% at 2, 561% at 5; ranged,
   common: 1152%, with 1 star 1208%.
 - Every hero owned, fielded or not, multiplies the damage and health of all soldiers by
@@ -290,7 +293,7 @@ gems. They open after level 20 of zone 1. Orcs can't hurt them. They stand high:
 beams and breath, the Swinging Ball, the Storm Orb on its way and the Storm Coil's first bolt cross rock. What bursts
 or opens on the ground comes down on the road, and rock shields those behind it; lightning doesn't jump through rock.
 
-- Damage of a hit = Army Damage * power% * (1 + 0.0542 * stars). Towers have stars, with a hero's copies, but no
+- Damage of a hit = Support Damage * power% * (1 + 0.0542 * stars). Towers have stars, with a hero's copies, but no
   levels.
 - Every tower owned, standing or not, multiplies the damage and health of all soldiers by
   `1 + 0.17 * 1.68^rarity + 0.038 * stars`. Checks: common x1.17, uncommon x1.2856.
