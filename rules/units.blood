@@ -77,10 +77,10 @@ pub fn Foe.ix(f: Foe) -> u64 { match f { .Orc => 0, .Thrower => 1, .Spear => 2, 
 /// `bots advice` fights it out again and says whether this still holds.
 pub fn Foe.beaten_by(f: Foe) -> [Soldier; 3] {
     match f {
-        .Orc => [.Shocker, .Grenadier, .Sapper]
+        .Orc => [.Sapper, .Grenadier, .Wizard]
         .Thrower => [.Grenadier, .Wizard, .Shocker]
-        .Spear => [.Shocker, .Sapper, .Grenadier]
-        .Horned | .Club | .Brute | .Elite => [.Shocker, .Grenadier, .Wizard]
+        .Spear => [.Sapper, .Grenadier, .Wizard]
+        .Horned | .Club | .Brute | .Elite => [.Grenadier, .Wizard, .Shocker]
     }
 }
 
