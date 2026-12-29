@@ -25,6 +25,9 @@ line along the foot, with a number once it is hurt. Below is a row for each unit
 stars, price. A press on the row shows its numbers now and at its next star. The last row opens the choice of a new unit, which takes the
 place of the army until it is made.
 
+**Zoomed in**, the battle fills all the room between the title and the panel, whatever its shape, and what sticks out is cut off;
+every edge of the field can still be dragged into sight. Only the whole field keeps its 3 to 4.
+
 **The grip.** The panel of units has a short bar on its edge. Pulled or tapped, the panel rests at two rows, at what a
 full-width field leaves, or at three fifths of the window with the tabs. The battle takes what is left and stays whole, so under a high
 panel it is small, and then the gifts and the damage list wait until there is room again.

@@ -31,10 +31,10 @@ pub enum More {
 
 @derive(Copy, Eq, Show)
 pub enum Msg {
-    /// `width` is the field's, in points, when it was touched.
-    Touched { touch: Touch, width: f32 }
-    /// The mouse is over the field at a pixel of the picture, or has left it.
-    Hovered { at: Option<(f32, f32)> }
+    /// The field was touched, in this pane.
+    Touched { touch: Touch, glass: Glass }
+    /// The mouse is over the field at a place in this pane, or has left it.
+    Hovered { at: Option<(f32, f32)>, glass: Glass }
     /// A strike without a pointer: the middle of what is in view.
     Struck
     ZoomedIn
@@ -129,6 +129,8 @@ pub struct App {
     gesture: Gesture = .Idle
     /// Where the + and - keys aim. Nothing means the middle.
     hover: Option<(f32, f32)> = .None
+    /// The pane as it was last touched.
+    glass: Glass = Glass {}
     picture: ui.ImageId = ui.ImageId.none()
     /// See `icons` in parts.blood. Empty without a window.
     icons: Vec<ui.ImageId> = []
@@ -183,13 +185,14 @@ pub fn App.allow(mut a: App, flags: rules.Flags) {
 
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .Touched { touch, width } => {
+        .Touched { touch, glass } => {
+            a.glass = glass
             let (gesture, intent) = a.gesture.next(touch)
             a.gesture = gesture
-            a.obey(intent, width)
+            a.obey(intent)
         }
-        .Hovered { at } => a.hover = at
-        .Struck => { let (x, y) = middle(); a.strike(x, y) }
+        .Hovered { at, glass } => { a.hover = at; a.glass = glass }
+        .Struck => a.strike(0.0, 0.0)
         .ZoomedIn => a.zoom(ZOOM_STEP)
         .ZoomedOut => a.zoom(1.0 / ZOOM_STEP)
         .ZoomReset => a.field.reset()
@@ -252,31 +255,26 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     cmds
 }
 
-priv fn middle() -> (f32, f32) { (art.WIDTH.to_f32() / 2.0, art.HEIGHT.to_f32() / 2.0) }
-
 priv fn App.zoom(mut a: App, factor: f32) {
-    let (x, y) = a.hover ?? middle()
+    let (x, y) = a.hover ?? (0.0, 0.0)
     a.zoom_at(x, y, factor)
 }
 
-priv fn App.zoom_at(mut a: App, px: f32, py: f32, factor: f32) {
-    a.field.zoom_at(px, py, factor)
+priv fn App.zoom_at(mut a: App, x: f32, y: f32, factor: f32) {
+    a.field.zoom_at(a.glass, x, y, factor)
     if a.lesson is .Zoom { a.lesson = .Done }
 }
 
-priv fn App.strike(mut a: App, px: f32, py: f32) {
-    if a.field.tap(px, py) && a.lesson is .Tap { a.lesson = .Zoom }
+priv fn App.strike(mut a: App, x: f32, y: f32) {
+    if a.field.tap(a.glass, x, y) && a.lesson is .Tap { a.lesson = .Zoom }
 }
 
-priv fn App.obey(mut a: App, intent: Intent, width: f32) {
+priv fn App.obey(mut a: App, intent: Intent) {
     match intent {
         .Nothing => ()
-        .Tap { x, y } => { let (px, py) = pixel_at(x, y, width); a.strike(px, py) }
-        .Zoom { x, y, factor } => { let (px, py) = pixel_at(x, y, width); a.zoom_at(px, py, factor) }
-        .Pan { dx, dy } => {
-            let scale = art.WIDTH.to_f32() / std.f32.max(width, 1.0)
-            a.field.pan(dx * scale, dy * scale)
-        }
+        .Tap { x, y } => a.strike(x, y)
+        .Zoom { x, y, factor } => a.zoom_at(x, y, factor)
+        .Pan { dx, dy } => a.field.pan(a.glass, dx, dy)
     }
 }
 

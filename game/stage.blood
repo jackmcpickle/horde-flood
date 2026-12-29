@@ -4,11 +4,12 @@ namespace game
 /// All that the title, the army's `panel` and the tabs leave of the window, with the field in the middle. What lies over
 /// it keeps to a phone's width, so in a wide window it stays together.
 pub fn stage(a: App, mut v: ui.View<Msg>, w: f32, window_h: f32, panel: f32) {
-    let h = room(window_h) - panel
-    let field_w = field_in(w, h)
+    let g = Glass.new(w, room(window_h) - panel)
+    let h = g.h
+    let field_w = g.seen(a.field.camera.zoom).0
     let over = std.f32.min(w, std.f32.max(field_w, OVER_W))
     v.stack("stage", ui.Box.fixed(over, h + GRIP_H)) { mut v =>
-        v.row("middle", ui.Box { h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v => field(a, mut v, field_w, field_w * 4.0 / 3.0) }
+        v.row("middle", ui.Box { h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v => field(a, mut v, g) }
         hud(a, mut v, h >= STAGE_FULL)
         banner(a, mut v, over)
         v.col("foot", ui.Box { h: .Fill, align: .Center, justify: .End, gap: GAP_SMALL }) { mut v =>
@@ -19,9 +20,10 @@ pub fn stage(a: App, mut v: ui.View<Msg>, w: f32, window_h: f32, panel: f32) {
     }
 }
 
-priv fn field(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
-    v.stack("field", ui.Box.fixed(w, h)) { mut v =>
-        v.image("picture", ui.Size { w, h }, a.picture)
+priv fn field(a: App, mut v: ui.View<Msg>, g: Glass) {
+    let (w, h) = g.seen(a.field.camera.zoom)
+    v.stack("field", ui.Box { style: v.style(ui.Style { clip_children: true }), ..ui.Box.fixed(w, h) }) { mut v =>
+        battle_picture(a, mut v, g)
         // Clear, with its name in no ink: the picture shows, and a screen reader still has a name.
         let bare = v.style(ui.Style {
             bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear())
@@ -33,26 +35,29 @@ priv fn field(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         // Presses come through on_drag, not on_input: on iOS only on_drag stops a moving finger
         // from turning into a scroll.
         v.on_drag { e =>
-            let x = e.x - e.rect.x
-            let y = e.y - e.rect.y
+            let (x, y) = from_middle(e.x, e.y, e.rect)
             let touch: Touch = match e.kind {
                 .Start => .Down { x, y }
                 .Move => .Move { x, y }
                 .End => .Up { x, y }
                 .Cancel => .Cancel
             }
-            .Some(.Touched { touch, width: e.rect.w })
+            .Some(.Touched { touch, glass: g })
         }
         v.on_input { move e =>
+            // These come from the top left already.
+            let (x, y) = (e.x - e.rect.w / 2.0, e.y - e.rect.h / 2.0)
             match e.kind {
-                .Wheel { dy, .. } => .Send(.Touched { touch: .Wheel { x: e.x, y: e.y, dy }, width: e.rect.w })
-                .Move => .Send(.Hovered { at: .Some(pixel_at(e.x, e.y, e.rect.w)) })
-                .Leave => .Send(.Hovered { at: .None })
+                .Wheel { dy, .. } => .Send(.Touched { touch: .Wheel { x, y, dy }, glass: g })
+                .Move => .Send(.Hovered { at: .Some((x, y)), glass: g })
+                .Leave => .Send(.Hovered { at: .None, glass: g })
                 _ => .Pass
             }
         }
     }
 }
+
+priv fn from_middle(x: f32, y: f32, r: ui.Rect) -> (f32, f32) { (x - r.x - r.w / 2.0, y - r.y - r.h / 2.0) }
 
 priv fn orcs_left(a: App) -> str { counted(a.field.orcs_left().to_u64(), "orc left", "orcs left") }
 

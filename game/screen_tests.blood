@@ -107,12 +107,12 @@ test "the plus key zooms towards the mouse" {
     let b = Bench.new(400.0, 860.0)
     b.feel(.Move { x: 0.0, y: TITLE_H })
     b.press(.Char { ch: '+' })
-    let (x, y) = b.app.field.camera.to_world(0.0, 0.0)
+    let (x, y) = Glass {}.to_world(b.app.field.camera, -200.0, -400.0)
     assert near(x, 0.0) && near(y, 0.0)
     // Off the field it aims for the middle again.
     b.feel(.Move { x: 200.0, y: 700.0 })
     b.press(.Char { ch: '+' })
-    assert b.app.field.camera.to_world(0.0, 0.0).0 > 1.0
+    assert Glass {}.to_world(b.app.field.camera, -200.0, -400.0).0 > 1.0
 }
 
 test "tabs answer to clicks and number keys, and the keyboard reaches every button" {
@@ -130,26 +130,6 @@ test "tabs answer to clicks and number keys, and the keyboard reaches every butt
         let _ = visited.insert(b.scene.focused().bits)
     }
     assert visited.len() >= b.buttons().len()
-}
-
-/// Whether a random pointer, after random zooms and pans, points into the world.
-priv fn lands(mut t: std.Tape, clamped: bool) -> bool {
-    let width = 1.0 + t.pick(2000).to_f32()
-    let x = t.int_span(-3000, 3000).to_f32()
-    let y = t.int_span(-3000, 3000).to_f32()
-    let view = art.View {}
-    for _ in 0..t.pick(8) {
-        view = if t.bool() { view.zoom_at(t.pick(601).to_f32(), t.pick(801).to_f32(), 0.25 + t.pick(400).to_f32() / 100.0) }
-        else { view.pan(t.int_span(-900, 900).to_f32(), t.int_span(-900, 900).to_f32()) }
-    }
-    let (px, py) = if clamped { pixel_at(x, y, width) } else { (x * 600.0 / width, y * 600.0 / width) }
-    let (wx, wy) = view.to_world(px, py)
-    wx >= -0.001 && wx <= 15.001 && wy >= -0.001 && wy <= 20.001
-}
-
-test "a pointer anywhere, at any zoom, lands inside the field" {
-    verify.property(seed: 9, trials: 500) { mut t => lands(mut t, true) }
-    verify.breaks("unclamped pointer", verify.check(.{ seed: 9, trials: 500 }) { mut t => lands(mut t, false) }, .{}).assert_caught()
 }
 
 test "the first minute's hints go once they are followed" {
@@ -229,7 +209,7 @@ priv fn paints_when_seen(mut t: std.Tape, always: bool) -> bool {
             0 => a.go(PAGES[t.pick(5)])
             5 => a.look_up(if t.bool() { .Some(.Soldier(.Archer)) } else { .None })
             1 => a.field.step(mut a.player.profile)
-            2 => a.field.zoom_at(300.0, 400.0, 1.2)
+            2 => a.field.zoom_at(Glass {}, 0.0, 0.0, 1.2)
             3 => a.field.forget()
             // As if painted: a real painter takes seconds to make in a test.
             _ => { if a.field.shows_change() { a.field.stale = false } }

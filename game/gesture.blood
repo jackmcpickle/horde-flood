@@ -1,5 +1,5 @@
 /// One finger, or the mouse, on the battlefield. Events go in, intents come out, and nothing else
-/// happens here: no clock, no window, no camera. Positions are points from the field's top left.
+/// happens here: no clock, no window, no camera. Positions are points from the middle of the pane.
 namespace game
 
 /// A press may wander this far and still be a tap.

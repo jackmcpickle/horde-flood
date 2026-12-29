@@ -1,0 +1,89 @@
+/// The pane that the battle shows through, in any window and with the panel at any height.
+namespace game
+
+priv fn any_glass(mut t: std.Tape) -> Glass { Glass.new(320.0 + t.pick(600).to_f32(), 200.0 + t.pick(700).to_f32()) }
+
+/// Zooms and drags at random. `loose` plants the mistake of letting the picture go where the finger pulls it.
+priv fn any_zoom(mut t: std.Tape, g: Glass, loose: bool) -> art.View {
+    let v = art.View {}
+    for _ in 0..t.pick(8) {
+        let (x, y) = (t.int_span(-500, 500).to_f32(), t.int_span(-500, 500).to_f32())
+        v = if t.bool() { g.zoom_at(v, x, y, 0.25 + t.pick(400).to_f32() / 100.0) }
+        else if loose { art.View { x: v.x + x / 40.0, ..v } } else { g.pan(v, x, y) }
+    }
+    v
+}
+
+priv fn close(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.02 }
+
+/// Whether the corners of what is seen are in the world, and are where the painter's picture has them.
+priv fn true_to_the_picture(mut t: std.Tape, loose: bool) -> bool {
+    let g = any_glass(mut t)
+    let v = any_zoom(mut t, g, loose)
+    let (w, h) = g.seen(v.zoom)
+    let (cut_x, cut_y) = g.cut(v)
+    let pixel = 600.0 / g.picture(v.zoom)
+    if w > g.w + 0.01 || h > g.h + 0.01 { return false }
+    for corner in [(0.0f32, 0.0f32), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let (px, py) = ((cut_x + corner.0 * w) * pixel, (cut_y + corner.1 * h) * pixel)
+        let (ax, ay) = v.clamped().to_world(px, py)
+        let half = g.scale(v.zoom)
+        let (bx, by) = (v.x + (corner.0 - 0.5) * w / half, v.y + (corner.1 - 0.5) * h / half)
+        if !close(ax, bx) || !close(ay, by) || bx < -0.01 || bx > 15.01 || by < -0.01 || by > 20.01 { return false }
+        if px < -0.1 || px > 600.1 || py < -0.1 || py > 800.1 { return false }
+    }
+    true
+}
+
+test "what is under the finger is what is seen there, and never outside the field" {
+    verify.property(seed: 9, trials: 500) { mut t => true_to_the_picture(mut t, false) }
+    verify.breaks("a picture that isn't held", verify.check(.{ seed: 9, trials: 500 }) { mut t => true_to_the_picture(mut t, true) }, .{}).assert_caught()
+}
+
+test "the whole field keeps its shape, and zoomed in it fills the pane" {
+    for g in [Glass.new(375.0, 433.0), Glass.new(402.0, 302.0), Glass.new(402.0, 593.0), Glass.new(900.0, 400.0)] {
+        let (w, h) = g.seen(1.0)
+        assert near(w * 4.0 / 3.0, h) && (near(w, g.w) || near(h, g.h))
+        let (zw, zh) = g.seen(art.ZOOM_MAX)
+        assert near(zw, g.w) && near(zh, g.h)
+        // It grows with the fingers and doesn't jump.
+        let (aw, ah) = g.seen(1.01)
+        assert aw - w < 0.011 * w && ah - h < 0.011 * h
+    }
+}
+
+test "zooming in keeps what is under the finger there, and every edge can be dragged into sight" {
+    let g = Glass.new(402.0, 302.0)
+    let before = g.to_world(art.View {}, 50.0, -40.0)
+    let v = g.zoom_at(art.View {}, 50.0, -40.0, 2.5)
+    let after = g.to_world(v, 50.0, -40.0)
+    assert close(before.0, after.0) && close(before.1, after.1)
+    let (first, last) = (g.pan(v, 9000.0, 9000.0), g.pan(v, -9000.0, -9000.0))
+    let (a, b) = (g.to_world(first, -201.0, -151.0), g.to_world(last, 201.0, 151.0))
+    assert close(a.0, 0.0) && close(a.1, 0.0) && close(b.0, 15.0) && close(b.1, 20.0)
+}
+
+test "a finger drags the field exactly as far as it moves" {
+    let g = Glass.new(402.0, 302.0)
+    let v = g.zoom_at(art.View {}, 0.0, 0.0, 3.0)
+    let held = g.to_world(v, -30.0, -20.0)
+    let now = g.to_world(g.pan(v, 60.0, 45.0), 30.0, 25.0)
+    assert close(held.0, now.0) && close(held.1, now.1)
+}
+
+test "on the smallest phone the battle fills the width once it is zoomed in, at every height of the panel" {
+    for rest in [Rest.Low, .Middle, .High] {
+        let b = Bench.new(375.0, 667.0)
+        b.app.rest = rest
+        b.look()
+        let at = 20.0 + b.app.glass_in(375.0, 667.0).h / 2.0
+        b.feel(.Wheel { x: 187.5, y: at, dy: -200.0 })
+        b.feel(.Wheel { x: 187.5, y: at, dy: -200.0 })
+        let wide: f32 = 0.0
+        for f in b.buttons() { if f.name == STRIKE { wide = f.rect.w } }
+        assert near(wide, 375.0)
+        b.click(2.0, at)
+        let want = b.app.glass_in(375.0, 667.0).to_world(b.app.field.camera, 2.0 - 187.5, 0.0)
+        assert b.taps().len() == 1 && close(b.taps()[0].0, want.0) && close(b.taps()[0].1, want.1)
+    }
+}

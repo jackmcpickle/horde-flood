@@ -137,7 +137,7 @@ test "only a change asks for a new picture" {
     assert f.stale
     f.stale = false
     assert !f.paint(0.1) && !f.paint(0.1) && f.painter.len() == 0
-    f.pan(1.0, 1.0)
+    f.pan(Glass {}, 1.0, 1.0)
     assert f.stale
     f.stale = false
     let p = rules.Profile.new(1, 0)

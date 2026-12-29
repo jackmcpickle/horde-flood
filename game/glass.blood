@@ -1,0 +1,85 @@
+/// The pane that the battle shows through. The whole field keeps its shape; zoomed in, the picture grows until it
+/// fills the pane, and what sticks out is cut off. Places are points from the middle of the pane.
+namespace game
+
+@derive(Copy, Eq, Show)
+pub struct Glass {
+    w: f32 = WINDOW_W
+    h: f32 = 533.3333
+    /// How wide the whole field is in it.
+    fit: f32 = WINDOW_W
+}
+
+pub fn Glass.new(w: f32, h: f32) -> Glass { Glass { w, h, fit: field_in(w, h) } }
+
+/// What is left of a window for the battle now.
+pub fn App.glass_in(a: App, w: f32, h: f32) -> Glass { Glass.new(w, room(h) - a.panel_height(w, h)) }
+
+/// How wide the picture is, with what is cut off.
+fn Glass.picture(g: Glass, zoom: f32) -> f32 { std.f32.min(std.f32.max(g.w, g.h * 3.0 / 4.0), g.fit * zoom) }
+
+/// How much of the pane shows the field.
+pub fn Glass.seen(g: Glass, zoom: f32) -> (f32, f32) {
+    let w = g.picture(zoom)
+    (std.f32.min(w, g.w), std.f32.min(w * 4.0 / 3.0, g.h))
+}
+
+/// Points to a world unit.
+fn Glass.scale(g: Glass, zoom: f32) -> f32 { zoom * g.picture(zoom) / art.FIELD_W }
+
+/// The nearest view that shows nothing outside the field in this pane.
+pub fn Glass.hold(g: Glass, v: art.View) -> art.View {
+    let zoom = v.clamped().zoom
+    let (w, h) = g.seen(zoom)
+    let full = g.picture(zoom)
+    v.held(w / full, h / (full * 4.0 / 3.0))
+}
+
+/// The world point that shows at a place. A place off the field is taken for the nearest on it.
+pub fn Glass.to_world(g: Glass, v: art.View, x: f32, y: f32) -> (f32, f32) {
+    let held = g.hold(v)
+    let (w, h) = g.seen(held.zoom)
+    let scale = g.scale(held.zoom)
+    (held.x + std.f32.clamp(x, -w / 2.0, w / 2.0) / scale, held.y + std.f32.clamp(y, -h / 2.0, h / 2.0) / scale)
+}
+
+/// Zooms, and keeps what is under the place where it is. Only the edge of the field can move it.
+pub fn Glass.zoom_at(g: Glass, v: art.View, x: f32, y: f32, factor: f32) -> art.View {
+    let (wx, wy) = g.to_world(v, x, y)
+    let zoom = art.View { zoom: v.zoom * factor, ..v }.clamped().zoom
+    let scale = g.scale(zoom)
+    g.hold(art.View { x: wx - x / scale, y: wy - y / scale, zoom })
+}
+
+/// The field follows a finger that moved so many points.
+pub fn Glass.pan(g: Glass, v: art.View, dx: f32, dy: f32) -> art.View {
+    let held = g.hold(v)
+    let scale = g.scale(held.zoom)
+    g.hold(art.View { x: held.x - dx / scale, y: held.y - dy / scale, zoom: held.zoom })
+}
+
+/// How far the picture begins to the left of what is seen, and above it. The painter shows nothing outside the field, so
+/// near an edge its picture isn't about the same middle.
+pub fn Glass.cut(g: Glass, v: art.View) -> (f32, f32) {
+    let (held, painted) = (g.hold(v), v.clamped())
+    let (w, h) = g.seen(held.zoom)
+    let full = g.picture(held.zoom)
+    let scale = g.scale(held.zoom)
+    let (spare_x, spare_y) = (std.f32.max(full - w, 0.0), std.f32.max(full * 4.0 / 3.0 - h, 0.0))
+    let x = std.f32.clamp(spare_x / 2.0 + (held.x - painted.x) * scale, 0.0, spare_x)
+    let y = std.f32.clamp(spare_y / 2.0 + (held.y - painted.y) * scale, 0.0, spare_y)
+    (x, y)
+}
+
+/// The painted field in a box as large as what is seen of it.
+fn battle_picture(a: App, mut v: ui.View<Msg>, g: Glass) {
+    let zoom = a.field.camera.zoom
+    let (w, h) = g.seen(zoom)
+    let (pw, ph) = (g.picture(zoom), g.picture(zoom) * 4.0 / 3.0)
+    // Laid out so small that it fits, and shown so large that it fills: a box can't begin outside another.
+    let grown = std.f32.max(pw / w, ph / h)
+    if grown <= 1.0001 { v.image("picture", ui.Size { w, h }, a.picture); return }
+    let (cut_x, cut_y) = g.cut(a.field.camera)
+    let size = ui.Size { w: pw / grown, h: ph / grown }
+    v.image_styled("picture", size, a.picture, v.style(ui.Style { scale: grown, anchor_x: cut_x / (pw - size.w), anchor_y: cut_y / (ph - size.h) }))
+}

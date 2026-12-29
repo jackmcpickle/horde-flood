@@ -15,10 +15,10 @@ priv const HIGH_SHARE: f32 = 0.6
 pub fn field_width(w: f32, h: f32) -> f32 { field_in(w, room(h) - PANEL_MIN) }
 
 /// The same in a stage `h` points high.
-priv fn field_in(w: f32, h: f32) -> f32 { std.f32.max(std.f32.min(w, h * 3.0 / 4.0), 1.0) }
+fn field_in(w: f32, h: f32) -> f32 { std.f32.max(std.f32.min(w, h * 3.0 / 4.0), 1.0) }
 
 /// What the battle and the panel share.
-priv fn room(h: f32) -> f32 { h - TITLE_H - TABS_H - GRIP_H }
+fn room(h: f32) -> f32 { h - TITLE_H - TABS_H - GRIP_H }
 
 /// How high the panel is at rest. Two rows, then what a field as wide as it can be leaves, then most of the window.
 pub fn Rest.height(r: Rest, w: f32, h: f32) -> f32 {

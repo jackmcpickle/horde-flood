@@ -44,10 +44,13 @@ pub fn View.pan(v: View, dx: f32, dy: f32) -> View {
 }
 
 /// The nearest view that shows nothing outside the field. Numbers that are not finite give the default.
-pub fn View.clamped(v: View) -> View {
+pub fn View.clamped(v: View) -> View { v.held(1.0, 1.0) }
+
+/// The same for a pane that shows only so much of the picture's width and height, about its middle.
+pub fn View.held(v: View, wide: f32, high: f32) -> View {
     let whole = View {}
     let zoom = if v.zoom.is_nan() { whole.zoom } else { std.f32.clamp(v.zoom, ZOOM_MIN, ZOOM_MAX) }
-    let (hw, hh) = (FIELD_W * 0.5 / zoom, FIELD_H * 0.5 / zoom)
+    let (hw, hh) = (FIELD_W * 0.5 * wide / zoom, FIELD_H * 0.5 * high / zoom)
     let x = if v.x.is_nan() { whole.x } else { std.f32.clamp(v.x, hw, FIELD_W - hw) }
     let y = if v.y.is_nan() { whole.y } else { std.f32.clamp(v.y, hh, FIELD_H - hh) }
     View { x, y, zoom }

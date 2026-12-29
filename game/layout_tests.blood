@@ -66,7 +66,7 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     let mores = all_mores()
     if t.bool() { a.more = .Some(mores[t.pick(mores.len())]) }
     a.lot = [rules.Lot.One, .Ten, .Max][t.pick(3)]
-    if t.bool() { a.field.zoom_at(300.0, 400.0, 2.0) }
+    if t.bool() { a.field.zoom_at(a.glass_in(size.0, size.1), 0.0, 0.0, 1.0 + t.pick(31).to_f32() / 10.0) }
     if t.bool() { a.field.run.battle.base_hp = a.field.base_full() * t.pick(100).to_f32() / 100.0 }
     if t.bool() { a.notice = Notice { text: NOT_FIGHTING.clone(), refused: t.bool() } }
     if t.bool() { for s in rules.SKILLS { a.field.run.cooldowns[s.ix()] = t.pick(200).to_f64() } }
@@ -119,6 +119,11 @@ priv fn faults(s: ui.Scene<Msg>, w: f32, h: f32) -> str {
         if up == ui.NO_NODE { continue }
         let holder = shown.presented[up.to_u64()]
         let rolls = d.kind[up.to_u64()] is .Scroll
+        // The battle's picture may be cut off by its pane, but never leaves a gap in it.
+        if r.h > 120.0 && d.images.any({ m => m.node.to_u64() == i }) {
+            if r.x > holder.x + 1.0 || r.y > holder.y + 1.0 || r.right() < holder.right() - 1.0 || r.bottom() < holder.bottom() - 1.0 { return "a gap beside the battle" }
+            continue
+        }
         if r.x < holder.x - 1.0 || r.right() > holder.right() + 1.0 { return "too wide: ${r.x} to ${r.right()} in ${holder.x} to ${holder.right()} at ${r.y}, ${text_of(d, i)}" }
         if !rolls && (r.y < holder.y - 1.0 || r.bottom() > holder.bottom() + 1.0) { return "too high: ${r.y} to ${r.bottom()} in ${holder.y} to ${holder.bottom()}, ${text_of(d, i)}" }
     }

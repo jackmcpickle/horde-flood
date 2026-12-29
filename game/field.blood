@@ -61,28 +61,20 @@ pub fn Field.forget(mut f: Field) {
 /// The picture as it was last painted.
 pub fn Field.pixels(f: Field) -> [u8] requires f.painter.len() > 0 { f.painter[0].pixels.view_of() }
 
-/// A point of a field drawn `width` points wide, as a pixel of the picture. Always on the picture.
-pub fn pixel_at(x: f32, y: f32, width: f32) -> (f32, f32) {
-    let w = art.WIDTH.to_f32()
-    let h = art.HEIGHT.to_f32()
-    let scale = w / std.f32.max(width, 1.0)
-    (std.f32.clamp(x * scale, 0.0, w), std.f32.clamp(y * scale, 0.0, h))
+/// Strikes the world at a place in the pane. The battle decides whether it counts, and says so.
+pub fn Field.tap(mut f: Field, g: Glass, x: f32, y: f32) -> bool {
+    let (wx, wy) = g.to_world(f.camera, x, y)
+    f.run.battle.tap(wx, wy)
 }
 
-/// Strikes the world under a pixel. The battle decides whether it counts, and says so.
-pub fn Field.tap(mut f: Field, px: f32, py: f32) -> bool {
-    let (x, y) = f.camera.to_world(px, py)
-    f.run.battle.tap(x, y)
-}
-
-pub fn Field.zoom_at(mut f: Field, px: f32, py: f32, factor: f32) {
-    f.camera = f.camera.zoom_at(px, py, factor)
+pub fn Field.zoom_at(mut f: Field, g: Glass, x: f32, y: f32, factor: f32) {
+    f.camera = g.zoom_at(f.camera, x, y, factor)
     f.stale = true
 }
 
-/// Moves the picture by pixels.
-pub fn Field.pan(mut f: Field, dx: f32, dy: f32) {
-    f.camera = f.camera.pan(dx, dy)
+/// Moves the picture by points.
+pub fn Field.pan(mut f: Field, g: Glass, dx: f32, dy: f32) {
+    f.camera = g.pan(f.camera, dx, dy)
     f.stale = true
 }
 

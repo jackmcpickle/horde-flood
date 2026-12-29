@@ -48,7 +48,7 @@ test "a battle is heard from where the player looks" {
     let a = App.new(sample_player(), 1)
     let whole = a.field.ears()
     assert near(whole.x, 7.5) && near(whole.y, 10.0) && whole.zoom == 1.0
-    a.field.zoom_at(0.0, 0.0, 4.0)
+    a.field.zoom_at(Glass {}, -200.0, -260.0, 4.0)
     let corner = a.field.ears()
     assert corner.zoom == 4.0 && corner.x < 3.0 && corner.y < 4.0
     let cues: u64 = 0
