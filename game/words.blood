@@ -50,6 +50,12 @@ pub fn Tab.name(t: Tab) -> str {
     match t { .Battle => "Battle", .Heroes => "Heroes", .Arsenal => "Arsenal", .Prestige => "Prestige", .Map => "Map", .Quests => "Quests" }
 }
 
+/// Why a tab doesn't open yet.
+pub fn Tab.wait(t: Tab) -> str {
+    let come = match t { .Heroes | .Quests => "come", _ => "comes" }
+    "${t.name()} $come at level ${t.level()}"
+}
+
 /// What a tab is for, for the player who sees it the first time.
 pub fn Tab.story(t: Tab) -> str {
     match t {

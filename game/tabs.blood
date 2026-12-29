@@ -1,11 +1,11 @@
-/// The tabs: which are there, which want the player, and the bar at the foot of the window.
+/// The tabs: which are open, which want the player, and the bar at the foot of the window.
 namespace game
 
 /// What fills the window: the battle, or a page over it.
 @derive(Copy, Eq, Show)
 pub enum Tab { Battle, Quests, Arsenal, Prestige, Heroes, Map }
 
-/// The pages in the order they come to a new player, so a new tab never moves the ones before it.
+/// The pages in the order they open to a new player.
 pub const PAGES: [Tab; 5] = [.Quests, .Arsenal, .Prestige, .Heroes, .Map]
 
 /// The levels that bring a page. Heroes come when `rules` says so.
@@ -13,6 +13,9 @@ const ARSENAL_LEVEL: u32 = 5
 priv const PRESTIGE_TAB_LEVEL: u32 = 8
 /// Near enough to zone 2 to look ahead.
 priv const MAP_LEVEL: u32 = 15
+
+/// How much of a tab shows before it opens.
+const DIMMED: f32 = 0.35
 
 /// The highest level ever reached. A level is reached by clearing the one before, and zone 1 comes first; what
 /// was cleared stays through every prestige, so a tab that has come stays too.
@@ -31,7 +34,16 @@ pub fn Tab.open(t: Tab, p: rules.Profile) -> bool {
     }
 }
 
+/// The level that opens the tab.
+pub fn Tab.level(t: Tab) -> u32 {
+    match t { .Battle | .Quests => 1, .Arsenal => ARSENAL_LEVEL, .Prestige => PRESTIGE_TAB_LEVEL, .Heroes => rules.HEROES_LEVEL, .Map => MAP_LEVEL }
+}
+
+/// The tabs that are open.
 pub fn App.tabs(a: App) -> Vec<Tab> { [t for t in PAGES if t.open(a.player.profile)] }
+
+/// Every tab in the bar, open or not, so that a new player sees what is to come.
+pub fn App.bar(a: App) -> Vec<Tab> { [t for t in PAGES if !(t is .Heroes) || a.champions()] }
 
 /// What waits for the player on a page, in words, or nothing. The dot on its tab.
 pub fn Player.waiting(p: Player, t: Tab) -> Option<str> {
@@ -65,17 +77,20 @@ priv fn Tab.badge(t: Tab) -> art.Badge {
     match t { .Quests => .Chest, .Arsenal => .Swords, .Prestige => .Crown, .Heroes => .Helm, .Battle | .Map => .Map }
 }
 
-/// The bar, `w` points wide. Every tab keeps its place whether the others have come or not.
+/// The bar, `w` points wide. Every tab has its place from the start. One that isn't open yet is dim, and says when it
+/// will be.
 pub fn tab_bar(a: App, mut v: ui.View<Msg>, w: f32) {
-    let places: f32 = if a.champions() { 5.0 } else { 4.0 }
-    let size = ui.Box { w: .Fixed { pt: (w - 2.0 * GAP_SMALL) / places }, h: .Fill }
+    let bar = a.bar()
+    let size = ui.Box { w: .Fixed { pt: (w - 2.0 * GAP_SMALL) / bar.len().to_f32() }, h: .Fill }
     v.row("tabs", ui.Box { h: .Fixed { pt: TABS_H }, pad: ui.Insets.xy(GAP_SMALL, 1.0) }) { mut v =>
-        for tab in a.tabs() {
+        for tab in bar {
             let chosen = tab == a.tab
+            let open = tab.open(a.player.profile)
             let waits = a.player.waiting(tab)
             v.stack(tab.name(), size) { mut v =>
-                action(mut v, if waits is .Some(what) { "${tab.name()}: $what" } else { tab.name() }, tab_style(chosen), chosen, .Chose(tab))
-                v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                let name = if !open { tab.wait() } else if waits is .Some(what) { "${tab.name()}: $what" } else { tab.name() }
+                action(mut v, name, tab_style(chosen), chosen, .Chose(tab))
+                v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: if open { 1.0 } else { DIMMED } }) }) { mut v =>
                     v.decorative()
                     icon(a, mut v, "badge", .Badge(tab.badge()), BADGE)
                     v.text("word", tab.name(), v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, if chosen { TORCH } else { INK_DIM })))

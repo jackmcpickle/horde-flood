@@ -99,6 +99,30 @@ priv fn worth_a_visit(p: Player, tab: Tab) -> bool {
     }
 }
 
+test "every tab is there from the start, and a closed one says when it opens and doesn't" {
+    let b = Bench.plain(375.0, 667.0)
+    b.app.allow(rules.SHIPPED)
+    b.look()
+    let places: Vec<f32> = []
+    for f in b.buttons() { for t in PAGES { if f.name.starts_with(t.name()) && f.rect.y > 667.0 - TABS_H - 1.0 { places.push(f.rect.x) } } }
+    assert places.len() == PAGES.len
+    for (tab, says) in [(Tab.Arsenal, "Arsenal comes at level 5"), (.Prestige, "Prestige comes at level 8"), (.Heroes, "Heroes come at level 10"), (.Map, "Map comes at level 15")] {
+        b.app.notice = Notice {}
+        assert b.finds(says, "", "")
+        assert b.app.tab is .Battle && b.app.notice.refused && b.app.notice.text == says
+        assert lights(b, tab) == 0
+    }
+    // Opening them all moves none.
+    b.app = App.new(sample_leader(), 1)
+    b.app.allow(rules.SHIPPED)
+    let _ = Deed.ClaimAway.attempt(mut b.app.player.profile)
+    b.look()
+    assert b.app.tabs() == PAGES.to_vec()
+    let now: Vec<f32> = []
+    for f in b.buttons() { for t in PAGES { if f.name.starts_with(t.name()) && f.rect.y > 667.0 - TABS_H - 1.0 { now.push(f.rect.x) } } }
+    assert now == places
+}
+
 /// How many lights are painted on a tab, whatever a screen reader is told.
 priv fn lights(b: Bench, tab: Tab) -> u64 {
     let n: u64 = 0

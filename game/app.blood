@@ -199,8 +199,7 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .ZoomedOut => a.zoom(1.0 / ZOOM_STEP)
         .ZoomReset => a.field.reset()
         .Chose(tab) => {
-            // A message may be older than the screen.
-            if !tab.open(a.player.profile) { return cmds }
+            if !tab.open(a.player.profile) { a.refuse(tab.wait()); return cmds }
             a.go(if tab == a.tab { .Battle } else { tab })
             a.director.news(.Tab)
         }

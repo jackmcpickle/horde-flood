@@ -26,7 +26,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
 
 priv fn keys(a: App, mut v: ui.View<Msg>) {
     let plain = ui.Mods {}
-    let all = a.tabs()
+    let all = a.bar()
     for i in 0..all.len() { v.key(.Char { ch: '1' + i.to_u32() }, plain, .Chose(all[i])) }
     if a.paged() {
         // A card on top takes Escape for itself.

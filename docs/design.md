@@ -32,9 +32,9 @@ every edge of the field can still be dragged into sight. Only the whole field ke
 full-width field leaves, or at three fifths of the window with the tabs. The battle takes what is left and stays whole, so under a high
 panel it is small, and then the gifts and the damage list wait until there is room again.
 
-**Tabs.** A badge and a word. They come one by one: Quests from the start, Arsenal at level 5, Prestige at 8,
-Heroes at 10, Map at 15. What was ever reached decides, by the profile, so a tab that has come never goes. A
-light means that something waits: a chest, a quest to claim, a free summon, a prestige that pays more than the last
+**Tabs.** A badge and a word. All five are there from the start, and open one by one: Quests at once, Arsenal at level 5,
+Prestige at 8, Heroes at 10, Map at 15. One that isn't open yet is dim, and a press says when it will be. What was ever
+reached decides, by the profile, so a tab that has opened never closes. A light means that something waits: a chest, a quest to claim, a free summon, a prestige that pays more than the last
 (kept in the save), or an upgrade that can be paid for.
 
 **Pages** cover the battle, which goes on unpainted. A page has its main button first and lines as compact as

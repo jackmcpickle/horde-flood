@@ -42,14 +42,14 @@ test "all tabs fit the narrowest window, and every button on them is a fingertip
     assert b.app.tab is .Map
 }
 
-test "heroes have no tab before level 10, and towers say when they come" {
+test "the tab of the heroes stays closed before level 10, and towers say when they come" {
     let b = Bench.plain(400.0, 3000.0)
     b.app.allow(rules.Flags { champions: true })
     for _ in 0..8u64 { b.app.player.profile.level_cleared() }
     b.look()
-    assert !b.shows("Heroes")
+    assert b.shows("Heroes come at level 10")
     b.press(.Char { ch: '4' })
-    assert b.app.tab is .Battle
+    assert b.app.tab is .Battle && b.app.notice.refused
     b.click_on("Arsenal")
     assert b.shows(job(.Warrior))
     b.click_on("Show towers")
