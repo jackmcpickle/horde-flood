@@ -1,3 +1,16 @@
 # Commit messages follow https://www.conventionalcommits.org; `cog verify` checks each new one.
 ignore_merge_commits = true
 ignore_fixup_commits = true
+
+# Releases: tools/version.sh chooses each version, and the release workflow makes the tag. Nothing is committed for it.
+tag_prefix = "v"
+
+# The notes are for players, so work they can't see stays out of them.
+[commit_types]
+build = { changelog_title = "Build", omit_from_changelog = true }
+chore = { changelog_title = "Chores", omit_from_changelog = true }
+ci = { changelog_title = "CI", omit_from_changelog = true }
+docs = { changelog_title = "Documentation", omit_from_changelog = true }
+refactor = { changelog_title = "Refactoring", omit_from_changelog = true }
+style = { changelog_title = "Style", omit_from_changelog = true }
+test = { changelog_title = "Tests", omit_from_changelog = true }

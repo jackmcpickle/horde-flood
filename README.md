@@ -2,6 +2,8 @@
 
 Hold the canyon against the flood. An offline idle horde game written in Blood.
 
+**[Play in the browser](https://jackmcpickle.github.io/horde-flood/)** · [Download for Mac](https://github.com/jackmcpickle/horde-flood/releases/latest)
+
 See [the design](docs/design.md) and [the numbers](docs/balance.md).
 
 ## Set up
@@ -24,6 +26,9 @@ mise x -- prek install --allow-missing-config    # git hooks, once per clone; al
 | `mise run docker` | check, test and lint on Linux, in a container without a network |
 | `mise run ci` | `verify`, `test` and `docker`: everything a merge to `main` needs |
 | `mise run build` | release build of the game: `build/horde-flood` |
+| `mise run mac:app` | the Mac app and its zip as a release has them, in `build/mac` |
+| `mise run web:build` | the game as a page, in `build/web`; needs `brew install lld` |
+| `mise run web:check` | open that page in a Chrome without a window, and check that it plays |
 | `mise run ios:build` | the iPhone app, unsigned, in `build/ios/xcode/Build/Products/Release-iphoneos` |
 | `mise run ios:check` | play the iPhone app's code on this Mac, and compare its pictures with the Mac game's |
 | `mise run ios:install` | sign the app and put it on your iPhone: see below |
@@ -31,6 +36,23 @@ mise x -- prek install --allow-missing-config    # git hooks, once per clone; al
 | `mise run bench` | run the `bench_*` functions and fail if one needs more instructions, allocations or copies than the saved baseline. `--save` renews the baseline |
 
 `mutate` and `bench` aren't part of `ci`: one samples, and the other wants a quiet machine.
+
+## Releases
+
+Every push to `main` is a release. `.github/workflows/release.yml` runs the fast checks and the tests, and builds the Mac app
+and the page. If all of it passes, it tags the commit, publishes both as a GitHub release, and puts the page on GitHub
+Pages. The commits since the last tag choose the version: a `feat` raises the minor version, a breaking change the major
+one (before 1.0 the minor one), and anything else the patch version. `sh tools/version.sh` says what comes next. Merges
+that land while a release runs share the next one.
+
+The Mac app is for Apple Silicon and isn't notarized, so the first time macOS refuses to open it: choose Open Anyway in
+System Settings > Privacy & Security. There is no Windows build for now.
+
+## In the browser
+
+`web` hosts the same game as the Mac and the phone, compiled to WebAssembly. `web/native` is the page: it passes on input and
+time, draws, and keeps the save in the browser's `localStorage`, so clearing the site's data deletes the save. There is no
+sound, because a page gives the game no thread to mix it on.
 
 ## On an iPhone
 
