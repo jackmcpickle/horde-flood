@@ -5,6 +5,8 @@ namespace sim
 @derive(Copy)
 pub struct Hit {
     from: Spot
+    /// An orc's blow has no player source.
+    source: Option<rules.Source> = .None
     damage: f32 = 0.0
     force: f32 = 0.0
     stun: f32 = 0.0
@@ -77,7 +79,7 @@ fn Battle.think(mut b: Battle) {
         }
         if b.bodies.fire[i] > 0.0 {
             b.bodies.fire[i] -= DT
-            b.hurt(i, Hit { from: Spot { x: b.bodies.x[i], y: b.bodies.y[i] }, damage: b.bodies.heat[i] * DT })
+            b.hurt(i, Hit { from: b.spot(i), source: b.bodies.ignited_by[i], damage: b.bodies.heat[i] * DT })
             if b.bodies.hp[i] <= 0.0 { continue }
         }
         if fighting && !b.crowd.held[i] { b.act(i) }
@@ -189,7 +191,9 @@ priv fn Battle.strike(mut b: Battle, i: u64, t: u64, s: rules.Stats, to: Spot, d
     let foe = b.bodies.foe[i]
     let me = Spot { x: b.bodies.x[i], y: b.bodies.y[i] }
     let it = Spot { x: b.bodies.x[t], y: b.bodies.y[t] }
-    let hit = Hit { from: me, damage, force: s.knockback, stun: s.stun, fire: if s.burns { BURN } else { 0.0 }, heat: damage * 0.5, by_harm: b.hero_of(i) is .None, army: !foe }
+    let hero = b.hero_of(i)
+    let source: Option<rules.Source> = if foe { .None } else if hero is .Some(h) { .Some(.Hero(b.plan.heroes[h].kind)) } else { .Some(.Soldier(b.kind_of(i))) }
+    let hit = Hit { from: me, source, damage, force: s.knockback, stun: s.stun, fire: if s.burns { BURN } else { 0.0 }, heat: damage * 0.5, by_harm: hero is .None, army: !foe }
     match s.attack {
         .Melee => {
             // A cleave strikes the others anyway.
@@ -327,12 +331,22 @@ priv fn Battle.toll(b: Battle, i: u64, army: bool) -> f32 {
 /// The one way to lose health, while the battle lasts.
 fn Battle.hurt(mut b: Battle, i: u64, h: Hit) {
     if b.bodies.hp[i] <= 0.0 || b.bodies.ghost[i] > 0.0 || !(b.outcome is .Fighting) { return }
+    let before = b.bodies.hp[i]
     b.bodies.hp[i] -= h.damage * b.toll(i, h.army)
+    if b.bodies.foe[i] && h.source is .Some(source) && b.bodies.hp[i] < before {
+        let lost = before.to_f64() - fmax(b.bodies.hp[i], 0.0).to_f64()
+        b.damage.add(source, lost)
+        b.pending_damage.add(source, lost)
+    }
     if h.force > 0.0 && !(b.hero_of(i) is .Some(_)) { b.shove(i, h.from, h.force, false) }
     b.bodies.stun[i] = fmax(b.bodies.stun[i], h.stun)
     b.bodies.cold[i] = fmax(b.bodies.cold[i], h.cold)
     if h.fire > 0.0 {
-        b.bodies.heat[i] = if b.bodies.fire[i] > 0.0 { fmax(b.bodies.heat[i], h.heat) } else { h.heat }
+        // A weaker flame can extend a burn but doesn't take credit for its heat.
+        if b.bodies.fire[i] <= 0.0 || h.heat > b.bodies.heat[i] {
+            b.bodies.heat[i] = h.heat
+            b.bodies.ignited_by[i] = h.source
+        }
         b.bodies.fire[i] = fmax(b.bodies.fire[i], h.fire)
     }
     if b.bodies.hp[i] <= 0.0 { b.fall(i) }

@@ -66,6 +66,7 @@ test "a tower's kills pay and count" {
         for e in b.events { if e is .Kill { gold: g, .. } { gold += g } }
     }
     assert b.killed == 9 && gold == 9.0
+    assert b.damage.get(.Tower(.Mortar)) == grunt().hp.to_f64() * 9.0
 }
 
 test "the archers shoot at three orcs at once, over the rock they stand on" {
@@ -76,6 +77,7 @@ test "the archers shoot at three orcs at once, over the rock they stand on" {
     assert b.shots.len() == 3
     run(mut b, 10)
     assert struck_of(b, ids) == 3 && lost(b, far, STURDY) == 0.0
+    assert b.damage.get(.Tower(.Archers)) == harm(b, STURDY).to_f64()
 }
 
 test "the ballista picks the biggest orc, and its bolt strikes all in the line" {

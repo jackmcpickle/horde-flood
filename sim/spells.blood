@@ -90,7 +90,7 @@ pub fn Battle.tap(mut b: Battle, x: f32, y: f32) -> bool {
         if found == MAX_BODIES { break }
         past = best
         past_id = b.bodies.id[found]
-        b.hurt(found, Hit { from: at, damage: t.damage, force: t.force })
+        b.hurt(found, Hit { from: at, source: .Some(.Tap), damage: t.damage, force: t.force })
         hits += 1
     }
     b.early.push(.Tap { x, y, hits })
@@ -199,7 +199,8 @@ fn Battle.begin(mut b: Battle, mut c: Cast) {
         .Rage => b.rage = fmax(b.rage, c.spell.seconds)
         .GhostArmy => b.haunt = fmax(b.haunt, c.spell.seconds)
         .Freeze => {
-            for i in 0..b.bodies.n { if b.bodies.foe[i] { b.hurt(i, Hit { from: MIDDLE, damage: c.spell.damage, cold: c.spell.seconds }) } }
+            let hit = Hit { from: MIDDLE, source: .Some(.Skill(c.spell.kind)), damage: c.spell.damage, cold: c.spell.seconds }
+            for i in 0..b.bodies.n { if b.bodies.foe[i] { b.hurt(i, hit) } }
         }
         .Meteor | .Lightning | .Missiles | .Snowball | .Reinforcements => {}
     }
@@ -262,7 +263,7 @@ priv fn Battle.roll(mut b: Battle, c: Cast) {
         if along * along > 0.16 || across * across > s.radius * s.radius * 0.25 || !b.ground.sees(c.at, b.spot(i)) { continue }
         b.bodies.swept[i] = c.sweep
         let from = Spot { x: b.bodies.x[i] - c.dir.x, y: b.bodies.y[i] - c.dir.y }
-        b.hurt(i, Hit { from, damage: s.damage, force: if s.force > 0.0 { s.force } else { 5.0 }, stun: 0.5 })
+        b.hurt(i, Hit { from, source: .Some(.Skill(s.kind)), damage: s.damage, force: if s.force > 0.0 { s.force } else { 5.0 }, stun: 0.5 })
     }
 }
 
@@ -271,7 +272,8 @@ priv fn Battle.beat(mut b: Battle, mut c: Cast) {
     let s = c.spell
     let r = s.radius
     let look: Look = .Spell(s.kind)
-    let hard = Hit { from: c.at, damage: s.damage, force: if s.force > 0.0 { s.force } else { 5.0 } }
+    let hit = Hit { from: c.at, source: .Some(.Skill(s.kind)), damage: s.damage }
+    let hard = Hit { force: if s.force > 0.0 { s.force } else { 5.0 }, ..hit }
     match s.kind {
         .ArrowRain => {
             let to = b.near_by(c.at, r)
@@ -286,7 +288,7 @@ priv fn Battle.beat(mut b: Battle, mut c: Cast) {
         .Lightning => {
             c.last = b.pack(c.last, r)
             b.show(.Bolt { x: c.last.x, y: c.last.y, radius: r })
-            let _ = b.sweep(c.last, r, true, Hit { from: c.last, damage: s.damage, stun: 1.5 }, 100000, MAX_BODIES)
+            let _ = b.sweep(c.last, r, true, Hit { from: c.last, stun: 1.5, ..hit }, 100000, MAX_BODIES)
         }
         .Missiles => {
             c.last = b.pack(c.last, r)
@@ -299,10 +301,10 @@ priv fn Battle.beat(mut b: Battle, mut c: Cast) {
             let from = Spot { x: c.last.x, y: c.last.y + 4.0 }
             b.throw(Drop { look, from, to: c.last, time: 0.5, high: 2.0, arc: 1.5, radius: r, hit: Hit { force: 0.0, cold: 2.5, ..hard } })
         }
-        .Static => { let _ = b.sweep(c.at, r, true, Hit { from: c.at, damage: s.damage, stun: 0.4 }, 100000, MAX_BODIES) }
+        .Static => { let _ = b.sweep(c.at, r, true, Hit { stun: 0.4, ..hit }, 100000, MAX_BODIES) }
         .Domino => b.burst(c.at, r, true, Hit { stun: 1.0, ..hard })
-        .Gale => { let _ = b.sweep(c.at, r, true, Hit { from: c.at, damage: s.damage }, 100000, MAX_BODIES) }
-        .Dragon => { let _ = b.sweep(c.at, r, true, Hit { from: c.at, damage: s.damage, fire: 2.0, heat: s.damage }, 100000, MAX_BODIES) }
+        .Gale => { let _ = b.sweep(c.at, r, true, hit, 100000, MAX_BODIES) }
+        .Dragon => { let _ = b.sweep(c.at, r, true, Hit { fire: 2.0, heat: s.damage, ..hit }, 100000, MAX_BODIES) }
         .Reinforcements => {
             let to = b.near_by(b.front(), 1.0)
             b.throw(Drop { look, from: to, to, time: 0.6, high: 6.0, radius: r, hit: hard, squad: true })

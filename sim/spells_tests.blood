@@ -39,6 +39,7 @@ test "every skill that strikes hurts the pack, and can be seen or heard doing it
             for m in marks { if m.look is .Spell(k) { seen = seen || k == kind } }
         }
         std.test.assert_eq("$kind", told && seen && harm(b, 100000.0) >= 10.0, true)
+        std.test.assert_eq("$kind has the credit", b.damage.get(.Skill(kind)) >= 10.0, true)
         // And it ends.
         std.test.assert_eq("$kind is over", b.casts.len() + b.drops.len(), 0)
     }

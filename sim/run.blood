@@ -62,6 +62,8 @@ pub fn Run.phase(r: Run) -> Phase {
 /// `battle.events`. Tell the profile of the time with `pass`.
 pub fn Run.step(mut r: Run, mut p: rules.Profile) {
     r.battle.step()
+    p.record_damage(r.battle.pending_damage)
+    r.battle.pending_damage = rules.Damage {}
     for e in r.battle.events {
         if e is .Kill { kind, gold, .. } { p.killed(kind, gold) }
         if e is .Breakthrough { gold, .. } { p.broke_through(gold) }

@@ -82,7 +82,7 @@ test "any bytes at all give an error" {
 }
 
 test "a save from a newer version says so" {
-    assert refused("horde-flood 1", "horde-flood 2") == .Some(.Newer { version: 2 })
+    assert refused("horde-flood 1", "horde-flood 3") == .Some(.Newer { version: 3 })
     assert refused("horde-flood 1", "horde-tide 1") == .Some(.NotASave)
 }
 

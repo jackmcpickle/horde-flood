@@ -128,6 +128,10 @@ pub struct Battle {
     pub outcome: Outcome = .Fighting
     pub base_hp: f32
     pub killed: u32 = 0
+    /// Orc health lost since the battle began, including taps between steps.
+    pub damage: rules.Damage = rules.Damage {}
+    /// The part not yet credited to the profile by Run.step.
+    pending_damage: rules.Damage = rules.Damage {}
     /// Orcs of the budget not yet dead or through: those alive and those still to come.
     pub left: u32
     /// Orcs that reached the base, and orcs that have come in so far.

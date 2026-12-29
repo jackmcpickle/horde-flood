@@ -42,6 +42,7 @@ test "a strong warrior cuts through a file, a strong arrow through more than it 
         b.bodies.cool[6] = 0.0
         run(mut b, 15)
         assert b.killed == 4
+        assert b.damage.get(.Soldier(b.plan.troops[troop].kind)) == 12.0
     }
 }
 
@@ -61,8 +62,9 @@ test "against a frozen orc, half the damage kills and the rest goes on" {
     let ids = file_of(mut b, 2)
     b.bodies.cold[0] = 1.0
     b.grid.sort(b.bodies)
-    b.cut(0, Hit { from: MIDDLE, damage: 8.0, army: true })
+    b.cut(0, Hit { from: MIDDLE, source: .Some(.Soldier(.Warrior)), damage: 8.0, army: true })
     assert b.killed == 1 && lost(b, ids[1], 10.0) == 3.0
+    assert b.damage.get(.Soldier(.Warrior)) == 13.0
 }
 
 /// Strikes an orc in some state, and says whether it lost twice the damage just when it should. `eager` plants the

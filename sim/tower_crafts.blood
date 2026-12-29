@@ -4,7 +4,7 @@ namespace sim
 /// Tower `k` fires at its goal.
 fn Battle.fire(mut b: Battle, k: u64, t: rules.Turret, g: Gun) {
     let look: Look = .Volley(t.kind)
-    let hit = Hit { from: g.at, damage: t.power, by_harm: true }
+    let hit = Hit { from: g.at, source: .Some(.Tower(t.kind)), damage: t.power, by_harm: true }
     let own = Craft { act: .Fist, look, by: k, until: EVER, at: g.at, from: g.at, to: g.goal, dir: towards(g.at, g.goal), hit }
     match t.kind {
         .Archers => b.loose_arrows(g, look, t.power)
@@ -69,7 +69,7 @@ priv fn Battle.loose_arrows(mut b: Battle, g: Gun, look: Look, power: f32) {
             to = Spot { x: b.bodies.x[i] + b.bodies.vx[i] * time, y: b.bodies.y[i] + b.bodies.vy[i] * time }
         }
         let off = Spot { x: to.x + b.rng.span(-0.1, 0.1), y: to.y + b.rng.span(-0.1, 0.1) }
-        let hit = Hit { from: g.at, damage: power * b.rng.span(0.78, 1.22), force: 0.15 }
+        let hit = Hit { from: g.at, source: .Some(.Tower(.Archers)), damage: power * b.rng.span(0.78, 1.22), force: 0.15 }
         b.loose(Shot { look, stage: .Going, at: g.at, vel: g.at, life: 0.45, pierce: 1, hit, high: true }, towards(g.at, off), 13.0)
     }
     b.tags = b.tags & (tag ^ 0xffffffff)

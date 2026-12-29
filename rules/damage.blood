@@ -1,0 +1,41 @@
+/// Damage dealt to orcs, grouped by kind rather than by slot or individual attacker.
+namespace rules
+
+@derive(Copy, Eq, Show)
+pub enum Source {
+    Soldier(Soldier)
+    Hero(Hero)
+    Tower(Tower)
+    Skill(Skill)
+    Tap
+}
+
+/// Positions in a save. Keep existing positions when adding sources.
+priv fn Source.ix(source: Source) -> u64 {
+    match source {
+        .Soldier(s) => s.ix()
+        .Hero(h) => 10 + h.ix()
+        .Tower(t) => 25 + t.ix()
+        .Skill(s) => 40 + s.ix()
+        .Tap => 55
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Damage {
+    amounts: [f64; 56] = [0.0; 56]
+}
+
+pub fn Damage.add(mut d: Damage, source: Source, amount: f64) {
+    if !(amount > 0.0) { return }
+    let i = source.ix()
+    d.amounts[i] = std.f64.min(d.amounts[i] + amount, MAX_CASH)
+}
+
+pub fn Damage.get(d: Damage, source: Source) -> f64 { d.amounts[source.ix()] }
+
+pub fn Damage.total(d: Damage) -> f64 {
+    let sum: f64 = 0.0
+    for n in d.amounts { sum += n }
+    sum
+}

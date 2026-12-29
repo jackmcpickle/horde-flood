@@ -24,6 +24,32 @@ test "each kill and each breakthrough pays once" {
     assert p.cash() == 112.5
 }
 
+test "damage counts once, including taps between steps, and only the battle tally resets" {
+    let p = rules.Profile.new(1, 0)
+    let r = Run { battle: dummies(20.0) }
+    let _ = put_foe(mut r.battle, 0, 7.0, 9.0)
+    r.battle.cast(spell(.Freeze, 8.0))
+    r.step(mut p)
+    assert p.lifetime_damage().get(.Skill(.Freeze)) == 8.0
+    assert r.battle.tap(7.0, 9.0)
+    assert r.battle.damage.get(.Tap) == 12.0 && p.lifetime_damage().get(.Tap) == 0.0
+    r.step(mut p)
+    r.step(mut p)
+    assert p.lifetime_damage() == r.battle.damage && r.battle.damage.total() == 20.0
+    r.begin(p.plan(2))
+    assert r.battle.damage.total() == 0.0 && p.lifetime_damage().total() == 20.0
+}
+
+test "a weaker flame cannot steal damage from the stronger burn when the orcs change places" {
+    let b = dummies(10.0)
+    let _ = file_of(mut b, 2)
+    b.hurt(0, Hit { from: MIDDLE, source: .Some(.Tap), damage: 15.0 })
+    b.hurt(1, Hit { from: MIDDLE, source: .Some(.Soldier(.Flamer)), fire: 1.0, heat: 30.0 })
+    b.hurt(1, Hit { from: MIDDLE, source: .Some(.Skill(.Meteor)), fire: 2.0, heat: 10.0 })
+    run(mut b, 2)
+    assert b.damage.get(.Soldier(.Flamer)) == 2.0 && b.damage.get(.Skill(.Meteor)) == 0.0
+}
+
 test "a breakthrough is told from a battle fought to the end, and both move on a level" {
     for through in [false, true] {
         let p = rules.Profile.new(1, 0)

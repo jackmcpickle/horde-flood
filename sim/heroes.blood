@@ -76,7 +76,7 @@ priv fn Battle.perform(mut b: Battle, h: u64, c: rules.Champion, me: Spot) -> bo
     let second = !(c.form is .First)
     let third = c.form is .Third
     let look: Look = .Craft(c.kind)
-    let hit = Hit { from: me, damage: c.power, force: c.knock }
+    let hit = Hit { from: me, source: .Some(.Hero(c.kind)), damage: c.power, force: c.knock }
     let own = Craft { act: .Lash, look, by: h, until: 0.25, at: me, from: me, radius: c.radius, hit, left: 1 }
     match c.kind {
         .Tamsin => {

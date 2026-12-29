@@ -6,11 +6,11 @@
 ///     sum 0123456789abcdef
 ///
 /// A key that is missing keeps its value from a new profile, so a later version can add keys and still
-/// read old files. What came with heroes and towers is only written once there is some of it. It raises `SAVE_VERSION` when older games could no longer make sense of the file.
+/// read old files. Version 2 adds lifetime kills and damage; write version 1 until either has a value.
 /// Money and seconds are the bits of an f64, so a round trip is exact.
 namespace rules
 
-pub const SAVE_VERSION: u64 = 1
+pub const SAVE_VERSION: u64 = 2
 priv const MAGIC: str = "horde-flood "
 priv const SUM: str = "sum "
 /// Sixteen hex digits and a newline after `SUM`.
@@ -52,7 +52,8 @@ priv fn put(mut out: str, key: str, value: str) {
 pub fn Profile.encode(p: Profile) -> str {
     let out = std.text.with_capacity(2048)
     out.push(MAGIC)
-    std.text.push_u64(mut out, SAVE_VERSION)
+    let has_damage = p.damage.total() > 0.0
+    std.text.push_u64(mut out, if p.kills > 0 || has_damage { SAVE_VERSION } else { 1 })
     out.push("\n")
     put(mut out, "cash", hex(p.cash.to_bits()))
     put(mut out, "run_gold", hex(p.run_gold.to_bits()))
@@ -84,6 +85,8 @@ pub fn Profile.encode(p: Profile) -> str {
     put(mut out, if p.seen_here { "seen" } else { "last" }, "${p.seen}")
     put(mut out, "luck", "${p.luck}")
     put_champions(mut out, p)
+    if p.kills > 0 { put(mut out, "kills", "${p.kills}") }
+    if has_damage { put(mut out, "damage", std.text.join([hex(n.to_bits()) for n in p.damage.amounts], " ")) }
     let sum = checksum(out)
     put(mut out, "sum", hex(sum))
     out

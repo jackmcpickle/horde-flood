@@ -35,6 +35,11 @@ priv fn words(s: str, n: u64) -> Vec<str> fails { Unreadable } {
 priv fn read_line(mut p: Profile, key: str, value: str) fails { Unreadable } {
     match key {
         "cash" => { p.cash = amount(value)? }
+        "kills" => { p.kills = number(value)? }
+        "damage" => {
+            let all = words(value, p.damage.amounts.len())?
+            for i in 0..all.len() { p.damage.amounts[i] = amount(all[i])? }
+        }
         "run_gold" => { p.run_gold = amount(value)? }
         "rate" => { p.rate = amount(value)? }
         "fresh_gold" => { p.fresh_gold = amount(value)? }

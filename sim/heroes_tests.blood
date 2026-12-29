@@ -270,6 +270,7 @@ test "Cinder's lash burns the front; then comes back; then drags a group togethe
         harms.push(lost(b, front[2], STURDY))
         run(mut b, 12)
         harms.push(lost(b, front[2], STURDY))
+        assert b.damage.get(.Hero(.Cinder)) == harm(b, STURDY).to_f64()
         run(mut b, 21)
         let apart = breadth(b, 7.0, 10.0)
         run(mut b, 5)

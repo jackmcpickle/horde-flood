@@ -29,6 +29,8 @@ pub enum Mastery {
 @derive(Eq)
 pub struct Profile {
     priv flags: Flags = Flags {}
+    priv kills: u64 = 0
+    priv damage: Damage = Damage {}
     priv cash: f64 = 0.0
     /// All the cash earned in this run, which decides the crowns.
     priv run_gold: f64 = 0.0
@@ -96,6 +98,11 @@ pub fn Profile.new(seed: u64, now: u64, ahead: i64 = 0) -> Profile {
 }
 
 pub fn Profile.cash(p: Profile) -> f64 { p.cash }
+pub fn Profile.lifetime_kills(p: Profile) -> u64 { p.kills }
+pub fn Profile.lifetime_damage(p: Profile) -> Damage { p.damage }
+pub fn Profile.record_damage(mut p: Profile, step: Damage) {
+    for i in 0..step.amounts.len { p.damage.amounts[i] = std.f64.min(p.damage.amounts[i] + step.amounts[i], MAX_CASH) }
+}
 pub fn Profile.run_gold(p: Profile) -> f64 { p.run_gold }
 /// Kill gold a second over about the last minute.
 pub fn Profile.gold_rate(p: Profile) -> f64 { p.rate }
