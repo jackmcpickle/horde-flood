@@ -22,8 +22,12 @@ summon. The first two are taken on the spot, the others lead to their page. Thre
 the light on its tab tells of it. At its foot lie a round button for each open skill slot, AUTO once there is a skill, a button
 for the whole field while zoomed in, and how many levels a press buys (x1, x10, Max). The base's health is a
 line along the foot, with a number once it is hurt. Below is a row for each unit: picture, name, level,
-stars, price. A press on the row shows more. The last row opens the choice of a new unit, which takes the
+stars, price. A press on the row shows its numbers now and at its next star. The last row opens the choice of a new unit, which takes the
 place of the army until it is made.
+
+**The grip.** The panel of units has a short bar on its edge. Pulled or tapped, the panel rests at two rows, at what a
+full-width field leaves, or at three fifths of the window with the tabs. The battle takes what is left and stays whole, so under a high
+panel it is small, and then the gifts and the damage list wait until there is room again.
 
 **Tabs.** A badge and a word. They come one by one: Quests from the start, Arsenal at level 5, Prestige at 8,
 Heroes at 10, Map at 15. What was ever reached decides, by the profile, so a tab that has come never goes. A

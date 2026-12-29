@@ -56,15 +56,40 @@ priv fn buy_button(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row, name:
     deed_button(a, mut v, "buy", .Fixed { pt: BUY_W }, face, .BuyLevels { slot, lot: a.lot })
 }
 
+/// The numbers of one body now, and beside them what the next star makes of them.
 priv fn unit_details(a: App, mut v: ui.View<Msg>, slot: u64, row: rules.Row) {
     let p = a.player.profile
-    v.row("more", ui.Box { gap: GAP, align: .Center, pad: ui.Insets { left: GAP, right: GAP, top: 0.0, bottom: ROW_GAP } }) { mut v =>
-        v.col("numbers", ui.Box { gap: GAP_SMALL }) { mut v =>
+    v.row("more", ui.Box { gap: GAP, align: .Center, pad: ui.Insets { left: GAP, right: GAP, top: 0.0, bottom: GAP } }) { mut v =>
+        v.col("numbers", ui.Box { gap: 2.0 }) { mut v =>
             let s = p.soldier_stats(slot)
-            note(mut v, "health", "${rules.fmt_number(s.hp.to_f64())} health, ${rules.fmt_number(range(s))} m range")
-            note(mut v, "rate", "${rules.fmt_number(p.bodies(slot))}/s, ${to_star(row.level)}")
+            let next = p.starred(slot)
+            v.row("head", ui.Box { gap: GAP_SMALL }) { mut v =>
+                let dim = text_style(TEXT_TINY, ui.FACE_SEMIBOLD, INK_DIM)
+                v.text_box("what", "", .Fixed { pt: WHAT_W }, .Hug, v.style(dim))
+                v.text_box("now", "Now", .Fill, .Hug, v.style(dim))
+                v.text_box("next", if next is .Some(n) { "★ at Lv ${n.0}" } else { "" }, .Fill, .Hug, v.style(text_style(TEXT_TINY, ui.FACE_SEMIBOLD, TORCH)))
+            }
+            let then: Option<rules.Troop> = if next is .Some(n) { .Some(n.1) } else { .None }
+            gain(mut v, "damage", "Damage", s.damage.to_f64(), if then is .Some(t) { .Some(t.stats.damage.to_f64()) } else { .None }, "")
+            gain(mut v, "health", "Health", s.hp.to_f64(), if then is .Some(t) { .Some(t.stats.hp.to_f64()) } else { .None }, "")
+            gain(mut v, "rate", "Come out", p.bodies(slot), if then is .Some(t) { .Some(t.rate.to_f64()) } else { .None }, "/s")
+            gain(mut v, "range", "Range", range(s), if then is .Some(t) { .Some(range(t.stats)) } else { .None }, " m")
         }
         press(mut v, "about", .Fixed { pt: BUY_W }, Press { name: about(row.kind), main: "About", quiet: true }, .LookedUp(.Soldier(row.kind)))
+    }
+}
+
+priv const WHAT_W: f32 = 58.0
+
+/// One number now and at the next star. What stays the same is said once.
+priv fn gain(mut v: ui.View<Msg>, key: str, what: str, now: f64, next: Option<f64>, unit: str) {
+    let mine = "${rules.fmt_number(now)}$unit"
+    let then = if next is .Some(n) { "${rules.fmt_number(n)}$unit" } else { mine.clone() }
+    v.row(key, ui.Box { gap: GAP_SMALL }) { mut v =>
+        v.text_box("what", what, .Fixed { pt: WHAT_W }, .Hug, v.style(dim_style()))
+        v.text_box("now", mine, .Fill, .Hug, v.style(count_style(TEXT_SMALL, INK)))
+        v.describe(0, if then == mine { "$what $mine" } else { "$what $mine, $then at the next star" })
+        v.text_box("next", if then == mine { "" } else { then }, .Fill, .Hug, v.style(count_style(TEXT_SMALL, TORCH)))
     }
 }
 

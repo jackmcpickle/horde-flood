@@ -57,6 +57,8 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     a.allow(rules.SHIPPED)
     let size = SIZES[t.pick(5)]
     a.stats = t.bool()
+    a.rest = [Rest.Low, .Middle, .High][t.pick(3)]
+    if t.bool() { a.pull = t.int_span(-400, 400).to_f32() }
     let tabs = a.tabs()
     if t.bool() { a.go(tabs[t.pick(tabs.len())]) }
     a.side = any_side(mut t)
@@ -77,7 +79,7 @@ priv fn wrong_with(mut t: std.Tape, players: [Player], letters: f32, crowded: bo
     let shell = ui.FakeShell {}
     let text = ui.OutlineText { advance: letters }
     let _ = if crowded { scene.step_with(a, mut shell, text, heap) } else { scene.step_with(a, mut shell, text, draw) }
-    let at = "${a.tab}, ${a.about}, ${a.side}, ${a.more}, ${size.0}"
+    let at = "${a.tab}, ${a.about}, ${a.side}, ${a.more}, ${a.rest}, ${a.pull}, ${size.0}"
     let wrong = faults(scene, size.0, size.1)
     if wrong.is_empty() { "" } else { "$at: $wrong" }
 }

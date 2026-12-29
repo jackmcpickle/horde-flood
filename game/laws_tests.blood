@@ -50,7 +50,7 @@ priv fn any_touch(mut t: std.Tape) -> Touch {
 }
 
 priv fn any_msg(mut t: std.Tape) -> Msg {
-    match t.pick(23) {
+    match t.pick(25) {
         0 | 1 => .Touched { touch: any_touch(mut t), width: 400.0 }
         2 => .Struck
         3 => .ZoomedIn
@@ -66,6 +66,8 @@ priv fn any_msg(mut t: std.Tape) -> Msg {
         13 => .Hovered { at: if t.bool() { .Some(any_point(mut t)) } else { .None } }
         15 => .LookedUp(any_subject(mut t))
         16 => .Closed
+        23 => .Pulled(t.int_span(-900, 900).to_f32())
+        24 => .Rested([Rest.Low, .Middle, .High][t.pick(3)])
         14 => .ChoseSide(any_side(mut t))
         _ => .Did(any_deed(mut t))
     }

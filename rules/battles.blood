@@ -29,6 +29,15 @@ priv fn Profile.bodies_as(p: Profile, row: Row, slot: u64) -> f64 {
     spawn_rate(row.kind, slot, row.level) * p.value(.SpawnRate) * (if p.boost > 0.0 { BOOST_POWER } else { 1.0 })
 }
 
+/// The unit in `slot` as its next star will find it, or nothing if there is none to come.
+pub fn Profile.starred(p: Profile, slot: u64) -> Option<(u32, Troop)> {
+    let row = p.army[slot]
+    let level = (stars(row.level) + 1) * STAR_LEVELS
+    if level > MAX_UNIT_LEVEL { return .None }
+    row.level = level
+    .Some((level, Troop { kind: row.kind, rate: p.bodies_as(row, slot).to_f32(), stats: p.stats_as(row, slot) }))
+}
+
 /// The army as a battle needs it. For a battle under way, put it in `plan.troops` after a purchase.
 pub fn Profile.troops(p: Profile) -> Vec<Troop> {
     let out = Vec.with_capacity<Troop>(p.army.len())

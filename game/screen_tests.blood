@@ -26,12 +26,12 @@ test "the field keeps its shape and fits, and the panel keeps its room" {
         let w = WINDOW_MIN_W + t.pick(1600).to_f32()
         let h = WINDOW_MIN_H + t.pick(1200).to_f32()
         let field_w = field_width(w, h)
-        let left = h - field_w * 4.0 / 3.0 - TABS_H - TITLE_H
+        let left = h - field_w * 4.0 / 3.0 - TABS_H - TITLE_H - GRIP_H
         field_w <= w && field_w > 3.0 * TOUCH && left >= PANEL_MIN - 0.01
     }
     // The whole width of every phone but the smallest, where it is nearly that.
     for phone in [(393.0f32, 759.0f32), (402.0, 778.0), (440.0, 860.0), (WINDOW_W, WINDOW_H)] { assert near(field_width(phone.0, phone.1), phone.0) }
-    assert field_width(375.0, 667.0) > 325.0
+    assert field_width(375.0, 667.0) > 324.0
 }
 
 test "a tap strikes the world under the finger" {

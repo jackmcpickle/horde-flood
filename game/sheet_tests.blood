@@ -1,0 +1,98 @@
+/// The army's panel follows the finger, and comes to rest where the player meant it to.
+namespace game
+
+/// Pulls the grip up by so many points and lets go.
+priv fn pull(mut b: Bench, by: f32) needs { std.test.Asserts } {
+    let y = held(mut b, by)
+    b.feel(.Up { x: 200.0, y })
+}
+
+priv fn held(mut b: Bench, by: f32) -> f32 needs { std.test.Asserts } {
+    let y: f32 = -1.0
+    for f in b.buttons() { if f.name.starts_with("Army panel") { y = f.rect.y + f.rect.h - 6.0 } }
+    assert y > 0.0
+    b.feel(.Down { x: 200.0, y })
+    b.feel(.Move { x: 200.0, y: y - by / 2.0 })
+    b.feel(.Move { x: 200.0, y: y - by })
+    y - by
+}
+
+priv fn field_rect(b: Bench) -> ui.Rect needs { std.test.Asserts } {
+    for f in b.buttons() { if f.name == FIELD || f.name == STRIKE { return f.rect } }
+    std.test.fail_msg("no field")
+    ui.Rect.zero()
+}
+
+test "the panel rests at two rows, in the middle, and over three fifths of the window" {
+    for size in [(320.0f32, 600.0f32), (375.0, 667.0), (402.0, 778.0), (440.0, 860.0)] {
+        let (w, h) = size
+        assert Rest.Low.height(w, h) == PANEL_LOW
+        assert Rest.Low.height(w, h) < Rest.Middle.height(w, h) && Rest.Middle.height(w, h) < Rest.High.height(w, h)
+        assert near(Rest.High.height(w, h) + TABS_H + GRIP_H, 0.6 * h)
+    }
+}
+
+test "the panel follows the finger, no further than its ends, and only rests when let go" {
+    let b = Bench.over(App.new(sample_player(), 1), 402.0, 778.0)
+    let start = b.app.panel_height(402.0, 778.0)
+    let y = held(mut b, 40.0)
+    assert near(b.app.panel_height(402.0, 778.0), start + 40.0) && b.app.rest is .Middle
+    b.feel(.Move { x: 200.0, y: 5.0 })
+    assert near(b.app.panel_height(402.0, 778.0), Rest.High.height(402.0, 778.0))
+    b.feel(.Move { x: 200.0, y: y + 38.0 })
+    b.feel(.Cancel)
+    assert b.app.rest is .Middle && b.app.pull == 0.0 && near(b.app.panel_height(402.0, 778.0), start)
+}
+
+test "a pull leads to the nearest height, a short one still to the next, and a tap goes round" {
+    let b = Bench.over(App.new(sample_player(), 1), 402.0, 778.0)
+    pull(mut b, 30.0)
+    assert b.app.rest is .High && b.app.pull == 0.0
+    pull(mut b, -400.0)
+    assert b.app.rest is .Low
+    pull(mut b, -60.0)
+    assert b.app.rest is .Low
+    pull(mut b, 30.0)
+    assert b.app.rest is .Middle
+    pull(mut b, 15.0)
+    assert b.app.rest is .Middle
+    pull(mut b, -30.0)
+    assert b.app.rest is .Low
+    for want in [Rest.Middle, .High, .Low] {
+        b.click_on("Army panel")
+        assert b.app.rest == want
+    }
+    assert b.taps().len() == 0
+}
+
+test "the whole battle stays in sight at any height, and a tap strikes what is under it" {
+    for rest in [Rest.Low, .Middle, .High] {
+        let b = Bench.new(400.0, 860.0)
+        b.app.rest = rest
+        b.look()
+        let r = field_rect(b)
+        assert near(r.w * 4.0 / 3.0, r.h) && r.y >= TITLE_H && r.bottom() <= 860.0 - TABS_H - GRIP_H - rest.height(400.0, 860.0) + 0.01
+        b.click(r.x + r.w / 2.0, r.y + r.h * 0.6)
+        assert b.taps().len() == 1 && near(b.taps()[0].0, 7.5) && near(b.taps()[0].1, 12.0)
+    }
+}
+
+test "under a high panel the damage list waits, and is there again when there is room" {
+    let b = Bench.over(App.new(sample_player(), 1), 402.0, 778.0)
+    b.click_on("Show battle stats")
+    pull(mut b, 300.0)
+    assert !b.shows("Hide battle stats") && b.shows("orcs left") && b.shows("Buy x1 at a time")
+    pull(mut b, -110.0)
+    assert b.shows("Hide battle stats")
+}
+
+test "choosing a new unit makes room for both" {
+    let b = Bench.over(App.new(sample_player(), 1), 402.0, 778.0)
+    b.app.rest = .Low
+    let _ = on(mut b.app, .Opened(.Offer), ui.Cmds.new<Msg>())
+    assert b.app.rest is .Middle
+}
+
+test "in a window with room for all, a tap doesn't lead to the same height twice" {
+    assert Rest.Middle.next(400.0, 3000.0) is .Low && Rest.Middle.next(402.0, 778.0) is .High
+}

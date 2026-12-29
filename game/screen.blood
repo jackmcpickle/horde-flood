@@ -1,26 +1,21 @@
 /// The whole window, drawn from an `App`.
 namespace game
 
-/// How wide the field is in a window of this size: as large as fits between the title and three rows with the tabs, always 3 to 4.
-pub fn field_width(w: f32, h: f32) -> f32 {
-    let room = h - PANEL_MIN - TABS_H - TITLE_H
-    std.f32.max(std.f32.min(w, room * 3.0 / 4.0), 1.0)
-}
-
 /// The battle, or a page that covers all of it but the tabs. The battle goes on beneath.
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let w = v.width()
-    let field_w = field_width(w, v.height())
+    let h = v.height()
+    let panel = a.panel_height(w, h)
     let column = std.f32.min(w, COLUMN_MAX)
     let root = v.style(ui.Style { bg: .Some(colour(SLATE)) })
     v.stack("window", ui.Box { style: root, ..ui.Box.fill() }) { mut v =>
         v.col("root", ui.Box { h: .Fill, align: .Center }) { mut v =>
             if !a.paged() {
                 title_bar(a, mut v, column)
-                stage(a, mut v, w, field_w)
+                stage(a, mut v, w, h, panel)
             }
             v.col("controls", ui.Box { w: .Fixed { pt: column }, h: .Fill }) { mut v =>
-                if a.paged() { page(a, mut v, column - 2.0 * EDGE) } else { army(a, mut v, column - 2.0 * GAP) }
+                if a.paged() { page(a, mut v, column - 2.0 * EDGE) } else { army(a, mut v, column - 2.0 * GAP, panel) }
                 tab_bar(a, mut v, column)
             }
         }
@@ -54,9 +49,9 @@ priv fn trouble(a: App, mut v: ui.View<Msg>) {
 }
 
 /// Under the battle: the units, or the choice of a new one. Each remembers how far it was scrolled.
-priv fn army(a: App, mut v: ui.View<Msg>, w: f32) {
+priv fn army(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let choosing = a.choosing()
-    v.scroll(if choosing { "offer" } else { "army" }, ui.Box { h: .Fill, gap: ROW_GAP, pad: ui.Insets.xy(GAP, GAP_SMALL) }) { mut v =>
+    v.scroll(if choosing { "offer" } else { "army" }, ui.Box { h: .Fixed { pt: h }, gap: ROW_GAP, pad: ui.Insets { left: GAP, right: GAP, top: 0.0, bottom: GAP_SMALL } }) { mut v =>
         trouble(a, mut v)
         if choosing { offer_rows(a, mut v) } else { army_rows(a, mut v, w) }
     }

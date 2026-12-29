@@ -1,18 +1,20 @@
 /// The battle: the field, and over it what the player must always see and reach.
 namespace game
 
-/// The field in the middle. What lies over it keeps to a phone's width, so in a wide window it stays together.
-pub fn stage(a: App, mut v: ui.View<Msg>, w: f32, field_w: f32) {
-    let h = field_w * 4.0 / 3.0
+/// All that the title, the army's `panel` and the tabs leave of the window, with the field in the middle. What lies over
+/// it keeps to a phone's width, so in a wide window it stays together.
+pub fn stage(a: App, mut v: ui.View<Msg>, w: f32, window_h: f32, panel: f32) {
+    let h = room(window_h) - panel
+    let field_w = field_in(w, h)
     let over = std.f32.min(w, std.f32.max(field_w, OVER_W))
-    v.stack("stage", ui.Box.fixed(over, h)) { mut v =>
-        v.row("middle", ui.Box { h: .Fill, justify: .Center }) { mut v => field(a, mut v, field_w, h) }
-        hud(a, mut v)
+    v.stack("stage", ui.Box.fixed(over, h + GRIP_H)) { mut v =>
+        v.row("middle", ui.Box { h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v => field(a, mut v, field_w, field_w * 4.0 / 3.0) }
+        hud(a, mut v, h >= STAGE_FULL)
         banner(a, mut v, over)
         v.col("foot", ui.Box { h: .Fill, align: .Center, justify: .End, gap: GAP_SMALL }) { mut v =>
             field_line(a, mut v)
             hand(a, mut v)
-            base(a, mut v, field_w)
+            grip(a, mut v, field_w, w, window_h)
         }
     }
 }
@@ -85,17 +87,19 @@ priv fn holding(a: App, mut v: ui.View<Msg>, key: str, badge: art.Badge, n: u64,
 }
 
 /// Cash, income and the horde in numbers at the left; the level, the gear, the Boost and the gifts at the right.
-priv fn hud(a: App, mut v: ui.View<Msg>) {
+/// On a low stage only what is needed: not `full`.
+priv fn hud(a: App, mut v: ui.View<Msg>, full: bool) {
+    let stats = a.stats && full
     v.row("hud", ui.Box { justify: .SpaceBetween, pad: ui.Insets.xy(GAP, GAP_SMALL) }) { mut v =>
         let glass = v.style(ui.Style { pad: ui.Insets.xy(GAP, 2.0), ..glass_style() })
-        let panel = if a.stats { v.style(ui.Style { bg: .Some(colour(SLATE)), radius: RADIUS, pad: ui.Insets.xy(GAP, 2.0) }) } else { glass }
-        v.col("cash", ui.Box { w: if a.stats { .Fixed { pt: std.f32.min(174.0, v.width() - BOOST_W - MORE_W - 2.0 * GAP) } } else { .Hug }, style: panel }) { mut v =>
+        let panel = if stats { v.style(ui.Style { bg: .Some(colour(SLATE)), radius: RADIUS, pad: ui.Insets.xy(GAP, 2.0) }) } else { glass }
+        v.col("cash", ui.Box { w: if stats { .Fixed { pt: std.f32.min(174.0, v.width() - BOOST_W - MORE_W - 2.0 * GAP) } } else { .Hug }, style: panel }) { mut v =>
             v.text("amount", cash(a.player.profile.cash()), v.style(count_style(TEXT_BIG, TORCH)))
             let rate = a.player.profile.gold_rate()
             if rate > 0.0 { v.text("rate", income(rate), v.style(count_style(TEXT_SMALL, INK_DIM))) }
             v.text("left", orcs_left(a), v.style(count_style(TEXT_TINY, INK)))
             v.text("killed", "${rules.fmt_count(a.field.orcs_killed().to_u64())} killed", v.style(count_style(TEXT_TINY, INK_DIM)))
-            battle_stats(a, mut v)
+            if full { battle_stats(a, mut v) }
         }
         v.col("right", ui.Box { w: .Hug, align: .End }) { mut v =>
             v.row("top", ui.Box { w: .Hug, align: .Center }) { mut v =>
@@ -103,7 +107,7 @@ priv fn hud(a: App, mut v: ui.View<Msg>) {
                 gear(mut v)
             }
             boost(a, mut v)
-            quick_buttons(a, mut v)
+            if full { quick_buttons(a, mut v) }
         }
     }
 }
@@ -162,7 +166,7 @@ priv fn hand(a: App, mut v: ui.View<Msg>) {
 }
 
 /// The health of the base, as a line along the foot of the field. Only once it is hurt is there a number in it.
-priv fn base(a: App, mut v: ui.View<Msg>, w: f32) {
+fn base(a: App, mut v: ui.View<Msg>, w: f32) {
     let share = std.f32.clamp(a.field.base_hp() / std.f32.max(a.field.base_full(), 1.0), 0.0, 1.0)
     let rgb = if share > 0.3 { HEALTH } else { DANGER }
     v.stack("base", ui.Box.fixed(w, BASE_H)) { mut v =>

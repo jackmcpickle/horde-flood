@@ -59,6 +59,10 @@ pub enum Msg {
     ToggledAuto
     ToggledStats
     ToggledPlayer
+    /// The grip is this far above where it was taken, in points.
+    Pulled(f32)
+    /// The army's panel comes to rest.
+    Rested(Rest)
     /// A deed that wants a second thought first.
     Asked(Deed)
     Dismissed
@@ -145,6 +149,9 @@ pub struct App {
     tuning: bool = false
     stats: bool = false
     player_stats: bool = false
+    /// How high the army's panel rests, and how far from there it is pulled now.
+    rest: Rest = .Middle
+    pull: f32 = 0.0
 }
 
 pub fn App.new(move player: Player, seed: u64) -> App {
@@ -206,7 +213,12 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             if from is .Some(.Orc(_)) && who is .Soldier(_) { a.before = from }
             a.director.news(.Tab)
         }
-        .Opened(what) => { a.more = if a.more == .Some(what) { .None } else { .Some(what) }; a.director.news(.Tick) }
+        .Opened(what) => {
+            a.more = if a.more == .Some(what) { .None } else { .Some(what) }
+            // Two units to choose from need a third row.
+            if what is .Offer && a.rest is .Low { a.rest = .Middle }
+            a.director.news(.Tick)
+        }
         .ChoseLot(lot) => { a.lot = lot; a.director.news(.Tick) }
         .ChoseSlot { kit, slot } => {
             match kit { .Skills => a.slot = slot, .Heroes => a.hero_slot = slot, .Towers => a.tower_slot = slot }
@@ -228,6 +240,12 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .OpenedSound => { a.tuning = true; a.director.news(.Tick) }
         .ToggledStats => { a.stats = !a.stats; a.director.news(.Tick) }
         .ToggledPlayer => { a.player_stats = !a.player_stats; a.director.news(.Tick) }
+        .Pulled(by) => a.pull = by
+        .Rested(rest) => {
+            if rest != a.rest { a.director.news(.Tick) }
+            a.rest = rest
+            a.pull = 0.0
+        }
         .ClosedSound => { a.tuning = false; a.director.news(.Tick) }
         .SetVolumes(v) => a.set_volumes(v)
     }
@@ -308,6 +326,7 @@ fn App.reinforce(mut a: App) { a.field.run.reinforce(a.player.profile) }
 pub fn App.go(mut a: App, tab: Tab) {
     a.tab = tab
     a.more = .None
+    a.pull = 0.0
     a.look_up(.None)
 }
 

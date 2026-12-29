@@ -1,0 +1,83 @@
+/// The army's panel and the grip on its edge: it rests at three heights, and the battle takes what is left.
+namespace game
+
+/// Where the panel rests.
+@derive(Copy, Eq, Show)
+pub enum Rest { Low, Middle, High }
+
+/// A shorter pull than this is a tap, and a longer one leads on, however far the next height is.
+priv const TAP_PULL: f32 = 6.0
+priv const FLICK_PULL: f32 = 28.0
+/// How much of the window the panel, its grip and the tabs cover at the highest.
+priv const HIGH_SHARE: f32 = 0.6
+
+/// How wide the field is while the panel rests in the middle: as large as fits between the title and three rows with the tabs, always 3 to 4.
+pub fn field_width(w: f32, h: f32) -> f32 { field_in(w, room(h) - PANEL_MIN) }
+
+/// The same in a stage `h` points high.
+priv fn field_in(w: f32, h: f32) -> f32 { std.f32.max(std.f32.min(w, h * 3.0 / 4.0), 1.0) }
+
+/// What the battle and the panel share.
+priv fn room(h: f32) -> f32 { h - TITLE_H - TABS_H - GRIP_H }
+
+/// How high the panel is at rest. Two rows, then what a field as wide as it can be leaves, then most of the window.
+pub fn Rest.height(r: Rest, w: f32, h: f32) -> f32 {
+    let middle = room(h) - field_width(w, h) * 4.0 / 3.0
+    match r {
+        .Low => PANEL_LOW
+        .Middle => middle
+        .High => std.f32.max(middle, h * HIGH_SHARE - TABS_H - GRIP_H)
+    }
+}
+
+/// The height now, under the finger if there is one.
+pub fn App.panel_height(a: App, w: f32, h: f32) -> f32 {
+    std.f32.clamp(a.rest.height(w, h) + a.pull, Rest.Low.height(w, h), Rest.High.height(w, h))
+}
+
+/// The next height for a tap: up, and from the top down to two rows. A window may be so tall that the upper two are one.
+pub fn Rest.next(r: Rest, w: f32, h: f32) -> Rest {
+    match r {
+        .Low => .Middle
+        .Middle => if Rest.High.height(w, h) - Rest.Middle.height(w, h) > 1.0 { .High } else { .Low }
+        .High => .Low
+    }
+}
+
+/// Where the panel comes to rest when it is let go after a pull of `by` points up.
+pub fn Rest.after(r: Rest, by: f32, w: f32, h: f32) -> Rest {
+    if std.f32.abs(by) < TAP_PULL { return r.next(w, h) }
+    let at = r.height(w, h) + by
+    let best = r
+    for other in [Rest.Low, .Middle, .High] {
+        if std.f32.abs(other.height(w, h) - at) < std.f32.abs(best.height(w, h) - at) { best = other }
+    }
+    if best != r || std.f32.abs(by) < FLICK_PULL { return best }
+    match r { .Low => if by > 0.0 { .Middle } else { r }, .Middle => if by > 0.0 { .High } else { .Low }, .High => if by < 0.0 { .Middle } else { r } }
+}
+
+priv fn Rest.words(r: Rest) -> view str { match r { .Low => "two rows", .Middle => "half", .High => "most of the screen" } }
+
+/// The base's health and under it a short bar to pull at, all of it one target. The health lies on the field's foot.
+pub fn grip(a: App, mut v: ui.View<Msg>, field_w: f32, w: f32, h: f32) {
+    let next = a.rest.next(w, h)
+    v.stack("grip", ui.Box { h: .Fixed { pt: TOUCH } }) { mut v =>
+        action(mut v, "Army panel: ${a.rest.words()}. Change to ${next.words()}", ui.Style { pressed_bg: .Some(ui.Color.clear()), ..flat_style() }, false, .Rested(next))
+        v.on_drag { e =>
+            let by = e.start_y - e.y
+            match e.kind {
+                .Start => .None
+                .Move => .Some(.Pulled(by))
+                .End => .Some(.Rested(a.rest.after(by, w, h)))
+                .Cancel => .Some(.Pulled(0.0))
+            }
+        }
+        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v =>
+            base(a, mut v, field_w)
+            v.col("edge", ui.Box { h: .Fixed { pt: GRIP_H }, align: .Center, justify: .Center }) { mut v =>
+                let ink = if a.pull != 0.0 { INK } else { SLATE_EDGE }
+                v.rect("bar", ui.Box { style: v.style(ui.Style { bg: .Some(colour(ink)), corners: .Capsule }), ..ui.Box.fixed(40.0, 4.0) })
+            }
+        }
+    }
+}

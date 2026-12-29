@@ -2,8 +2,8 @@
 namespace game
 
 fn battle_stats(a: App, mut v: ui.View<Msg>) {
-    v.row("stats", ui.Box { w: .Hug, h: .Fixed { pt: TOUCH }, gap: GAP_SMALL }) { mut v =>
-        v.stack("toggle", ui.Box.fixed(60.0, TOUCH)) { mut v =>
+    v.row("stats", ui.Box { w: if a.stats { .Fill } else { .Hug }, h: .Fixed { pt: TOUCH }, justify: .SpaceBetween }) { mut v =>
+        v.stack("toggle", ui.Box.fixed(52.0, TOUCH)) { mut v =>
             action(mut v, if a.stats { "Hide battle stats" } else { "Show battle stats" }, flat_style(), false, .ToggledStats)
             if a.stats { v.describe(ui.EXPANDED, "") }
             v.col("face", ui.Box { h: .Fill, justify: .Center }) { mut v =>
@@ -11,11 +11,24 @@ fn battle_stats(a: App, mut v: ui.View<Msg>) {
                 v.text("word", if a.stats { "Stats −" } else { "Stats +" }, v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, TORCH)))
             }
         }
-        if a.stats { press(mut v, "all", .Fixed { pt: 62.0 }, Press { name: "Player stats", main: "Player", quiet: true }, .ToggledPlayer) }
+        // Words like those beside them, for it only leads on to more of the same.
+        if a.stats {
+            v.stack("all", ui.Box { h: .Fixed { pt: TOUCH } }) { mut v =>
+                action(mut v, "Player stats", flat_style(), false, .ToggledPlayer)
+                v.col("face", ui.Box { h: .Fill, align: .End, justify: .Center }) { mut v =>
+                    v.decorative()
+                    v.text("word", "Lifetime ›", v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, INK_DIM)))
+                }
+            }
+        }
     }
     if !a.stats { return }
     let d = a.field.run.battle.damage
-    v.text("damage", "Damage  ${rules.fmt_number(d.total())}", v.style(count_style(TEXT_SMALL, TORCH)))
+    v.row("damage", ui.Box { justify: .SpaceBetween, pad: ui.Insets { bottom: GAP_SMALL, ..ui.Insets.zero() } }) { mut v =>
+        v.text("word", "Damage", v.style(text_style(TEXT_SMALL, ui.FACE_SEMIBOLD, INK_DIM)))
+        v.text("total", rules.fmt_number(d.total()), v.style(count_style(TEXT_SMALL, TORCH)))
+        v.describe(0, "Damage ${rules.fmt_number(d.total())}")
+    }
     damage_rows(a, mut v, d, false)
 }
 
