@@ -1,8 +1,43 @@
 # Horde Flood
 
-Hold the canyon against the flood. An offline idle horde game written in Blood.
+Hold the canyon against the flood. An offline idle horde game for Mac, iPhone and the browser, written in
+[Blood](https://github.com/anomalyco/blood), interface included.
 
 **[Play in the browser](https://jackmcpickle.github.io/horde-flood/)** · [Download for Mac](https://github.com/jackmcpickle/horde-flood/releases/latest)
+
+Orcs pour down a canyon like water, thousands to a level. Your soldiers walk out of the base on their own to
+meet them. You spend the gold on levels, choose which units join, cast skills, and trade a run for crowns
+when the horde gets too strong.
+
+There is no store, no ads, no account and no network.
+
+| The horde meets the army | Zoomed in | Level won |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/battle.jpg" width="260" alt="A green mass of orcs fills the top of a forked canyon while soldiers stream up from the base"> | <img src="docs/screenshots/battle-zoomed.jpg" width="260" alt="The same battle closer, with an archer tower and a ballista firing over the road"> | <img src="docs/screenshots/breakthrough.jpg" width="260" alt="A Breakthrough banner: level 12 won, with gold for the orcs that were left"> |
+
+## The game
+
+- **Army.** Ten kinds of soldier, from the Warrior to the Sapper, who runs in and blows up. Every 25 levels
+  a unit earns a star, which raises its damage and health.
+- **Winning.** Kill the whole horde, or get enough soldiers out through the orcs' gates for a breakthrough.
+  If the base falls, you drop one level and keep your cash.
+- **Skills, heroes and towers.** Fifteen of each, summoned with gems or tokens you earn by playing. Up to three
+  of each are in use at once. Skills can cast themselves.
+- **Prestige.** From level 10, trade the run for crowns. They buy upgrades that last, and an 18-step path for each soldier.
+- **Zones.** Ten zones of 20 levels, fought over 18 maps. After the tenth they repeat, harder.
+- **Time away.** The army earns gold while the game is closed, for up to 4 hours at first.
+
+## The menus
+
+The battle goes on behind every page. All five tabs show from the start, and open as you reach the level for each.
+
+| Troops | A soldier's page | Skills | Towers |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/troops.png" width="200" alt="The Arsenal's list of ten soldiers"> | <img src="docs/screenshots/soldier.png" width="200" alt="The Archer's page, with strengths, weaknesses, numbers and crown path"> | <img src="docs/screenshots/skills.png" width="200" alt="Skill summons, slots and levels"> | <img src="docs/screenshots/towers.png" width="200" alt="Tower summons and slots"> |
+
+| Heroes | Prestige | Map | Quests |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/heroes.png" width="200" alt="Hero summons, slots and levels"> | <img src="docs/screenshots/prestige.png" width="200" alt="Crowns for this run, upgrades and unit paths"> | <img src="docs/screenshots/map.png" width="200" alt="The zones, with travel between those that are open"> | <img src="docs/screenshots/quests.png" width="200" alt="The chest and the five quests of the day"> |
 
 See [the design](docs/design.md) and [the numbers](docs/balance.md).
 
