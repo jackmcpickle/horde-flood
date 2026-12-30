@@ -83,7 +83,10 @@ pub fn main() fails { std.sys.IoError, image.Error } {
         let dir = if args.len() > 0 { args[0].clone() } else { "build/ios/Art.xcassets" }
         for set in ["AppIcon.appiconset", "Crest.imageset", "Slate.colorset"] { std.sys.Fs.make_dir_all("$dir/$set")? }
         note("$dir/Contents.json", "{ $ABOUT }")?
-        std.sys.Fs.write("$dir/AppIcon.appiconset/icon.png", image.png_encode(image.resample(icon(), 1024, 1024, .Lanczos)?)?)?
+        let face = icon()
+        std.sys.Fs.write("$dir/AppIcon.appiconset/icon.png", image.png_encode(image.resample(face, 1024, 1024, .Lanczos)?)?)?
+        // Beside the catalogue, for the browser's tab.
+        std.sys.Fs.write("$dir/../icon-256.png", image.png_encode(image.resample(face, 256, 256, .Lanczos)?)?)?
         let icons = r#""images": [{ "filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }]"#
         note("$dir/AppIcon.appiconset/Contents.json", "{ $icons, $ABOUT }")?
         let orc = crest()

@@ -1,4 +1,5 @@
-# Every push to main: the checks, then a tag and a release with the Mac app and the page, and the page on GitHub Pages.
+# Every push to main: the checks and the page on Linux, then a tag, a release and GitHub Pages. The Mac app joins the
+# release when it is built: GitHub is often short of Macs, and nothing else waits for one.
 name: release
 on:
   push: { branches: [main] }
@@ -10,8 +11,7 @@ env:
 jobs:
   checks:
     name: checks
-    # One job, not one for each part: GitHub is often short of Macs, and a job that gets none fails the release.
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -20,11 +20,11 @@ jobs:
         with:
           fetch-depth: 0 # gitleaks scans the whole history
           persist-credentials: false
-      - &mise
+      - &mise-linux
         uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.12.12
-          sha256: e8f3262fecfbb5ce5f02f22741aab81c9cfbd133c6664b653dd57a3b7d9feb25
+          sha256: cc98a038f7c1cc65842e94f2f6640c030f992482163f50cdb86f38232b6a7a7b
           install_args: --locked
           cache: false
       - run: blood pkg fetch
@@ -32,9 +32,9 @@ jobs:
       # A runner is slower than the Macs that the usual limit of 30 seconds is for.
       - run: blood test --timeout 120
 
-  build:
-    name: build
-    runs-on: macos-15
+  page:
+    name: page
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
@@ -45,33 +45,28 @@ jobs:
         with:
           fetch-depth: 0 # the version comes from the history and its tags
           persist-credentials: false
-      - *mise
+      - *mise-linux
       - run: blood pkg fetch
       - name: Install the WebAssembly linker
-        run: command -v wasm-ld || HOMEBREW_NO_AUTO_UPDATE=1 brew install lld
+        run: command -v wasm-ld || { sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends lld; }
       - id: version
         name: Choose the version
         run: echo "tag=$(sh tools/version.sh)" >> "$GITHUB_OUTPUT"
-      - name: Build the Mac app, and play it for a moment
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: sh tools/mac-app.sh "${TAG#v}"
       - name: Build the page
         run: sh web/build.sh
       - name: Open the page in Chrome
-        run: sh web/check.sh build/web.png
+        run: sh web/check.sh
       - name: Pack the page and write the notes
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           mkdir build/release
-          mv build/mac/*.zip build/release/
           (cd build/web && zip -qr "../release/Horde-Flood-${TAG#v}-web.zip" .)
-          (cd build/release && shasum -a 256 ./*.zip > SHA256SUMS.txt)
+          (cd build/release && sha256sum ./*.zip > SHA256SUMS.txt)
           sh tools/notes.sh "$TAG" > build/release/notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release
+          name: page
           path: build/release/
           if-no-files-found: error
           retention-days: 7
@@ -82,7 +77,7 @@ jobs:
 
   release:
     name: release
-    needs: [checks, build]
+    needs: [checks, page]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -90,13 +85,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          name: page
           path: release
-      - name: Tag the commit and publish the downloads
+      - name: Tag the commit and publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.build.outputs.tag }}
+          TAG: ${{ needs.page.outputs.tag }}
         run: |
           (cd release && sha256sum -c SHA256SUMS.txt)
           gh release create "$TAG" --target "$GITHUB_SHA" --title "Horde Flood ${TAG#v}" --notes-file release/notes.md \
@@ -116,3 +111,58 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  mac:
+    name: mac
+    needs: page
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          version: 2026.12.12
+          sha256: e8f3262fecfbb5ce5f02f22741aab81c9cfbd133c6664b653dd57a3b7d9feb25
+          install_args: --locked github:anomalyco/blood
+          cache: false
+      - run: blood pkg fetch
+      - name: The one test that needs a Mac's window
+        run: blood test --timeout 120 'game.closing the window saves, and pays for the time since the last frame'
+      - name: Build the Mac app, and play it for a moment
+        env:
+          TAG: ${{ needs.page.outputs.tag }}
+        run: sh tools/mac-app.sh "${TAG#v}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: build/mac/*.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  mac-release:
+    name: add the Mac app
+    needs: [page, release, mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # adds the app to the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac
+          path: mac
+      - name: Add the app and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.page.outputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS.txt --dir sums
+          grep -v -- '-mac-' sums/SHA256SUMS.txt > mac/SHA256SUMS.txt
+          (cd mac && sha256sum ./*.zip >> SHA256SUMS.txt)
+          gh release upload "$TAG" mac/*.zip mac/SHA256SUMS.txt --clobber

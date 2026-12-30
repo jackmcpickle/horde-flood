@@ -3,7 +3,7 @@
 # minute.
 set -eu
 cd "$(dirname "$0")/.."
-chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
+chrome=${CHROME:-$(command -v google-chrome || echo "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")}
 [ -x "$chrome" ] || { echo "web:check needs Chrome; set CHROME to its program" >&2; exit 1; }
 port=${PORT:-8977}
 work=$(mktemp -d)

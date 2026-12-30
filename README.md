@@ -74,9 +74,10 @@ mise x -- prek install --allow-missing-config    # git hooks, once per clone; al
 
 ## Releases
 
-Every push to `main` is a release. `.github/workflows/release.yml` runs the fast checks and the tests, and builds the Mac app
-and the page. If all of it passes, it tags the commit, publishes both as a GitHub release, and puts the page on GitHub
-Pages. The commits since the last tag choose the version: a `feat` raises the minor version, a breaking change the major
+Every push to `main` is a release, made by `.github/workflows/release.yml`. On Linux it runs the fast checks and the tests
+and builds the page. If all of it passes, it tags the commit, publishes a GitHub release and puts the page on GitHub Pages.
+The Mac app is built at the same time on one of GitHub's Macs, which can be hard to get, and joins the release when it is
+done. If no Mac came, the run says so, and `gh run rerun RUN --failed` asks again. The commits since the last tag choose the version: a `feat` raises the minor version, a breaking change the major
 one (before 1.0 the minor one), and anything else the patch version. `sh tools/version.sh` says what comes next. Merges
 that land while a release runs share the next one.
 
